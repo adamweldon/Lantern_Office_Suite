@@ -5,6 +5,32 @@ file in the same commit as the work. Read `CLAUDE.md` first.
 
 ## Next, in order
 
+**Lanes (2026-11-30).** From 1.24.44 three lanes work at the same time, each a
+scheduled session of its own, and an integrator makes each version
+(`agent/LANES.md`). A lane's own list says what it takes next:
+`agent/lanes/doors.md` (the two things the doors owe, then the door track
+below), `agent/lanes/content.md` (the tile audits in the table at the end of
+this file, givens beyond motor control, shelves), `agent/lanes/measure.md`
+(tools that read runs). This file stays the whole order; the integrator keeps
+it and the lanes' lists agreeing.
+
+**From an outside review of the process (2026-11-30).** Adam put a brief of
+how Lantern is measured to Gemini; each claim in its answer was checked
+against the repository and the engine's source before anything was taken.
+Taken, all in the measure lane's list: rows gained and lost between two runs
+with an exact test (its own example was wrong: 8 gained and 2 lost is p =
+0.11); the training set's mix (503 examples, 5 NEED, 5 plain answers); counts
+for safety over stored replies; a draft model for the 35B and the 9B as a
+stand-in, each to be tried once (Adam's laptop; `agent/QUESTIONS.md` 1). The
+best point is Adam's to decide: set B has been used to mend Lantern, so a set
+C is needed to test the pair (`agent/QUESTIONS.md` 1). Not taken: its
+"repeatable" settings (they keep the prompt cache, which llama.cpp's own
+README says is what makes replies differ; Lantern already sends temperature
+0); key=value lines for the doors (against rule 1; the odd wordings were
+reviewers', not models'); numbers changed at random each run (rows could no
+longer be compared or replayed); outside instruction sets mixed into the
+training data (made of other frontier models' replies).
+
 **First of all, two things the doors still owe (1.24.44).** (a) The mends
 made after the fifth review were replayed against that review's inputs but
 not tried by a sixth reviewer (CLAUDE.md, Evidence: "then have it tried

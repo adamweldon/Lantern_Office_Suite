@@ -449,6 +449,24 @@ instruction) and have no laptop and nobody to ask.
   or a small model can do now that they could not, what was tested and what
   was not, any question that is his.
 
+## Lanes: several sessions at once
+
+Adam, 2026-11-30: he wants Lantern built out "in every direction the fastest",
+with nothing for him to start. So three lanes (doors, content, measure) each
+run as a scheduled session of their own, and one integrator a day makes the
+version. `agent/LANES.md` has the whole of it. In short:
+
+- A lane works on `wip-lane-<name>`, on its own modules, tests and its list
+  in `agent/lanes/`. It never touches the version lines, the changelog, this
+  file, the queue or the questions, and never pushes a `lantern-` branch.
+- A lane keeps every rule here (a reviewer who did not write it, the whole
+  `npm test`) and marks its work Ready or Unfinished in its list.
+- The integrator merges the Ready lanes into `lantern-<next>`, builds, runs
+  the whole test, writes the changelog, the queue and the questions, and
+  publishes. It is the only session that makes a version.
+- A session with Adam present that makes a version takes the Ready lanes in
+  first, or leaves them for the integrator and says which.
+
 ## The queue and the reports
 
 - `agent/QUEUE.md`: the work in order, and every tile with what has been done
