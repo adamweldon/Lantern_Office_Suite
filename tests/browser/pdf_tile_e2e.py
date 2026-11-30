@@ -156,8 +156,9 @@ with sync_playwright() as p:
     open_pdf("user_aes_256.pdf"); pg.wait_for_selector("input[aria-label=Password]")
     pg.fill("input[aria-label=Password]", "nope"); pg.click(".pv-pw button"); pg.wait_for_selector("text=That password does not open it")
     check("password: a wrong one is refused in the page", True)
-    pg.fill("input[aria-label=Password]", "lantern"); pg.click(".pv-pw button"); wait_stat(r"2 pages\.")
-    check("password: the right one opens it", "with a password" in stat(), stat())
+    # (1.24.44) Enter in the box opens it, as the Open button does (it threw: go1.onclick is not a function)
+    pg.fill("input[aria-label=Password]", "lantern"); pg.press("input[aria-label=Password]", "Enter"); wait_stat(r"2 pages\.")
+    check("password: the right one opens it, by Enter in the box", "with a password" in stat(), stat())
     # hand-off to Text Reader
     if pg.query_selector("text=Read in Text Reader"):
         pg.click("text=Read in Text Reader"); pg.wait_for_function("location.hash === '#reader'")

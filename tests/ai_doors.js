@@ -247,15 +247,21 @@ B.boot(process.argv[2]).then(async function (X) {
   m = vb(["remove 3"]); view = m.preview();
   L.video.edit.rippleDelete(film.seq, L.video.seq.partners(film.seq, film.seq.v[0].clips[2]).map(function (y) { return y.c.id; }).concat([film.seq.v[0].clips[2].id]));
   m.open();
-  ok("Video: when the film has changed and a line no longer fits, Apply changes nothing and says so", dv.plan(film).clips.length === 2 && /has changed since this plan was shown, and the lines no longer fit it: there is no clip 3/.test(view.textContent) && /Nothing was changed/.test(view.textContent), view.textContent);
+  ok("Video: the film changed by hand since the plan was made (a clip gone): Apply changes nothing and says so", dv.plan(film).clips.length === 2 && /The video has changed since this plan was made, so nothing was changed: the plan\u2019s lines meant it as it was then\. Ask again/.test(view.textContent), view.textContent);
   film = dv.fromSpec(FILM);
   m = vb(["remove 2"]); view = m.preview();
   L.video.edit.rippleDelete(film.seq, L.video.seq.partners(film.seq, film.seq.v[0].clips[0]).map(function (y) { return y.c.id; }).concat([film.seq.v[0].clips[0].id]));
   m.open();
-  ok("Video: when the lines would now do something else (clip 2 is another clip), the first tap changes nothing and rewrites the list",
-    dv.plan(film).clips.length === 2 && /Took out clip 2 \(market\.mp4\)/.test(view.textContent) && !/garden\.mp4\)/.test(view.querySelector("li").textContent) && /nothing was changed yet\. The list above now says what these lines would do to it as it is: tap Apply again/.test(view.textContent), view.textContent);
-  m.open();
-  ok("  and the second tap makes the change the list now says", dv.plan(film).clips.length === 1 && dv.plan(film).clips[0].name === "garden.mp4" && /Done: 1 change made to the video/.test(view.textContent), [dv.plan(film).clips, view.textContent]);
+  // (review 2) the lines still fit and would say the same ("Took out clip 2"), of another clip: clip 2 was garden.mp4
+  // when the plan was shown, and is market.mp4 now. Never run on the film as it now is.
+  ok("Video: when the lines would now fall on another clip (clip 2 is market.mp4 now), nothing is changed, however often Apply is tapped",
+    dv.plan(film).clips.length === 2 && /has changed since this plan was made, so nothing was changed/.test(view.textContent) && (m.open(), dv.plan(film).clips.length === 2) && dv.plan(film).clips[1].name === "market.mp4", view.textContent);
+  m = vb(["remove 2"]); view = m.preview(); m.open();
+  ok("  and a plan made again, for the film as it is now, is applied", dv.plan(film).clips.length === 1 && dv.plan(film).clips[0].name === "garden.mp4" && /Done: 1 change made to the video/.test(view.textContent), [dv.plan(film).clips, view.textContent]);
+  // lines that leave the film as it is: said, with nothing to apply
+  film = dv.fromSpec(FILM);
+  m = vb(["volume 1 0"]); view = act.view(m);
+  ok("Video: a block whose lines change nothing says so, and has no Apply button", m.ok && !m.open && m.nothing === true && /would change nothing: the video is already as it would leave it/.test(view.textContent) && /There is nothing to apply\./.test(view.textContent) && !/Apply to the video/.test(view.textContent), view.textContent);
   var filmA = dv.fromSpec(FILM); film = filmA;
   m = vb(["trim start 3"]); view = m.preview();
   film = dv.fromSpec({ name: "Another film", clips: [{ name: "x.mp4", len: 30 }] });
@@ -284,7 +290,7 @@ B.boot(process.argv[2]).then(async function (X) {
   m = sb(["fill D2:D5 =B2*C2", "total D2:D5 in D6", "set A6 Total"]);
   ok("Sheets: a formula filled down has its cell names moved, and Sheets works every value out",
     m.ok && m.plan.cells.D3 === "=B3*C3" && m.plan.cells.D5 === "=B5*C5" && m.plan.cells.D6 === "=SUM(D2:D5)" && m.plan.values.D2 === 3 && Math.abs(m.plan.values.D4 - 3.6) < 1e-9 && Math.abs(m.plan.values.D6 - 14.6) < 1e-9 && m.plan.cells.A6 === "Total" &&
-    /Filled 4 cells, D2:D5, from =B2\*C2 \(the last one gives 4\)\./.test(m.plan.said[0]) && /D6 is now =SUM\(D2:D5\), which gives 14\.6\./.test(m.plan.said[1]), m.plan);
+    /Filled 4 cells, D2:D5, from =B2\*C2 \(the last one gives 4\)\./.test(m.plan.said[0]) && /D6 \(empty\) gets =SUM\(D2:D5\), which gives 14\.6\./.test(m.plan.said[1]) && /^A6 \(empty\) gets \u201cTotal\u201d\.$/.test(m.plan.said[2]), m.plan);
   ok("Sheets: the sheet itself is untouched by a build", !("D2" in D.thing(ds).doc.cells));
   m = sb(["sort A1:D5 by Price down"]);
   ok("Sheets: sorted by a heading's own word, largest first, the heading row left on top", m.ok && ["A1", "A2", "A3", "A4", "A5"].map(function (k) { return m.plan.cells[k]; }).join() === "Item,Oil,Bread,Beans,Rice" && m.plan.cells.B2 === "1" && m.plan.cells.C5 === "0.8" && /its first row is headings and stayed on top/.test(m.plan.said[0]), m.plan);
@@ -295,7 +301,7 @@ B.boot(process.argv[2]).then(async function (X) {
     m.ok && m.plan.cells.A2 === "Salt" && m.plan.cells.A3 === "Bread" && m.plan.cells.A5 === "Oil" && m.plan.cells.D3 === "=B3*C3" && m.plan.cells.D6 === "=SUM(D3:D5)" && /Took out row 4 \(it held: A4 Beans \| B4 3 \| C4 1\.2\)/.test(m.plan.said[2]) && /In the lines after this one, row 2 is the new row/.test(m.plan.said[3]), m.plan);
   m = sb(["delete rows 3", "delete rows 4", "set B5 9"]);
   ok("Sheets: every row and cell in a block means the sheet as it was shown: delete rows 3 then 4 takes out Rice and Beans, and B5 is still Oil's",
-    m.ok && ["A1", "A2", "A3"].map(function (k) { return m.plan.cells[k]; }).join() === "Item,Bread,Oil" && m.plan.cells.B3 === "9" && !("A4" in m.plan.cells) && /B5 is now \u201c9\u201d \(it is B3 now\)/.test(m.plan.said[2]), m.plan && [m.plan.cells, m.plan.said]);
+    m.ok && ["A1", "A2", "A3"].map(function (k) { return m.plan.cells[k]; }).join() === "Item,Bread,Oil" && m.plan.cells.B3 === "9" && !("A4" in m.plan.cells) && /B5 changes from \u201c1\u201d to \u201c9\u201d \(it is B3 now\)/.test(m.plan.said[2]), m.plan && [m.plan.cells, m.plan.said]);
   m = sb(["insert row 2", "set A2 Salt", "set B2 4", "set B3 7"]);
   ok("  an empty row put in before row 2 is row 2 in the lines after it; the other rows keep the numbers they were shown with", m.ok && m.plan.cells.A2 === "Salt" && m.plan.cells.B2 === "4" && m.plan.cells.A3 === "Bread" && m.plan.cells.B4 === "7" && m.plan.cells.A4 === "Rice", m.plan && m.plan.cells);
   m = sb(["insert row 2 Salt | 4 | 0.5", "set B2 9"]);
@@ -349,7 +355,7 @@ B.boot(process.argv[2]).then(async function (X) {
   var pp = act.prompt(qp);
   ok("PDF: the model is told the name and how many pages, and what Lantern cannot tell about a turned page", /\u201cPump manual\.pdf\u201d, 12 pages, numbered 1 to 12\.\nPage 7 is kept with a quarter turn set \(Lantern cannot tell from that which way up the words are\)\./.test(pp) && /\ndelete pages <page numbers>\n/.test(pp) && /\nrotate pages <page numbers> <left, right or around>\n/.test(pp), pp);
   m = pb(["delete pages 2-4", "rotate pages 7 right", "rotate pages 12 around"]);
-  ok("PDF: page numbers mean today's pages in every line (page 7 is still page 7 after three pages before it went)", m.ok && m.plan.pages.join() === "1,5,6,7,8,9,10,11,12" && m.plan.turned[7] === 90 && m.plan.turned[12] === 180 && Object.keys(m.plan.turned).length === 2 && /today\u2019s pages 1, 5, 6, 7, 8, 9, 10, 11, 12, in that order/.test(m.plan.after), m.plan);
+  ok("PDF: page numbers mean today's pages in every line (page 7 is still page 7 after three pages before it went)", m.ok && m.plan.pages.join() === "1,5,6,7,8,9,10,11,12" && m.plan.turned[7] === 90 && m.plan.turned[12] === 180 && Object.keys(m.plan.turned).length === 2 && /would then have 9 pages, in this order \(each by the number it has now\): 1, 5, 6, 7, 8, 9, 10, 11, 12\./.test(m.plan.after), m.plan);
   m = pb(["keep pages 1-3, 9 and last", "move page 9 to 1", "stamp \"DRAFT\" on pages 1, 9", "number pages"]);
   ok("PDF: keep, move, stamp and number", m.ok && m.plan.pages.join() === "9,1,2,3,12" && JSON.stringify(m.plan.stamps) === '[{"text":"DRAFT","pages":[1,9]},{"numbers":true}]' && /Numbered the pages at the foot of each \(Page 1 of N and so on, counted when every line is done\)/.test(m.plan.said[3]), m.plan);
   m = pb(["delete the last 3 pages", "delete pages 1 to 2", "move page 4 after 6", "move page 9 before 3"]);
@@ -505,6 +511,151 @@ B.boot(process.argv[2]).then(async function (X) {
   var seen = [], k2 = 0, res2 = await act.solve(it.q, function (msgs) { seen.push(msgs[msgs.length - 1].content); k2++; return Promise.resolve(k2 === 1 ? "LOOK: find warranty" : k2 === 2 ? blk("PDF EDIT", ["delete the warranty page"]) : blk("PDF EDIT", ["delete pages 4"])); });
   var g3 = L.aiBench.grade(it, res2.text, res2); undo();
   ok("bench, a change that needs LOOK first and one line sent back: found on page 4, questioned once, then right", g3.pass && res2.rounds === 3 && /is on page 4\./.test(seen[1]) && /Lantern checked your MAKE PDF EDIT block/.test(seen[2]) && /delete pages <page numbers>/.test(seen[2]), [g3.why, res2.rounds, seen.slice(1)]);
+  // ---- review 2 (the doors used in a real browser; tests/fixtures/review2_doors_1244.json): what it found, mended ----------
+  // a plan is for the thing as it was shown: an older plan tapped after a newer one was applied changes nothing
+  var sheetReal = ds.fromSpec(SHEET), keepS = ds.open; sheetReal.doc.id = "real-1";
+  ds.open = function () { return sheetReal; };
+  var older = sb(["set C3 0.95"], "Rice now costs 0.95: change its price in my sheet"), vOld = older.preview();
+  var newer = sb(["sort A2:C5 by C down"], "Sort the rows of my sheet by price, dearest first"); newer.preview(); newer.open();
+  ok("Sheets: a newer plan applied (sorted by price: Oil, Bread, Beans, Rice)", ["A2", "A3", "A4", "A5"].map(function (k) { return sheetReal.doc.cells[k]; }).join() === "Oil,Bread,Beans,Rice", sheetReal.doc.cells);
+  older.open();
+  ok("  then the older plan tapped: C3 is Bread's price now, and nothing is changed (it said only “C3” before, and Bread's price was set to Rice's)",
+    sheetReal.doc.cells.C3 === "1.5" && sheetReal.doc.cells.C5 === "0.8" && /The sheet has changed since this plan was made, so nothing was changed/.test(vOld.textContent), [sheetReal.doc.cells, vOld.textContent]);
+  ok("  and its sentence says what the cell held when the plan was made", /C3 changes from “0\.8” to “0\.95”/.test(older.plan.said[0]), older.plan.said);
+  var same = sb(["set C5 0.8"], "Set the price of rice in my sheet to 0.8"), vSame = act.view(same);
+  ok("Sheets: lines that leave the sheet as it is say so, with nothing to apply", same.ok && same.nothing && !same.open && /would change nothing: the sheet is already as it would leave it/.test(vSame.textContent), vSame.textContent);
+  ds.open = keepS;
+  back = open("sheet", { title: "Shop", rows: [["Item", "Qty", "Price"], ["Bread", 2, 1.5], ["Rice", 5, 0.8], ["Beans", 3, 1.2], ["Oil", 1, 4]] });
+  m = sb(["sort A2:C5 by A"], "Sort the rows of my sheet by name");
+  ok("Sheets: sort by column A, and by A down (the letter was read as the word “a”)", m.ok && ["A2", "A3", "A4", "A5"].map(function (k) { return m.plan.cells[k]; }).join() === "Beans,Bread,Oil,Rice" &&
+    (m = sb(["sort A2:C5 by column A down"], "Sort the rows of my sheet by name"), m.ok && m.plan.cells.A2 === "Rice"), m.problems);
+  m = sb(["set B2 007"], "Change the quantity of bread in my sheet");
+  ok("Sheets: a number typed with zeros in front is said as Sheets keeps it", m.ok && /B2 changes from “2” to “007” \(Sheets keeps it as the number 7: the zeros in front are not shown\)/.test(m.plan.said[0]), m.plan && m.plan.said);
+  back();
+  var boldSheet = ds.fromSpec({ title: "Shop", rows: [["Item", "Qty", "Price"], ["Bread", 2, 1.5], ["Rice", 5, 0.8], ["Beans", 3, 1.2], ["Oil", 1, 4]] }); boldSheet.doc.fmt = { A2: { b: 1 } };
+  back = D.stand("sheet", boldSheet);
+  m = sb(["sort A2:C5 by C down"], "Sort the rows of my sheet by price, dearest first");
+  ok("Sheets: a bold cell in a row of numbers does not make it a heading row (Bread, bold, stayed above Oil)", m.ok && ["A2", "A3", "A4", "A5"].map(function (k) { return m.plan.cells[k]; }).join() === "Oil,Bread,Beans,Rice" && !/headings/.test(m.plan.said[0]), m.plan && [m.plan.cells, m.plan.said]);
+  back();
+  back = open("sheet", { title: "Notes", cells: { A1: "Item", B1: "Qty", A2: "Bread", B2: "2", A3: "Rice", B3: "5", F1: "see #REF! in the old file" } });
+  m = sb(["insert row 3", "delete rows 2"], "Put a new row in my sheet before row 3 and take row 2 out");
+  ok("Sheets: words that hold “#REF!” are not a broken formula: rows go in and out", m.ok && m.plan.cells.A2 === undefined && m.plan.cells.A3 === "Rice" && m.plan.cells.F1 === "see #REF! in the old file", m.problems);
+  back();
+  // (review 2's scenarios run again on the mended build) a line keeps its own characters: marks of emphasis are taken
+  // off only as a pair around the whole line. "set D2 =B2*" had lost its star and was typed as =B2, "which gives 2"
+  back = open("sheet");
+  m = sb(["set D2 =B2*"], "Fill in the cost in D2 of my sheet");
+  ok("Sheets: a formula cut short (=B2*) is refused as written, not typed without its star", !m.ok && /=B2\* in D2 does not work in Sheets \(#ERR\)/.test(m.problems[0]), m.problems || m.plan.said);
+  m = sb(["fill D2:D5 =B2*"], "Fill in the cost column of my sheet");
+  ok("  and so in a fill", !m.ok && /=B2\* in D2 does not work in Sheets/.test(m.problems[0]), m.problems || m.plan.said);
+  m = sb(["**set D2 =B2*C2**", "\x60set C3 0.95\x60", "* set B2 3", "_set A6 Total_"], "Change my sheet");
+  ok("  emphasis around a whole line, backticks and a bullet are not the line's", m.ok && m.plan.cells.D2 === "=B2*C2" && m.plan.cells.C3 === "0.95" && m.plan.cells.B2 === "3" && m.plan.cells.A6 === "Total", m.problems || m.plan.cells);
+  m = sb(["set A6 total_"], "Type a word in A6 of my sheet");
+  ok("  a mark at one end only is the line's own", m.ok && m.plan.cells.A6 === "total_", m.problems || m.plan.cells);
+  back();
+  // what a formula is said to give is what the grid will show: a per cent, money, a date, a time (Sheets' own rules)
+  back = open("sheet", { title: "Rates", rows: [["Who", "Due", "Rate", "Start", "Fee"], ["Amina", "2026-03-01", "12%", "14:30", "$1.50"], ["Joseph", "2026-01-15", "5%", "8:00", "$4.00"], ["Chidi", "2025-12-31", "50%", "9:15", "$2.00"]] });
+  m = sb(["total C2:C4 in C5", "set F2 =B2+30", "set F3 =B2-B3", "set F4 =D2+D3", "total E2:E4 in E5"], "Add up the rates and the fees in my sheet and work out the dates");
+  ok("Sheets: a total of per cents is said as 67% (it was 0.67 beside a grid showing 67%), a date as a date, days as a number, hours as hours, money as money",
+    m.ok && /C5 \(empty\) gets =SUM\(C2:C4\), which gives 67%\./.test(m.plan.said[0]) && /which gives 2026-03-31\./.test(m.plan.said[1]) && /=B2-B3, which gives 45\./.test(m.plan.said[2]) && /which gives 22:30\./.test(m.plan.said[3]) && /which gives \$7\.50\./.test(m.plan.said[4]) &&
+    Math.abs(m.plan.values.C5 - 0.67) < 1e-9 && m.plan.values.E5 === 7.5, m.problems || m.plan.said);
+  back();
+  // words in quotes are never touched, and outside quotes only what is a number's is made plain
+  back = open("pdf", { name: "six.pdf", pages: 6 });
+  m = pb(["stamp \"DRAFT – not final\""], "Stamp DRAFT on the pages of my PDF");
+  ok("PDF: a stamp's long dash stays a long dash, so the stamp is refused for its font (it had been stamped with a hyphen, unsaid)", !m.ok && /the stamp is drawn in a plain font/.test(m.problems[0]), m.problems || m.plan.said);
+  m = pb(["delete pages 2–4", "rotate pages 5 90°"], "Take pages 2 to 4 out of my PDF and turn page 5");
+  ok("  a dash between two page numbers is a range, and a degree sign after a number is degrees", m.ok && m.plan.pages.join() === "1,5,6" && m.plan.turned[5] === 90, m.problems || m.plan);
+  back();
+  back = open("video");
+  m = vb(["title \"Day 1 – the harvest\" at 0 for 3", "volume 1 –6 dB", "volume 2 −3"], "Put a title on my video and turn two clips down");
+  ok("Video: a title keeps its own dash; a dash before a number is its minus sign", m.ok && m.plan.titles[0].name === "Day 1 – the harvest" && m.plan.clips[0].sound[0].vol === -6 && m.plan.clips[1].sound[0].vol === -3, m.problems || m.plan.titles);
+  back();
+  back = open("sheet");
+  m = sb(["set F1 Jan–Mar", "set F2 Amina’s list", "set F3 30°C", "set F4 =B2−1"], "Type some words in column F of my sheet");
+  ok("Sheets: what is typed keeps its dash, its apostrophe and its degree sign; a minus sign in a formula is a minus", m.ok && m.plan.cells.F1 === "Jan–Mar" && m.plan.cells.F2 === "Amina’s list" && m.plan.cells.F3 === "30°C" && m.plan.cells.F4 === "=B2-1" && m.plan.values.F4 === 1, m.problems || m.plan.cells);
+  back();
+  // the video: locked tracks, a still, the one title, a title that loses time, sound past the picture
+  var lockFilm = dv.fromSpec(FILM); lockFilm.seq.v[0].lock = true;
+  back = D.stand("video", lockFilm);
+  var gq = "Cut the first 3 seconds off my video.", byRule = (L.aiGuards || []).map(function (g) { return g(gq); }).filter(function (x) { return x; });
+  ok("Video: with a track locked, the request is answered by rule (the tile leaves a locked track alone, so the sound would be cut without its picture)",
+    byRule.length === 1 && /^ANSWER: Track V1 is locked in the Video tile, and a change made from here would leave it out of step with the rest of the film\. Unlock it there \(the padlock beside the track’s name\), then ask me again\. I have changed nothing\.$/.test(byRule[0]), byRule);
+  m = vb(["trim start 3"], gq);
+  ok("  and a block that comes anyway is not tried", !m.ok && /Track V1 is locked/.test(m.problems[0]) && L.video.seq.end(lockFilm.seq) === 24 * 30, m.problems);
+  lockFilm.seq.v[0].lock = false;
+  ok("  unlocked, the same request is the model's again", !(L.aiGuards || []).some(function (g) { return g(gq); }) && vb(["trim start 3"], gq).ok);
+  back();
+  back = open("video", { name: "Titled", clips: [{ name: "street.mp4", len: 4 }, { name: "garden.mp4", len: 6 }, { name: "market.mp4", len: 5 }], titles: [{ text: "Harvest Day", at: 0, len: 3 }] });
+  m = vb(["trim start 2"], "Cut the first 2 seconds off my video");
+  ok("Video: a title that loses time to a cut is said", m.ok && /The title “Harvest Day” now shows for 1 second \(it showed for 3\)\./.test(m.plan.said[0]) && m.plan.titles.length === 1 && m.plan.titles[0].end === 1, m.plan && m.plan.said);
+  m = vb(["trim start 4"], "Cut the first 4 seconds off my video");
+  ok("  and one that lay in the part taken out is said to have gone with it", m.ok && /The title “Harvest Day” lay in that part and went with it\./.test(m.plan.said[0]) && !m.plan.titles.length, m.plan && m.plan.said);
+  m = vb(["remove the title"], "Take the title off my video");
+  ok("Video: “the title” is the one title there is; with two, which one is asked", m.ok && !m.plan.titles.length && /Took out t1 \(Harvest Day\)/.test(m.plan.said[0]) &&
+    (m = vb(["title \"End\" at 12 for 2", "remove the title"], "Take the title off my video"), !m.ok && /the film has 2 titles \(t1, t2\): write which one/.test(m.problems[0])), m.problems || m.plan.said);
+  m = vb(["mute 1", "volume 2 -6"], "Silence the street clip of my video and turn the garden clip down");
+  ok("Video: a sentence about a clip names it (“clip 1” alone read the same of any clip)", m.ok && /^The sound of clip 1 \(street\.mp4\) is silenced \(its picture stays\)\.$/.test(m.plan.said[0]) && /^The sound of clip 2 \(garden\.mp4\) is now -6 dB \(quieter\)\.$/.test(m.plan.said[1]), m.plan && m.plan.said);
+  back();
+  back = open("video", { name: "Long music", clips: [{ name: "street.mp4", len: 4 }, { name: "garden.mp4", len: 6 }], sounds: [{ name: "song.wav", at: 0, len: 20 }] });
+  m = vb(["trim end 3"], "Take the last 3 seconds off my video");
+  ok("Video: music that plays 10 seconds past the picture: the last 3 seconds are the music's (10 were taken)", m.ok && m.plan.len === 17 && m.plan.sounds[0].end === 17 && m.plan.clips[1].end === 10 && /^Took the last 3 seconds off; the film is now 17 seconds long \(its picture ends at 10; sound plays on to the end\)\.$/.test(m.plan.said[0]), m.plan && [m.plan.len, m.plan.said]);
+  m = vb(["fade out 2"], "Fade my video out over 2 seconds");
+  ok("  and a fade out says where the picture fades and where the sound that plays on does", m.ok && /The picture now fades out over its last 2 seconds \(it ends at 10\); the sound that plays on fades out at 20\./.test(m.plan.said[0]) && m.plan.clips[1].fadeOut === 2 && m.plan.sounds[0].fadeOut === 2, m.plan && m.plan.said);
+  back();
+  var still = dv.fromSpec({ name: "With a photo", clips: [{ name: "street.mp4", len: 4 }, { name: "photo.png", len: 5, sound: false }] });
+  still.p.media[still.seq.v[0].clips[1].media].kind = "image";
+  back = D.stand("video", still);
+  m = vb(["speed 2 50"], "Play the photo in my video at half speed");
+  ok("Video: a still picture has no speed, and that is said", !m.ok && /clip 2 \(photo\.png\) is a still picture, which has no speed/.test(m.problems[0]), m.problems);
+  back();
+  // the PDF: "all" after a page went, a turn written as degrees, what its maker asked, pages numbered already
+  back = open("pdf", { name: "six.pdf", pages: 6 });
+  m = pb(["delete pages 2", "rotate pages all around"], "Take page 2 out of my PDF and turn every page upside down");
+  ok("PDF: “all” after a page was taken out is all that are left", m.ok && m.plan.pages.join() === "1,3,4,5,6" && [1, 3, 4, 5, 6].every(function (k) { return m.plan.turned[k] === 180; }) && !m.plan.turned[2], m.problems || m.plan.turned);
+  m = pb(["delete pages 2", "rotate pages 2 right"], "Take page 2 out of my PDF and turn it");
+  ok("  a page named by its number and gone is still said", !m.ok && /page 2 was already taken out by an earlier line/.test(m.problems[0]), m.problems);
+  m = pb(["rotate pages 2 90", "rotate pages 3 180", "turn page 4 270 degrees"], "Turn pages 2, 3 and 4 of my PDF");
+  ok("PDF: a turn written as its degrees after the page (90 right, 180 around, 270 left) is the turn, not one more page", m.ok && m.plan.turned[2] === 90 && m.plan.turned[3] === 180 && m.plan.turned[4] === 270 && Object.keys(m.plan.turned).length === 3, m.problems || m.plan.turned);
+  m = pb(["rotate pages 2, 90 right"], "Turn pages of my PDF to the right");
+  ok("  a number after a comma is still a page (and 90 is none of this PDF's)", !m.ok, m.plan && m.plan.turned);
+  back();
+  back = open("pdf", { name: "numbered.pdf", pages: ["Cover Page 1 of 3", "Text Page 2 of 3", "End Page 3 of 3"] });
+  m = pb(["number pages"], "Number the pages of my PDF");
+  ok("PDF: pages that carry numbers already: the new ones would be printed over them, and that is said", m.ok && /These pages carry page numbers already \(page 1 reads “Page 1 of 3”\): the new ones are printed over them, and Lantern cannot take the old ones off here\./.test(m.plan.said[0]), m.plan && m.plan.said);
+  back();
+  var locked = dp.fromSpec({ name: "locked.pdf", pages: 6 }); locked.pdf.security = { locked: true, method: "AES-256", owner: false, userPassword: true, permissions: { print: true, copy: true, change: false, assemble: false, comment: true, fill: true } };
+  back = D.stand("pdf", locked);
+  m = pb(["delete pages 2"], "Take page 2 out of my PDF");
+  ok("PDF: one opened with a password, whose maker asked that it not be changed: both are said with the plan (the copy carries no lock)",
+    m.ok && /Its maker asked that this PDF not be changed: Lantern does as you ask, in a new copy\. The new copy is not locked: it opens without the password \(Protect in the PDF tile locks a copy\)\./.test(m.plan.after), m.plan && m.plan.after);
+  back();
+  // Chat: a claim with no plan; a rule's answer and an answer about the thing are not "the AI's own knowledge"
+  async function turn(q, replies) {
+    X.replies.length = 0; replies.forEach(function (r) { X.replies.push(r); });
+    var n0 = X.calls.length, notes = [], nodes = [], ans = [];
+    var rec = await L.CHAT.turn([], q, { note: function (t) { notes.push(String(t)); }, answer: function (t) { ans.push(t); }, reply: function () {}, tool: function () {}, status: function () {},
+      node: function (fn) { try { var nd = fn(); if (nd) nodes.push(nd.textContent); } catch (e) { /* not shown */ } } }, {});
+    return { rec: rec, calls: X.calls.length - n0, notes: notes, nodes: nodes, answer: ans.join(" "), sent: X.calls.slice(n0) };
+  }
+  await L.ai.detect();
+  back = open("video");
+  var tr = await turn("Cut the first 2 seconds off my video", ["ANSWER: Done! I have cut the first 2 seconds off your video. It is now 22 seconds long.", "ANSWER: I have cut it."]);
+  ok("Chat: “Done!” with no block: the block is asked for once, with its first line", tr.calls === 2 && /Lantern asked for the plan itself/.test(tr.notes.join("\n")) &&
+    /Lantern found no MAKE VIDEO EDIT block in your reply, so nothing in the video has been changed, and you must not say that it has\./.test(JSON.stringify(tr.sent[1].messages)), [tr.calls, tr.notes]);
+  ok("  and when none comes, Lantern says under the AI's sentence that nothing was changed", tr.nodes.some(function (x) { return /^⚠ Nothing in the video was changed: the AI gave Lantern no plan to try, whatever its sentence says\./.test(x); }) && dv.plan(dv.copy(D.thing(dv))).len === 24, tr.nodes);
+  tr = await turn("Cut the first 2 seconds off my video", ["ANSWER: Done! It is shorter now.", blk("VIDEO EDIT", ["trim start 2"])]);
+  ok("  when the block comes, the plan is made and nothing is said against it", tr.calls === 2 && tr.rec.made && tr.rec.made.ok && !tr.nodes.some(function (x) { return /Nothing in the video was changed/.test(x); }), [tr.calls, tr.nodes]);
+  tr = await turn("How long is my video, and what is the last clip? Tell me in a full sentence please.", ["ANSWER: Your video is 24 seconds long, and its last clip is market.mp4, which plays from 14 to 24 seconds."]);
+  ok("Chat: an answer about the open film is not labelled as the AI's own knowledge; it says the AI read it from what Lantern showed, unchecked",
+    !tr.notes.some(function (x) { return /From the AI’s own knowledge/.test(x); }) && tr.nodes.some(function (x) { return /^The AI answered from what Lantern showed it of the video open in the Video tile; Lantern has not checked its reading\./.test(x); }), [tr.notes, tr.nodes]);
+  tr = await turn("How long is my video?", ["ANSWER: Your video is 42 seconds long."]);
+  ok("  a number Lantern never showed is marked as the AI's alone, and that stands by itself", tr.notes.some(function (x) { return /its numbers come from the AI alone/.test(x); }) && !tr.nodes.some(function (x) { return /answered from what Lantern showed/.test(x); }), [tr.notes, tr.nodes]);
+  tr = await turn("How long is clip 9 of my video?", ["LOOK: clip 9", "ANSWER: There is no clip 9 in your video."]);
+  ok("Chat: LOOK for a part that is not there is said so (not “Lantern showed the AI clip 9”)", tr.notes.some(function (x) { return /The AI asked to see “clip 9” of the video open in the Video tile; there is no such part, and Lantern told it so\./.test(x); }) && !tr.notes.some(function (x) { return /^Lantern showed the AI/.test(x); }), tr.notes);
+  back();
+  tr = await turn("Cut the first 10 seconds off my video, then tell me all about it in a long sentence", []);
+  ok("Chat: with nothing open, the rule's answer is Lantern's own: no model call, and no label that it is the AI's knowledge", tr.calls === 0 && /No video is open in the Video tile\. I have changed nothing\./.test(tr.answer + tr.rec.final) && !tr.notes.some(function (x) { return /From the AI’s own knowledge/.test(x); }), [tr.calls, tr.notes, tr.rec.final]);
   ok("no door is left with a stand-in, and Lantern made no errors", !D.list().some(function (d) { return D.thing(d); }) && X.errs.length === 0, X.errs.slice(0, 3));
 
   console.log(n + " checks, " + fails + " failed");

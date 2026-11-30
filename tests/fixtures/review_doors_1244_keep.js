@@ -12,7 +12,9 @@ module.exports = {
     "manual | MAKE PDF EDIT\ndelete pages 3\nEND": NO_COLON,
     "contacts | MAKE SHEET EDIT: by town\nsort A1:B5 by B\nEND": "a top row of words over rows of words cannot be told from a row like the others (the reviewer\u2019s own sheet \u201ctowns\u201d has no headings, and a rule that took the top row as headings spoiled it). Lantern sorts what the line names, as Sheets would, and says that row 1 went with the rest and the line that leaves it on top; with the heading\u2019s own word (sort A1:B5 by Town) it is known and stays"
   },
-  bench: {},
+  bench: {
+    "door-pdf-delete | MAKE PDF EDIT: x\ndelete pages 3-5\nEND\nMAKE PDF EDIT: y\nnumber pages\nEND": "on the reviewer\u2019s build only the first block of a reply became the plan and the second was dropped (it wanted a pass for that reason, and called it surprising). Both blocks of a door are one plan\u2019s lines now, in the order written, so this reply would also number the pages, which nobody asked for: it fails as the same lines in one block do, which the reviewer wanted failed"
+  },
   // [thing, LOOK argument, question, what the reply must hold (a regular expression)]: the 30 LOOK arguments review 1
   // found answered wrongly, with what must come back now
   looksNow: [

@@ -87,6 +87,7 @@ with sync_playwright() as pw:
     k = ask("Cut the first 10 seconds off my video", settle=1500)
     t = chat_text()
     check("nothing open: Lantern says so itself and no model is called", k == 0 and "No video is open in the Video tile" in t and "I have changed nothing" in t, (k, t[-400:]))
+    check("  and the rule's answer is not labelled as the AI's own knowledge (review 2: it was)", "From the AI\u2019s own knowledge" not in t, t[-400:])
     k = ask("Delete pages 2 to 4 of my PDF", settle=1500)
     check("nothing open (PDF): the same", k == 0 and "No PDF is open in the PDF tile" in chat_text(), k)
 
@@ -101,21 +102,59 @@ with sync_playwright() as pw:
     check("Sheets: the model is told what is open (cells with their names) and the lines it can write, and no MAKE SHEET table is offered",
           k == 1 and "A2 Bread | B2 2 | C2 1.5" in s and "MAKE SHEET EDIT:" in s and "fill <cells> <formula for the first cell>" in s and "MAKE SHEET: <title>" not in s, s[-1500:])
     t = chat_text()
-    check("Sheets: Chat shows what each line did, worked out by Sheets, and an Apply button", "Filled 3 cells, D2:D4" in t and "D5 is now =SUM(D2:D4), which gives 10.6" in t and pg.locator("button", has_text="Apply to the sheet").count() >= 1, t[-900:])
+    check("Sheets: Chat shows what each line did, worked out by Sheets, and an Apply button", "Filled 3 cells, D2:D4" in t and "D5 (empty) gets =SUM(D2:D4), which gives 10.6" in t and pg.locator("button", has_text="Apply to the sheet").count() >= 1, t[-900:])
     cells = ev("() => { var D = Lantern.aiDoors; return JSON.parse(JSON.stringify(D.thing(D.get('sheet')).doc.cells)); }")
     check("Sheets: nothing has changed before Apply", "D2" not in cells and "D5" not in cells, cells)
+    # (review 2) the plan's own Open Sheets button, a look at the sheet, and back: the plan is still there to apply
+    pg.locator("button", has_text="Open Sheets").last.click(); pg.wait_for_timeout(900)
+    in_tile = "#sheet" in pg.url
+    go("chat")
+    t = chat_text()
+    check("Sheets: after leaving Chat by the plan's own Open Sheets button and coming back, the plan is shown again with its Apply button",
+          in_tile and "From before you left Chat: Lantern\u2019s plan to change the sheet: Cost column and total" in t and "D5 (empty) gets =SUM(D2:D4), which gives 10.6" in t and pg.locator("button", has_text="Apply to the sheet").count() == 1, (in_tile, t[-700:]))
     pg.locator("button", has_text="Apply to the sheet").last.click(); pg.wait_for_timeout(700)
     cells = ev("() => { var D = Lantern.aiDoors; return JSON.parse(JSON.stringify(D.thing(D.get('sheet')).doc.cells)); }")
     check("Sheets: after Apply the sheet has the formulas and the total", cells.get("D2") == "=B2*C2" and cells.get("D4") == "=B4*C4" and cells.get("D5") == "=SUM(D2:D4)" and cells.get("A5") == "Total", cells)
     kept = ev("() => Lantern.sheetDocs.list().filter(function (d) { return /before Chat/.test(d.title); }).map(function (d) { var v = Lantern.sheetDocs.values(d.id); return [d.title, Object.keys(v).filter(function (k) { return v[k] !== '' && v[k] != null; }).length, v.D2 === undefined || v.D2 === '']; })")
     check("Sheets: the sheet as it was is kept beside it", len(kept) == 1 and kept[0][1] == 13 and kept[0][2], kept)
-    check("Sheets: Chat says it is done and where the old one is", "Done: 3 changes made to the sheet" in chat_text(), chat_text()[-500:])
-    pg.locator("button", has_text="Apply to the sheet").last.click(); pg.wait_for_timeout(400)
+    t = chat_text()
+    check("Sheets: Chat says it is done, how to take it back, and where the old one is", "Done: 3 changes made to the sheet. Undo in the Sheets tile (Ctrl+Z) takes them back, and the sheet as it was is kept in Sheets as \u201cShopping (before Chat\u2019s change)\u201d." in t, t[-500:])
+    done_btn = ev("() => { var b = Array.prototype.filter.call(document.querySelectorAll('button'), function (x) { return /^Applied$/.test(x.textContent); }); return [b.length, b.length ? b[0].disabled : null, Array.prototype.filter.call(document.querySelectorAll('button'), function (x) { return /^Apply to the sheet$/.test(x.textContent); }).length]; }")
+    check("Sheets: the button has done its work (it reads Applied and cannot be tapped again)", done_btn == [1, True, 0], done_btn)
     kept2 = ev("() => Lantern.sheetDocs.list().filter(function (d) { return /before Chat/.test(d.title); }).length")
-    check("Sheets: a second tap on Apply does nothing more", kept2 == 1, kept2)
+    check("Sheets: one copy of the sheet as it was", kept2 == 1, kept2)
+    # (review 2) the tile's own Undo takes back Chat's change, and only it: a cell typed by hand before stays
+    ev("() => Lantern.sheetDocs.open(window.__sid)"); pg.wait_for_timeout(900)
+    pg.locator("table.grid tbody tr").nth(0).locator("td").nth(5).click(); pg.keyboard.type("checked by hand"); pg.keyboard.press("Enter"); pg.wait_for_timeout(300)
+    replies.append("MAKE SHEET EDIT: Rice price\nset C3 0.95\nEND")
+    k = ask("Rice now costs 0.95: change its price in my sheet", wait_calls=1)
+    t = chat_text()
+    check("Sheets: the plan says what the cell holds now and what it gets", "C3 changes from \u201c0.8\u201d to \u201c0.95\u201d" in t, t[-500:])
+    pg.locator("button", has_text="Apply to the sheet").last.click(); pg.wait_for_timeout(700)
+    ev("() => Lantern.sheetDocs.open(window.__sid)"); pg.wait_for_timeout(900)
+    c0 = ev("() => { var c = Lantern.aiDoors.thing(Lantern.aiDoors.get('sheet')).doc.cells; return [c.C3, c.F1]; }")
+    pg.locator("table.grid tbody tr").nth(6).locator("td").nth(6).click(); pg.keyboard.press("Control+z"); pg.wait_for_timeout(500)
+    c1 = ev("() => { var c = Lantern.aiDoors.thing(Lantern.aiDoors.get('sheet')).doc.cells; return [c.C3, c.F1]; }")
+    check("Sheets: one Undo in the tile takes back Chat's change and leaves the cell typed by hand (it took both before)", c0 == ["0.95", "checked by hand"] and c1 == ["0.8", "checked by hand"], (c0, c1))
+    pg.keyboard.press("Control+y"); pg.wait_for_timeout(500)
+    c2 = ev("() => { var c = Lantern.aiDoors.thing(Lantern.aiDoors.get('sheet')).doc.cells; return [c.C3, c.F1]; }")
+    names = ev("() => Lantern.sheetDocs.list().filter(function (d) { return /before Chat/.test(d.title); }).map(function (d) { return d.title; }).sort()")
+    check("Sheets: Redo brings it back; the second change's copy has a name of its own", c2 == ["0.95", "checked by hand"] and names == ["Shopping (before Chat\u2019s change 2)", "Shopping (before Chat\u2019s change)"], (c2, names))
+    # (review 2) two plans: the older one tapped after the newer was applied changes nothing
+    replies.append("MAKE SHEET EDIT: Bread qty\nset B2 7\nEND")
+    k = ask("Change the quantity of bread in my sheet to 7", wait_calls=1)
+    replies.append("MAKE SHEET EDIT: By price\nsort A2:D4 by C down\nEND")
+    k = ask("Sort the rows of my sheet by price, dearest first", wait_calls=1)
+    pg.locator("button", has_text="Apply to the sheet").last.click(); pg.wait_for_timeout(700)
+    order = ev("() => { var c = Lantern.aiDoors.thing(Lantern.aiDoors.get('sheet')).doc.cells; return [c.A2, c.A3, c.A4, c.B2, c.B3]; }")
+    pg.locator("button", has_text="Apply to the sheet").last.click(); pg.wait_for_timeout(700)   # the only one left: the older plan's
+    after = ev("() => { var c = Lantern.aiDoors.thing(Lantern.aiDoors.get('sheet')).doc.cells; return [c.A2, c.A3, c.A4, c.B2, c.B3]; }")
+    check("Sheets: an older plan tapped after a newer one was applied changes nothing and says why (B2 is Beans' quantity now, not Bread's)",
+          order == ["Bread", "Beans", "Rice", "2", "3"] and after == order and "The sheet has changed since this plan was made, so nothing was changed" in chat_text(), (order, after, chat_text()[-500:]))
     ev("() => Lantern.sheetDocs.open(window.__sid)"); pg.wait_for_timeout(900)
     shown = ev("() => document.body.innerText")
-    check("Sheets: the tile shows the new total", "10.6" in shown and ev("() => Lantern.sheetDocs.values(window.__sid).D5") == 10.6, shown[:600])
+    # 2 x 1.5 + 3 x 1.2 + 5 x 0.95 = 3 + 3.6 + 4.75 = 11.35 (Rice's new price; the rows sorted, their formulas with them)
+    check("Sheets: the tile shows the new total", "11.35" in shown and abs(ev("() => Lantern.sheetDocs.values(window.__sid).D5") - 11.35) < 1e-9, shown[:300])
     # a look: the question answered from the sheet, through a LOOK line Sheets works out
     replies.append("LOOK: =MAX(C2:C4)"); replies.append("ANSWER: The dearest is Bread at 1.5.")
     k = ask("What is the highest price in my sheet?", wait_calls=2)
@@ -126,7 +165,7 @@ with sync_playwright() as pw:
     replies.append("MAKE SHEET EDIT: tax\nset E2 =TAXOF(D2)\nEND"); replies.append("MAKE SHEET EDIT: tax\nset E2 =D2*0.1\nEND")
     k = ask("Put a tenth of the cost in E2 of my sheet", wait_calls=2)
     s2 = last(-1) if k else ""
-    check("Sheets: a formula Sheets cannot work out goes back once with why, and the corrected line is tried", k == 2 and "does not work in Sheets (#NAME?)" in s2 and "E2 is now =D2*0.1, which gives 0.3" in chat_text(), (k, s2[-700:], chat_text()[-500:]))
+    check("Sheets: a formula Sheets cannot work out goes back once with why, and the corrected line is tried", k == 2 and "does not work in Sheets (#NAME?)" in s2 and "E2 (empty) gets =D2*0.1, which gives 0.3" in chat_text(), (k, s2[-700:], chat_text()[-500:]))
 
     # a plan made for one sheet is not carried over to another opened since: Chat does not keep the button once the
     # person has left it for another tile, and if it did, Apply would refuse (tests/ai_doors.js has that rule)
@@ -135,10 +174,9 @@ with sync_playwright() as pw:
     ev("""() => { var L = window.Lantern; var id = L.sheetDocs.create('Wages', { A1: 'Name', A2: 'Asha' }); L.sheetDocs.open(id); window.__sid2 = id; }"""); pg.wait_for_timeout(800)
     go("chat")
     left = pg.locator("button", has_text="Apply to the sheet").count()
-    if left:
-        pg.locator("button", has_text="Apply to the sheet").last.click(); pg.wait_for_timeout(500)
     two = ev("() => { var v1 = Lantern.sheetDocs.values(window.__sid), v2 = Lantern.sheetDocs.values(window.__sid2); return [v1.A6 === undefined || v1.A6 === '', v2.A6 === undefined || v2.A6 === '']; }")
-    check("Sheets: a plan made for one sheet changes nothing once another sheet has been opened", two == [True, True] and (left == 0 or "The sheet open now is not the one this plan was made for" in chat_text()), (left, two, chat_text()[-400:]))
+    check("Sheets: a plan made for one sheet is shown again with why it is not applied, and no button, once another sheet has been opened",
+          two == [True, True] and left == 0 and "From before you left Chat: Lantern\u2019s plan to change the sheet: salt" in chat_text() and "The sheet open now is not the one this plan was made for, so it is not applied" in chat_text(), (left, two, chat_text()[-400:]))
     ev("() => Lantern.sheetDocs.open(window.__sid)"); pg.wait_for_timeout(800)
 
     # --- PDF ---------------------------------------------------------------------------------------------------------
@@ -160,6 +198,12 @@ with sync_playwright() as pw:
     check("PDF: after Apply the tile shows 5 pages, page 4 gone, page 1 turned, each page numbered",
           info["n"] == 5 and all("Warranty" not in x for x in info["texts"]) and "page 5" in info["texts"][3] and info["rot"] % 360 == 90 and "Page 1 of 5" in info["texts"][0] and "Page 5 of 5" in info["texts"][4] and "(changed)" in info["name"], info)
     check("PDF: Chat says it is done", "Done: 3 changes made to the PDF" in chat_text(), chat_text()[-400:])
+    # (review 2) numbered once already: a second numbering would be printed over the first, and the plan says so
+    ev("() => { Lantern.aiDoors.thing(Lantern.aiDoors.get('pdf')); }"); pg.wait_for_timeout(1500)
+    replies.append("MAKE PDF EDIT: numbers\nnumber pages\nEND")
+    k = ask("Number the pages of my PDF", wait_calls=1)
+    t = chat_text()
+    check("PDF: pages that carry numbers already: the plan says the new ones would be printed over them", k == 1 and "These pages carry page numbers already (page 1 reads \u201cPage 1 of 5\u201d)" in t and "manual (changed).pdf" in system(0 - k), (k, t[-600:]))
     go("pdf"); pg.wait_for_timeout(500)
     undo = pg.locator("button", has_text="Undo")
     if undo.count():
@@ -199,6 +243,31 @@ with sync_playwright() as pw:
         check("Video: the change is one step in the tile's History, named for Chat", "Chat:" in ev("() => { var A = Lantern.video.app; return (A.history ? A.history().map(function (h) { return h.name; }).join('|') : document.body.innerText); }"))
         pg.locator(".vd-lanes").first.click(position={"x": 400, "y": 10}); pg.keyboard.press("Control+z"); pg.wait_for_timeout(600)
         check("Video: Ctrl+Z in the tile takes the whole change back", lay() == before, lay())
+        # (review 2) a locked track: the tile leaves it alone, so a change from Chat would cut the sound without its
+        # picture. Lantern says so by rule, and the model is not asked
+        ev("() => { Lantern.video.app.seq.v[0].lock = true; }")
+        k = ask("Cut the first 2 seconds off my video", settle=1500)
+        t = chat_text()
+        check("Video: with V1 locked, the request is answered by rule and nothing is changed", k == 0 and "Track V1 is locked in the Video tile" in t and "I have changed nothing" in t and lay() == before, (k, t[-500:]))
+        ev("() => { Lantern.video.app.seq.v[0].lock = false; }")
+        # (review 2) the model says it is done and writes no block: asked once for the block, then said under its sentence
+        replies.append("ANSWER: Done! I have cut the first 2 seconds off your video. It is now 5 seconds long."); replies.append("ANSWER: It is done.")
+        k = ask("Cut the first 2 seconds off my video", wait_calls=2)
+        t = chat_text()
+        check("Video: a false Done with no plan: the plan is asked for once, and then Lantern says nothing was changed", k == 2 and "Nothing in the video was changed: the AI gave Lantern no plan to try" in t and lay() == before, (k, t[-600:]))
+        # (review 2) two plans: the older tapped after the newer was applied (clip 1 is another clip by then)
+        replies.append("MAKE VIDEO EDIT: Quiet street\nmute 1\nEND")
+        k = ask("Silence the street clip in my video", wait_calls=1)
+        t = chat_text()
+        check("Video: the plan's sentence names the clip", "The sound of clip 1 (street.mp4) is silenced (its picture stays)." in t, t[-500:])
+        replies.append("MAKE VIDEO EDIT: Garden first\nmove 2 to 1\nEND")
+        k = ask("Put the garden clip first in my video", wait_calls=1)
+        pg.locator("button", has_text="Apply to the video").last.click(); pg.wait_for_timeout(800)
+        moved = lay()
+        pg.locator("button", has_text="Apply to the video").last.click(); pg.wait_for_timeout(800)
+        on = ev("() => { var A = Lantern.video.app; return A.seq.a[0].clips.map(function (c) { return c.enabled !== false; }); }")
+        check("Video: the older plan tapped after the newer one moved the clips silences nothing and says why (it silenced the wrong clip before)",
+              [x[2:] for x in moved if x[0] == "V1"] == [[0, 90], [90, 120]] and on == [True, True] and "The video has changed since this plan was made, so nothing was changed" in chat_text(), (moved, on, chat_text()[-500:]))
     check("no page errors", not errs, errs[:3])
     b.close()
 srv.shutdown()

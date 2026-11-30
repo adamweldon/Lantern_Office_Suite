@@ -9,7 +9,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.43 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.44 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -139,8 +139,12 @@
 //      {n, text, prompt}|null -- the passage sentence that looks like the
 //      answer, shown to the AI once when it declines with passages in front
 //      of it (LIBRARY_ENGINE, LIBRARY_CHECKS).
+//    Lantern.chatShown = [fn(question, rec) -> true] -- the answer is about
+//      a thing Lantern put in front of the AI (AI_DOORS), so Chat does not
+//      label it "from the AI's own knowledge".
 //    Lantern.chatTools = [{label, title, run(api), init(api)}] -- buttons
-//      beside Chat's Send (init runs when Chat opens); api = {input,
+//      beside Chat's Send (init runs when Chat opens; one with no label
+//      has no button, only its init); api = {input,
 //      send(text), note(text, cls), node(el), status(t), busy()}, and Lantern.chatContext = [{id, provide(question, msgs,
 //      {wantsDetail}) -> Promise<{sources: [{n, title, text}], prompt, detail,
 //      label, note, query}|null>}] -- passages from something the person
@@ -209,7 +213,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.43",
+  version: "1.24.44",
   apps: {},
   order: []
 };
@@ -21510,7 +21514,7 @@ Lantern.RFB = (function () {
           rest0.forEach(function (m3) { (rec.moreMade = rec.moreMade || []).push(m3); show(function () { return window.Lantern.aiAct.view(m3); }); });
           // a pump station's drawings written beside its MAKE STATION block: said, not made into a second station, with
           // what they say otherwise
-          if (sk0.length) note("The AI also wrote " + sk0.map(function (b) { return "MAKE " + b.kind + ": " + b.title + (b.differs && b.differs.length ? " (it " + b.differs.join("; ") + ")" : ""); }).join(", ") + "; Lantern made the station from " + (made.fromStation ? "its MAKE STATION block" : made.block && made.action && made.action.whole ? "its MAKE " + made.block.kind + " block" : "the block before it") + " and did not read " + (sk0.length > 1 ? "them" : "it") + ".");
+          if (sk0.length) note("The AI also wrote " + sk0.map(function (b) { return "MAKE " + b.kind + ": " + b.title + (b.differs && b.differs.length ? " (it " + b.differs.join("; ") + ")" : ""); }).join(", ") + "; Lantern made " + (made.fromStation || !made.action || made.action.id === "station" || !made.action.title ? "the station" : made.action.title) + " from " + (made.fromStation ? "its MAKE STATION block" : made.block && made.action && made.action.whole ? "its MAKE " + made.block.kind + " block" : "the block before it") + " and did not read " + (sk0.length > 1 ? "them" : "it") + ".");
         }
         // (1.24.30) the next part of a question that asks for several things, with its own instructions; a block of
         // it already written in this reply is built now
@@ -21895,7 +21899,11 @@ Lantern.RFB = (function () {
     rec.declined = !rec.own && (/not in (my library|the document)/i.test(rec.answer || "") || /^\s*not in (my library|the document)\.?\s*$/im.test(rec.final));
     // (1.24.5) ... but not when every sentence of it is in the passages (above)
     if (rec.own && rec.citedByLantern && !rec.ownSentences) rec.own = false;
-    var ownNote = OWNE ? OWNE.note({ text: rec.final, own: rec.own, sources: sources, computed: lastValue != null || !!(parsed && parsed.exprText) || puzzled,
+    // (1.24.44) not said of an answer Lantern gave by its own rule (Lantern.aiGuards: the AI was not asked), nor of one
+    // about a thing Lantern put in front of the AI: Lantern.chatShown = [fn(question, rec) -> true] (AI_DOORS: a film, a
+    // sheet or a PDF open in its tile; what is said under such an answer is the door's own)
+    var shownIt = guarded || (window.Lantern.chatShown || []).some(function (fn) { try { return !!fn(q, rec); } catch (e) { return false; } });
+    var ownNote = OWNE && !shownIt ? OWNE.note({ text: rec.final, own: rec.own, sources: sources, computed: lastValue != null || !!(parsed && parsed.exprText) || puzzled,
       made: !!rec.made, ownWords: ownWords, declined: rec.declined }) : "";
     if (ownNote) note(ownNote, "la-own");
     rec.sources = sources;
@@ -21987,6 +21995,7 @@ Lantern.RFB = (function () {
         node: function (n) { if (n) { log.appendChild(n); log.scrollTop = log.scrollHeight; } },
         status: function (t) { statusEl.textContent = t || ""; }, busy: function () { return busy; } };
       (window.Lantern.chatTools || []).forEach(function (t) {
+        if (!t.label) return;   // (1.24.44) a tool with no label has no button: only its init, run each time Chat opens (AI_DOOR_ACT)
         try { inRow.insertBefore(el("button", { title: t.title || t.label, "aria-label": t.title || t.label, text: t.label, onclick: function () { t.run(capi); } }), inRow.firstChild); } catch (e) { }
       });
       (window.Lantern.chatTools || []).forEach(function (t) { if (t.init) { try { t.init(capi); } catch (e) { } } });
@@ -50981,7 +50990,7 @@ Lantern.RFB = (function () {
   function askPassword(bytes, name, wrong) {
     var inp = el("input", { type: "password", "aria-label": "Password", autocomplete: "off", style: "max-width:220px" });
     var go1 = el("button", { "class": "primary", text: "Open", onclick: function () { if (inp.value) openBytes(bytes, name, inp.value); } });
-    inp.onkeydown = function (e) { if (e.key === "Enter") go1.onclick(); };
+    inp.onkeydown = function (e) { if (e.key === "Enter") go1.click(); };   // (1.24.44, the doors\u2019 second review) go1.onclick() threw: el() adds the button\u2019s handler as a listener, so Enter did nothing
     var box = el("div", { "class": "pv-pw", style: "border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0;background:var(--soft)" }, [
       el("p", { text: (wrong ? "That password does not open it. " : "") + "This PDF is locked with a password. Type the person's or the owner's password to open it." }),
       el("div", { "class": "row" }, [inp, go1])]);
@@ -67693,7 +67702,7 @@ Lantern.RFB = (function () {
 // ===========================================================================
 // MODULE: AI_DOORS - START
 // Depends: (none at load) -- fills the hooks Lantern.aiGuards (AI_GUARD), Lantern.chatSystem and Lantern.chatVouch
-//          (ASSIST_CHAT), Lantern.aiActSense (AI_ACTIONS), Lantern.assistGiven (AI_CHECKS) and Lantern.aiBenchSetup
+//          and Lantern.chatShown (ASSIST_CHAT), Lantern.aiActSense (AI_ACTIONS), Lantern.assistGiven (AI_CHECKS) and Lantern.aiBenchSetup
 //          (AI_BENCH); reads Lantern.aiActSensed (AI_ACT_SENSE) -- all feature-detected
 // Exports: Lantern.aiDoors = {add(door), get(id), list(), onAdd(fn), thing(door), stand(id, thing) -> putBack(), isStand(door),
 //          asked(door, question) -> "change" | "look" | "", elsewhere(door, question), forQuestion(question) -> {door, how} | null,
@@ -67927,6 +67936,19 @@ Lantern.RFB = (function () {
   }
   nothing.id = "nothing open to change";
   G.push(nothing);
+  // the thing is open and cannot be changed as it stands (door.stops(thing) -> a sentence: a locked track): said by
+  // rule too, with what to do, and the model is not asked
+  function stopped(question) {
+    var q = String(question || "");
+    for (var i = 0; i < DOORS.length; i++) {
+      var d = DOORS[i], th = d.stops ? D.thing(d) : null, why = th ? d.stops(th) : "";
+      if (!why || D.asked(d, q) !== "change") continue;
+      return "ANSWER: " + why + " I have changed nothing.";
+    }
+    return null;
+  }
+  stopped.id = "the open thing cannot be changed now";
+  G.push(stopped);
   // --- a question about the thing, with no change asked: what is there goes with it, whatever kind of question it is
   // (every: ASSIST_CHAT adds such a function's lines to a sum's instructions too, not only to a question in words)
   var SYS = window.Lantern.chatSystem = window.Lantern.chatSystem || [];
@@ -67975,12 +67997,18 @@ Lantern.RFB = (function () {
   };
   function numbers(s) { return (String(s).replace(/(\d),(?=\d{3}\b)/g, "$1").match(/\d+(?:\.\d+)?/g) || []).map(Number); }
   (window.Lantern.assistGiven = window.Lantern.assistGiven || []).push(function (question) { return D.shown(question); });
-  (window.Lantern.chatVouch = window.Lantern.chatVouch || []).push(function (question, answer) {
-    var t = D.shown(question);
-    if (!t) return false;
-    var have = numbers(t), want = numbers(answer);
-    return want.length > 0 && want.every(function (x) { return have.some(function (y) { return Math.abs(x - y) < 1e-9; }); });
-  });
+  // vouches(question, answer) -> true when the answer has numbers and every one is among those Lantern showed; false
+  // when one is not; null when it has no number or nothing was shown
+  D.vouches = function (question, answer) {
+    var t = D.shown(question), want = numbers(answer);
+    if (!t || !want.length) return null;
+    var have = numbers(t);
+    return want.every(function (x) { return have.some(function (y) { return Math.abs(x - y) < 1e-9; }); });
+  };
+  (window.Lantern.chatVouch = window.Lantern.chatVouch || []).push(function (question, answer) { return D.vouches(question, answer) === true; });
+  // an answer about the thing that is open is not "from the AI's own knowledge": Lantern showed it the thing (what is
+  // said under such an answer is AI_DOOR_ACT's: that the reading is the AI's)
+  (window.Lantern.chatShown = window.Lantern.chatShown || []).push(function (question) { var f = D.forQuestion(question); return !!(f && D.thing(f.door)); });
   // --- Lantern Bench: a question that has something open (item.open = {door, spec}) gets a stand-in made from the
   // plain description, as the tests make theirs (door.fromSpec), and it is taken away after the question
   var SETUP = window.Lantern.aiBenchSetup = window.Lantern.aiBenchSetup || [];
@@ -68028,11 +68056,24 @@ Lantern.RFB = (function () {
   function q(s) { return "\u201c" + s + "\u201d"; }
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   // the line as typed, with the marks a model puts round it taken off and its dashes and signs made plain
+  // clean(raw) -> the line as it is read. What a model's reply puts AROUND a line is taken off (a bullet, a number,
+  // marks of emphasis as a pair); what stands IN it is the line's own, and words in quotes are never touched (review 2,
+  // run again after the mends: a stamp's long dash had become a hyphen, and a formula had lost its last star). Outside
+  // quotes only what is a number's is made plain: a minus sign, a dash between two numbers or two cells (2\u20134), a
+  // degree sign after a number, curly single quotes used as a pair.
+  function plain(t) {
+    // a dash with a space before it and a number straight after is that number's minus sign ("volume s1 \u20136 dB")
+    t = t.replace(/\u2212/g, "-").replace(/(\s)[\u2012\u2013\u2014](?=\d)/g, "$1-").replace(/(\d)\s*[\u2012\u2013\u2014]\s*(?=\$?[A-Za-z]?\$?\d)/g, "$1-").replace(/(\d)\s*\u00b0(?![A-Za-z])/g, "$1 degrees ");
+    t = t.replace(/\u2018([^\u2018\u2019]*)\u2019/g, "\x27$1\x27").replace(/\s+/g, " ");
+    return t.replace(/\b(anti|counter)[- ]clock[- ]?wise\b/gi, "anticlockwise").replace(/\bclock[- ]wise\b/gi, "clockwise").replace(/\bupside[- ]down\b/gi, "upside-down");
+  }
   function clean(raw) {
-    var t = trim(String(raw || "")).replace(/[\u2212\u2012\u2013\u2014]/g, "-").replace(/\u00b0/g, " degrees ").replace(/[\u2018\u2019]/g, "\x27");
-    t = t.replace(/^(?:[-*\u2022]|\d{1,2}[.\x29])\s+/, "").replace(/^[*_\x60]+|[*_\x60]+$/g, "").replace(/\s+/g, " ");
-    t = t.replace(/\b(anti|counter)[- ]clock[- ]?wise\b/gi, "anticlockwise").replace(/\bclock[- ]wise\b/gi, "clockwise").replace(/\bupside[- ]down\b/gi, "upside-down");
-    return trim(t);
+    var t = trim(String(raw || "")).replace(/^(?:[-*\u2022]|\d{1,2}[.\x29])\s+/, ""), m, parts, i;
+    // marks of emphasis around the whole line (**cut 0 10**, a line in backticks) are not the line's: only as a pair
+    for (m = /^(\*\*|\*|__|_|\x60+)(.+)\1$/.exec(t); m; m = /^(\*\*|\*|__|_|\x60+)(.+)\1$/.exec(t)) t = trim(m[2]);
+    parts = t.split(/([\x22\u201c][^\x22\u201d]*[\x22\u201d]?)/);
+    for (i = 0; i < parts.length; i += 2) parts[i] = plain(parts[i]);
+    return trim(parts.join(""));
   }
   function tokens(text) {
     var s = String(text || ""), i = 0, out = [], m, rest, prev;
@@ -68084,7 +68125,7 @@ Lantern.RFB = (function () {
     function sym(k, v) { return toks[k] && toks[k].k === "sym" && toks[k].v === v; }
     while (i < toks.length) {
       t = toks[i]; w = word(i);
-      if (stop && w && stop(w, i)) break;
+      if (stop && (w || t.k === "num") && stop(w, i)) break;
       if (t.k === "hole") return { hole: t.v };
       if (t.k === "num" && t.unit) break;
       if (sym(i, ",") || sym(i, ":") || sym(i, "&") || sym(i, "#") || /^(and|page|pages|pp|p|the|numbers?|no|only|just|ones?|them|also|plus|on|across|over|from|in|of|rows?)$/.test(w)) { i++; continue; }
@@ -68160,6 +68201,7 @@ Lantern.RFB = (function () {
     if (t.k === "num") { if (t.unit || t.v !== Math.floor(t.v) || t.v < 0) return null; return { v: String(t.v), i: i + 1 }; }
     if (t.k !== "word") return null;
     if ((w === "title" || w === "sound") && (n = int(toks[i + 1])) != null) return { v: w.charAt(0) + n, i: i + 2 };
+    if (/^(title|caption|music|song|soundtrack)$/.test(w) && (!toks[i + 1] || toks[i + 1].k !== "word" || BETWEEN.test(toks[i + 1].v))) return { v: /^(title|caption)$/.test(w) ? "the title" : "the music", i: i + 1 };
     if (has(ORD, w) || w === "last") { var j = i + 1, kind = lw(toks[j]); if (/^(clip|title|sound|one)$/.test(kind)) j++; return { v: (kind === "title" ? "t" : kind === "sound" ? "s" : "") + (w === "last" ? "last" : ORD[w]), i: j }; }
     // a name: the words up to the next value or little word ("the garden clip" is garden)
     var j2 = i, parts = [];
@@ -68212,7 +68254,13 @@ Lantern.RFB = (function () {
           args[a.n] = v; i = toks.length; continue;
         }
         if (a.t === "pages" || a.t === "rows") {
-          var kk = k, stopAt = function (w, j) { var nx = spec[kk + 1]; return !!(nx && nx.t === "word" && choice(nx, w)) || (cmd.stops && cmd.stops.test(w)); };
+          var kk = k, i0p = i, stopAt = function (w, j) {
+            var nx = spec[kk + 1];
+            // a number the next value takes (a turn's 90, 180 or 270), standing last after a page with only a space
+            // between: it is that value ("rotate pages 2 90"), not one more page
+            if (nx && nx.numsOk && toks[j].k === "num" && nx.numsOk(toks[j]) && j > i0p && toks[j - 1].k === "num" && (j === toks.length - 1 || (toks[j + 1].k === "word" && ((nx.skip && nx.skip.test(toks[j + 1].v)) || choice(nx, toks[j + 1].v))))) return true;
+            return !!(nx && nx.t === "word" && choice(nx, w)) || (cmd.stops && cmd.stops.test(w));
+          };
           r = readPages(toks, i, stopAt);
           if (r.hole) return { hole: r.hole };
           if (r.bad) return { pagesBad: r.bad, arg: a };
@@ -68362,7 +68410,8 @@ Lantern.RFB = (function () {
 // ===========================================================================
 // MODULE: AI_DOOR_ACT - START
 // Depends: AI_DOORS (Lantern.aiDoors), AI_DOOR_READ (Lantern.aiDoorRead); fills the hooks Lantern.aiActions and
-//          Lantern.aiActReads (AI_ACTIONS) and Lantern.chatCommands (ASSIST_CHAT) -- all feature-detected
+//          Lantern.aiActReads (AI_ACTIONS) and Lantern.chatCommands, chatNoBlock, chatReplyViews and chatTools
+//          (ASSIST_CHAT) -- all feature-detected
 // Exports: Lantern.aiDoorAct = {guide(door, question) -> lines, build(door, block, ctx) -> result, look(arg, question)
 //          -> Promise<{prompt}>}
 // ===========================================================================
@@ -68380,6 +68429,11 @@ Lantern.RFB = (function () {
 // write (design rule 3); the lines after it are not tried, because they
 // would start from the wrong place. The model never says it is done: Lantern
 // says what was tried, and the button says what is still to do.
+// A plan is for the thing as it was shown. Changed since (by hand, or by
+// another plan), it is not applied: its numbers meant the thing as it was.
+// A reply that says the change is made and holds no block is asked for the
+// block once, and if none comes Lantern says under it that nothing changed.
+// A plan not yet applied is shown again when the person comes back to Chat.
 // LOOK: <what> asks Lantern what is there (a clip, a range of cells, a page's
 // words) before answering or changing it.
 (function () {
@@ -68404,9 +68458,22 @@ Lantern.RFB = (function () {
     out.push("Lantern tries your lines on a copy and shows the person what would change; the " + d.thing + " itself changes only when they tap Apply. So say what the block will do, never that it is done.");
     return out;
   }
+  // sig(d, work, thing) -> what a copy holds, as one string (the plan of it, without the sentences about it);
+  // mark(d, thing) -> the same of the thing as it is: a plan is applied only while this is what it was when the plan
+  // was made (a door may give its own, where what it plans from holds values that change by themselves)
+  function sig(d, work, th) {
+    var p = d.plan(work, th) || {}, o = {}, k;
+    for (k in p) if (k !== "after" && k !== "said" && k !== "steps" && k !== "door" && k !== "notes") o[k] = p[k];
+    return JSON.stringify(o);
+  }
+  function mark(d, th) { try { return d.mark ? String(d.mark(th)) : sig(d, d.copy(th), th); } catch (e) { return "?"; } }
+  // the plan last made for each door and not yet applied (a real thing's only): shown again when Chat is opened
+  var PENDING = {};
   function build(d, block, ctx) {
     var th = D.thing(d), stand = !!(D.isStand && D.isStand(d)), steps = [], problems = [], said = [], work = null, plan = null, state = { done: false, busy: false, said: "" }, note = null, list = null;
+    var mark0 = th ? mark(d, th) : "", stop = th && d.stops ? d.stops(th) : "", nothing = false;
     if (!th) problems.push(d.none);
+    else if (stop) problems.push(stop);
     else {
       // a line of Lantern's own guide copied as it stands is left out; so is a sentence the model wrote among its lines
       // ("Here are the changes:"), when the block has lines of its own
@@ -68425,6 +68492,8 @@ Lantern.RFB = (function () {
       }
       if (!problems.length && !block.closed) problems.push("the block was cut off before END");
       if (!problems.length) { try { plan = d.plan(work, th) || {}; } catch (e3) { problems.push("Lantern could not check the result: " + ((e3 && e3.message) || e3)); } }
+      // lines that leave the thing as it is: said, and there is nothing to apply
+      if (plan) { try { nothing = sig(d, work, th) === sig(d, d.copy(th), th); } catch (e4) { nothing = false; } }
     }
     if (plan) { plan.said = said.slice(); plan.steps = steps.map(function (s) { return { words: s.cmd.words, args: s.args }; }); plan.door = d.id; }
     function fill() { if (!list) return; while (list.firstChild) list.removeChild(list.firstChild); said.forEach(function (x) { list.appendChild(L.el("li", { text: x })); }); }
@@ -68433,37 +68502,49 @@ Lantern.RFB = (function () {
     // tried again on a copy of it as it is, and if they would now do something else the list is rewritten and the
     // person taps again. A plan made on a stand-in (the bench's, a test's) is never carried over to a real thing.
     function apply() {
-      if (state.done || state.busy) return;
-      var now = D.thing(d), again = [];
+      if (state.done || state.busy || nothing) return;
+      var now = D.thing(d);
       function say(t) { if (note) note.textContent = t; state.said = t; }
       if (!now) { say(d.none); return; }
       if (stand ? !(D.isStand && D.isStand(d)) || now !== th : (d.same ? !d.same(th, now) : now !== th)) {
         say(stand ? "This plan was tried on a stand-in, not on a " + d.thing + " of yours: there is nothing to apply." : "The " + d.thing + " open now is not the one this plan was made for, so nothing was changed. Ask again for the change.");
         return;
       }
-      function ok() { state.done = true; state.busy = false; say("Done: " + said.length + " change" + (said.length === 1 ? "" : "s") + " made to the " + d.thing + ". " + (d.undo || "Undo in the " + d.tile + " tile takes them back.")); }
-      function bad(e) { state.busy = false; say("Lantern could not make the change" + (said.length === 1 ? "" : "s") + ": " + ((e && e.message) || e) + ". Nothing was changed."); }
-      try { var trial = d.copy(now); steps.forEach(function (s) { again.push(s.cmd.run(trial, s.args, { door: d, thing: now, question: ctx && ctx.question })); }); }
-      catch (e0) { say("The " + d.thing + " has changed since this plan was shown, and the lines no longer fit it: " + ((e0 && e0.message) || e0) + ". Nothing was changed. Ask again for the change."); return; }
-      if (again.join("\n") !== said.join("\n")) {
-        said = again; fill();
-        say("The " + d.thing + " has changed since this plan was shown, so nothing was changed yet. The list above now says what these lines would do to it as it is: tap Apply again to make those changes.");
+      // the thing is not as it was when the plan was made (changed by hand, or by another plan): the lines' numbers
+      // meant it as it was shown then, so they are not run on it now
+      var stopNow = d.stops ? d.stops(now) : "";
+      if (stopNow) { say(stopNow + " Nothing was changed."); return; }
+      if (mark(d, now) !== mark0) {
+        if (PENDING[d.id] === out) delete PENDING[d.id];
+        say("The " + d.thing + " has changed since this plan was made, so nothing was changed: the plan\u2019s lines meant it as it was then. Ask again, and the plan will be made for the " + d.thing + " as it is now.");
         return;
       }
+      function ok(r) {
+        state.done = true; state.busy = false;
+        if (PENDING[d.id] === out) delete PENDING[d.id];
+        try {
+          var box = note && note.parentNode ? note.parentNode.parentNode : null, btn = box && box.querySelector ? box.querySelector("button.primary") : null, head = box ? box.firstChild : null;
+          if (btn) { btn.disabled = true; btn.textContent = "Applied"; }
+          if (head && head.textContent) head.textContent = head.textContent.replace("; nothing is changed until you tap Apply", "; applied");
+        } catch (e9) { /* the list and the note say it */ }
+        say("Done: " + said.length + " change" + (said.length === 1 ? "" : "s") + " made to the " + d.thing + ". " + ((r && r.undo) || d.undo || "Undo in the " + d.tile + " tile takes them back.") + (r && r.said ? " " + r.said : ""));
+      }
+      function bad(e) { state.busy = false; say("Lantern could not make the change" + (said.length === 1 ? "" : "s") + ": " + ((e && e.message) || e) + ". Nothing was changed."); }
       state.busy = true;
       try {
         var r = d.apply(now, block.title || "Chat\u2019s changes", function (target) { steps.forEach(function (s) { s.cmd.run(target, s.args, { door: d, thing: now, real: true }); }); return target; });
-        if (r && typeof r.then === "function") r.then(ok, bad); else ok();
+        if (r && typeof r.then === "function") r.then(ok, bad); else ok(r);
       } catch (e) { bad(e); }
     }
     var out = {
       problems: problems, plan: plan,
-      summary: plan ? said.length + " change" + (said.length === 1 ? "" : "s") + " tried on a copy; nothing is changed until you tap Apply" : "",
-      openLabel: "Apply to the " + d.thing,
+      summary: !plan ? "" : nothing ? "its " + (said.length === 1 ? "line" : said.length + " lines") + ", tried on a copy, would change nothing: the " + d.thing + " is already as " + (said.length === 1 ? "it" : "they") + " would leave it"
+        : said.length + " change" + (said.length === 1 ? "" : "s") + " tried on a copy; nothing is changed until you tap Apply",
+      openLabel: "Apply to the " + d.thing, nothing: nothing,
       preview: function () {
         var el = L.el;
         list = el("ol", { style: "margin:6px 0 6px 20px;padding:0" }); fill();
-        note = el("div", { "class": "muted", text: state.said || (stand ? (plan && plan.after ? plan.after + " " : "") + "(Tried on a stand-in: there is nothing of yours to apply it to.)" : plan && plan.after ? plan.after : "") });
+        note = el("div", { "class": "muted", text: state.said || (nothing ? "There is nothing to apply." : stand ? (plan && plan.after ? plan.after + " " : "") + "(Tried on a stand-in: there is nothing of yours to apply it to.)" : plan && plan.after ? plan.after : "") });
         return el("div", {}, [list, note]);
       },
       png: null,
@@ -68471,9 +68552,37 @@ Lantern.RFB = (function () {
       tryApply: function () { apply(); return state; },
       extra: d.go && !stand ? [{ label: "Open " + d.tile, title: "Open the " + d.tile + " tile", run: function () { d.go(D.thing(d)); } }] : []
     };
-    if (!stand) out.open = function () { apply(); };
+    if (!stand && !nothing) out.open = function () { apply(); };
+    if (plan && !stand && !nothing) PENDING[d.id] = out;
+    out.door = d; out.title = block.title || ""; out.isDone = function () { return state.done; }; out.fresh = function () { var now = D.thing(d); return !!now && (d.same ? d.same(th, now) : now === th) && mark(d, now) === mark0; };
+    out.other = function () { var now = D.thing(d); return !now || !(d.same ? d.same(th, now) : now === th); };
     return out;
   }
+  // back in Chat (it starts its page again each time it is opened): a plan made before and not yet applied is shown
+  // again with its button, while the thing is still as the plan found it
+  function again(out, stale) {
+    var el = L.el, d = out.door, box = el("div", { "class": "la-make", style: "margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff" });
+    box.appendChild(el("div", { "class": "muted", text: "From before you left Chat: Lantern\u2019s plan to change the " + d.thing + (out.title ? ": " + out.title : "") + (stale ? "" : " \u2014 " + out.summary) }));
+    box.appendChild(out.preview());
+    if (stale) { box.appendChild(el("p", { "class": "danger", text: stale })); return box; }
+    box.appendChild(el("div", { "class": "row", style: "margin-top:6px" }, [el("button", { "class": "primary", text: out.openLabel, onclick: function () { out.open(); } })].concat((out.extra || []).map(function (x) {
+      return el("button", { text: x.label, title: x.title || x.label, onclick: function () { x.run(); } }); }))));
+    return box;
+  }
+  (window.Lantern.chatTools = window.Lantern.chatTools || []).push({ id: "door plans", init: function (capi) {
+    D.list().forEach(function (d) {
+      var out = PENDING[d.id];
+      if (!out) return;
+      if (out.isDone()) { delete PENDING[d.id]; return; }
+      if (!out.fresh()) {
+        delete PENDING[d.id];
+        capi.node(again(out, out.other() ? "The " + d.thing + " open now is not the one this plan was made for, so it is not applied. Ask again for the change."
+          : "The " + d.thing + " has changed since this plan was made, so it is not applied: its lines meant the " + d.thing + " as it was then. Ask again, and the plan will be made for it as it is now."));
+        return;
+      }
+      capi.node(again(out));
+    });
+  } });
   D.onAdd(function (d) {
     if (ACTS.some(function (a) { return a.id === "door-" + d.id; })) return;
     ACTS.push({
@@ -68515,6 +68624,45 @@ Lantern.RFB = (function () {
     });
     return hit;
   });
+  // --- a change asked, and no block --------------------------------------------
+  // The reply says it in words ("Done! I cut the first 2 seconds"): nothing was changed. The block is asked for once
+  // (Lantern.chatNoBlock; AI_NO_BLOCK asks only where the question opens with a making word), and if the turn ends
+  // with no plan made, Lantern says so under the AI's sentence (Lantern.chatReplyViews).
+  function text(c) { return typeof c === "string" ? c : (c || []).map(function (x) { return x && x.type === "text" ? x.text : ""; }).join("\n"); }
+  function wrote(question, msgs) {
+    for (var i = (msgs || []).length - 1, seen = 0; i >= 0 && seen < 10; i--, seen++) {
+      var m = msgs[i], t = text(m && m.content);
+      if (m && m.role === "assistant" && /^[ \t]*\**[ \t]*MAKE\s+[A-Z]/m.test(t)) return true;
+      if (m && m.role === "user" && t.lastIndexOf(question, 0) === 0) return false;
+    }
+    return false;
+  }
+  function changeAsked(question) { var f = D.forQuestion(question); return f && f.how === "change" && D.thing(f.door) && !(f.door.stops && f.door.stops(D.thing(f.door))) ? f.door : null; }
+  (window.Lantern.chatNoBlock = window.Lantern.chatNoBlock || []).push(function (question, reply, o) {
+    var d = changeAsked(question);
+    reply = String(reply || "");
+    if (!d || /^[ \t]*\**[ \t]*(MAKE\s+[A-Z]|LOOK[ \t]*:|NEED:|LOOKUP:|=)/m.test(reply) || wrote(String(question), o && o.msgs)) return null;
+    // a short question back ("Which clip do you mean?") is the AI asking, not saying it is done
+    if (reply.length < 400 && /\?\s*$/.test(reply)) return null;
+    return { kind: d.kind, kinds: [d.kind],
+      note: "The AI answered in words, with no plan for Lantern to try; Lantern asked for the plan itself\u2026",
+      prompt: "Lantern found no MAKE " + d.kind + " block in your reply, so nothing in the " + d.thing + " has been changed, and you must not say that it has. " +
+        "Reply with ONLY the block, as the instructions above describe it. Its first line is:\nMAKE " + d.kind + ": <what you are changing, in a few words>\nthen one line for each change, then END." };
+  });
+  (window.Lantern.chatReplyViews = window.Lantern.chatReplyViews || []).push({ id: "door: nothing changed", view: function (rec, question) {
+    var d = changeAsked(question), mades = rec ? (rec.mades || []).concat(rec.made ? [rec.made] : []) : [];
+    if (!d || !rec || !String(rec.final || rec.answer || "").replace(/\s+/g, "") || mades.length) return null;
+    if (/\?\s*$/.test(String(rec.answer || rec.final || "")) && String(rec.final || "").length < 400) return null;
+    return L.el("p", { "class": "danger", text: "\u26a0 Nothing in the " + d.thing + " was changed: the AI gave Lantern no plan to try, whatever its sentence says. Ask again, saying the change in a few plain words." });
+  } });
+  // an answer about the thing: where it came from, said under it (Lantern showed the AI the thing; the reading is the AI's)
+  window.Lantern.chatReplyViews.push({ id: "door: read by the AI", view: function (rec, question) {
+    var f = D.forQuestion(question);
+    if (!f || f.how !== "look" || !D.thing(f.door) || !rec || rec.declined || !String(rec.answer || "").replace(/\s+/g, "")) return null;
+    // a number Lantern never showed is marked by Chat itself (its numbers are the AI's alone): that stands by itself
+    if (D.vouches && D.vouches(question, rec.answerText || rec.answer) === false) return null;
+    return L.el("p", { "class": "muted", text: "The AI answered from what Lantern showed it of the " + f.door.thing + " open in the " + f.door.tile + " tile; Lantern has not checked its reading. Check it there before you rely on it." });
+  } });
   // --- LOOK -------------------------------------------------------------------
   function look(arg, question) {
     var f = D.forQuestion(question), d = f && f.door, a = String(arg || "").replace(/^\s+|\s+$/g, ""), first = (/^[a-z]+/i.exec(a) || [""])[0].toLowerCase();
@@ -68523,14 +68671,17 @@ Lantern.RFB = (function () {
     if (!d) return Promise.resolve({ prompt: "Lantern has nothing open to look at for this question. Answer the QUESTION now.\n\nQUESTION: " + question });
     var th = D.thing(d);
     if (!th) return Promise.resolve({ prompt: d.none + " Tell the person so, and that they should open it in the " + d.tile + " tile first.\n\nQUESTION: " + question });
-    var got = null, hole = /<[^<>]*>/.test(a);
+    var got = null, hole = /<[^<>]*>/.test(a), none = false;
     try { got = hole ? null : d.look ? d.look(th, a) : null; } catch (e) { got = null; }
     return Promise.resolve(got).then(function (ls) {
+      if (ls && ls.length === 1 && /^Lantern cannot show that\b/.test(ls[0])) none = true;
+      if (!ls || !ls.length) none = true;
       if (!ls || !ls.length) ls = D.seen(d, th).concat([hole ? "(In the LOOK line, write what you want to see where the < > are: LOOK: " + (d.lookLine || "") + ")" : "(Lantern could not read " + q(a) + " as something to look at: " + (d.lookLine ? "the line is LOOK: " + d.lookLine : "ask for a part it has") + ")"]).concat(hole || !d.lookAlso ? [] : d.lookAlso);
       var change = D.asked(d, question) === "change";
       if (D.looked) D.looked(d, question, ls);
       return { prompt: "LOOK RESULTS (the " + d.thing + " open in the " + d.tile + " tile):\n" + ls.join("\n") + "\n\nNow " + (change ? "reply with your MAKE " + d.kind + " block for the QUESTION." : "answer the QUESTION from this, in plain words.") + "\n\nQUESTION: " + question,
-        note: "Lantern showed the AI " + (a ? q(a) + " of " : "") + "the " + d.thing + " open in the " + d.tile + " tile." };
+        note: none ? "The AI asked to see " + q(a) + " of the " + d.thing + " open in the " + d.tile + " tile; there is no such part, and Lantern told it so."
+          : "Lantern showed the AI " + (a ? q(a) + " of " : "") + "the " + d.thing + " open in the " + d.tile + " tile." };
     }, function () { return { prompt: "Lantern could not read that part of the " + d.thing + ". Answer the QUESTION with what you have, and say what you could not see.\n\nQUESTION: " + question }; });
   }
   var CMD = window.Lantern.chatCommands = window.Lantern.chatCommands || [];
@@ -68624,6 +68775,14 @@ Lantern.RFB = (function () {
     else if ((m = /^(?:clip\s*)?#?(\d+)$/i.exec(s))) lab = String(+m[1]);
     else if ((m = /^(?:title\s*#?|t)(\d+)$/i.exec(s))) lab = "t" + (+m[1]);
     else if ((m = /^(?:sound\s*#?|s)(\d+)$/i.exec(s))) lab = "s" + (+m[1]);
+    else if (/^(title|caption|music|song|soundtrack)$/i.test(s)) {
+      // "the title", "the music": the one there is. With several, which one must be said; with none, that is said
+      var want = /^(title|caption)$/i.test(s) ? "title" : "sound", ls = [];
+      all.forEach(function (a) { if (a.kind === want && ls.indexOf(a.as) < 0) ls.push(a.as); });
+      if (!ls.length) throw new Error("the film has no " + (want === "title" ? "title" : "sound of its own beside the clips\u2019") + ": it has " + (listed(w) || "nothing yet"));
+      if (ls.length > 1) throw new Error("the film has " + ls.length + (want === "title" ? " titles" : " such sounds") + " (" + ls.join(", ") + "): write which one");
+      lab = ls[0];
+    }
     else {
       var low = s.toLowerCase();
       var same = all.filter(function (a) { var nm = name(w, a.x.c).toLowerCase(); return nm === low || nm.replace(/\.[a-z0-9]{2,4}$/, "") === low; });
@@ -68750,6 +68909,14 @@ Lantern.RFB = (function () {
       return { p: A.p, seq: A.seq, live: true };
     },
     describe: describe, look: look, plan: plan, commands: [], fromSpec: fromSpec,
+    // a locked track is left alone by the tile's own edits, so a change made here would leave it out of step with the
+    // rest (picture without its sound): nothing is changed while one is locked, and the person is told which
+    stops: function (th) {
+      var S = V().seq, locked = S.tracks(th.seq).filter(function (t) { return t.lock && t.clips.length; }).map(function (t) { return t.name; });
+      if (!locked.length) return "";
+      return (locked.length === 1 ? "Track " + locked[0] + " is" : "Tracks " + locked.join(" and ") + " are") + " locked in the Video tile, and a change made from here would leave " + (locked.length === 1 ? "it" : "them") +
+        " out of step with the rest of the film. Unlock " + (locked.length === 1 ? "it" : "them") + " there (the padlock beside the track\u2019s name), then ask me again.";
+    },
     copy: function (th) { var S = V().seq, p = S.clone(th.p); return tag({ p: p, seq: p.seqs[th.seq.id] }); },
     apply: function (th, title, run) {
       var A = V() && V().app, err = null;
@@ -68805,11 +68972,24 @@ Lantern.RFB = (function () {
   function ref(hit) { return (hit.kind === "clip" ? "clip " : "") + hit.as; }
   function one(hit, what) { if (hit.all.length > 1) throw new Error("clip " + hit.as + " is in " + hit.all.length + " pieces now (an earlier line cut it), so Lantern cannot " + what + " it by this line: ask for that in a block of its own"); return hit; }
   // the tile's own note of tracks it left alone, in a person's words
-  function left(note) { var m = /^Tracks? (.+?) ha(?:ve|s) clips across/.exec(String(note || "")); return m ? " (the sound on " + m[1] + " lies across that place and stayed where it is)" : note ? " " + note + "." : ""; }
+  function left(note) { var m = /^Tracks? (.+?) ha(?:ve|s) clips across/.exec(String(note || "")); return m ? " (what is on " + m[1].replace(/, ([^,]+)$/, " and $1") + " lies across that place, so it stayed where it is)" : note ? " " + note + "." : ""; }
+  // a clip by its number and its name, so that the sentence can be told from the same one said of another clip
+  function who(w, hit) { return (hit.kind === "clip" ? "clip " : hit.kind === "sound" ? "sound " : "title ") + hit.as + " (" + DV.name(w, hit.c) + ")"; }
+  // the titles before a cut and after it: one that lost time, or went with the part, is said (review 2: "Took the
+  // first 2 seconds off" said nothing of the title that now showed for 1 second where it had shown for 3)
+  function titlesNow(w) { var o = {}; DV.items(w).titles.forEach(function (x) { var k = x.c.lab || DV.name(w, x.c); o[k] = o[k] || { name: DV.name(w, x.c), dur: 0 }; o[k].dur += x.c.dur; }); return o; }
+  function titlesSaid(w, before) {
+    var after = titlesNow(w), out = [], k;
+    for (k in before) {
+      if (!after[k]) out.push("The title \u201c" + before[k].name + "\u201d lay in that part and went with it.");
+      else if (after[k].dur < before[k].dur) out.push("The title \u201c" + before[k].name + "\u201d now shows for " + ss(DV.secs(w.seq, after[k].dur)) + " (it showed for " + n2(DV.secs(w.seq, before[k].dur)) + ").");
+    }
+    return out.length ? " " + out.join(" ") : "";
+  }
   // cut(work, a, b): the part of the film shown from a to b seconds (b "end": to the end), taken out of every track.
   // After a move the part may lie in more than one place: each clip's share of it is found where that clip is now.
   function cut(w, a, b) {
-    var E = V().edit, half = Math.round(DV.fps(w.seq) / 2), end0 = shown(w), fa0 = F(w, a), fb0 = b === "end" ? end0 : F(w, b), T = w.tagged, marks = [], out = [], i, x, total = 0;
+    var E = V().edit, half = Math.round(DV.fps(w.seq) / 2), end0 = shown(w), fa0 = F(w, a), fb0 = b === "end" ? end0 : F(w, b), T = w.tagged, marks = [], out = [], i, total = 0;
     if (fb0 > end0 && fb0 - end0 <= half) fb0 = end0;
     if (fb0 > end0) throw new Error("the film is " + ss(shownS(w)) + " long, so " + n2(b) + " is past its end");
     if (!(a >= 0) || fa0 >= fb0) throw new Error("the part to take out must start before it ends (it was " + n2(a) + " to " + (b === "end" ? "the end" : n2(b)) + ")");
@@ -68820,8 +69000,6 @@ Lantern.RFB = (function () {
       if (marks[i + 1] <= marks[i]) continue;
       DV.nowSpan(w, marks[i], marks[i + 1]).forEach(function (o) { out.push(o); });
     }
-    // to the end of the film as shown is to the end of the film: the sound that plays on past the picture too
-    if (fb0 >= end0 && T && len(w) > pictureEnd(w)) { x = out.length ? Math.max.apply(null, out.map(function (o) { return o[1]; })) : pictureEnd(w); if (x >= pictureEnd(w)) out.push([pictureEnd(w), len(w)]); }
     out.sort(function (p, q) { return p[0] - q[0]; });
     for (i = out.length - 1; i > 0; i--) if (out[i][0] <= out[i - 1][1]) { out[i - 1][1] = Math.max(out[i - 1][1], out[i][1]); out.splice(i, 1); }
     if (!out.length) throw new Error("that part (" + n2(a) + " to " + (b === "end" ? "the end" : n2(b)) + ") was taken out already by an earlier line of this block");
@@ -68840,21 +69018,22 @@ Lantern.RFB = (function () {
   C.push({ words: "cut", also: ["take out", "remove from", "delete from", "cut from", "cut out"], line: "cut <from> <to>", means: "to take the part of the film between two times out and close the gap",
     fits: CUTW, trail: /^(of|the|film|video)$/i,
     args: [{ n: "from", t: "time", say: "the time in seconds where the part starts" }, { n: "to", t: "time", say: "the time in seconds where the part ends" }],
-    run: function (w, a) { var f = cut(w, a.from, a.to); return "Took out " + n2(a.from) + " to " + (a.to === "end" ? "the end" : n2(a.to)) + " (" + ss(DV.secs(w.seq, f)) + "); " + now(w) + "."; } });
+    run: function (w, a) { var tb = titlesNow(w), f = cut(w, a.from, a.to); return "Took out " + n2(a.from) + " to " + (a.to === "end" ? "the end" : n2(a.to)) + " (" + ss(DV.secs(w.seq, f)) + "); " + now(w) + "." + titlesSaid(w, tb); } });
   C.push({ words: "trim start", also: ["cut start", "cut first", "trim first", "remove first", "delete first", "trim beginning", "cut beginning", "trim the start", "trim the beginning"], line: "trim start <seconds>", means: "to take that many seconds off the start of the film",
     fits: function (q) { return CUTW.test(q) && /\b(first|start|beginning|opening|intro)\b/i.test(q); }, trail: TRAIL, args: [{ n: "secs", t: "secs", say: "how many seconds to take off" }],
-    run: function (w, a) { if (!(a.secs > 0)) throw new Error("say how many seconds to take off the start"); var f = cut(w, 0, a.secs); return "Took the first " + ss(DV.secs(w.seq, f)) + " off; " + now(w) + "."; } });
+    run: function (w, a) { if (!(a.secs > 0)) throw new Error("say how many seconds to take off the start"); var tb = titlesNow(w), f = cut(w, 0, a.secs); return "Took the first " + ss(DV.secs(w.seq, f)) + " off; " + now(w) + "." + titlesSaid(w, tb); } });
   C.push({ words: "trim end", also: ["cut end", "cut last", "trim last", "remove last", "delete last", "trim the end"], line: "trim end <seconds>", means: "to take that many seconds off the end of the film",
     fits: function (q) { return CUTW.test(q) && /\b(last|end|ending|final|outro)\b/i.test(q); }, trail: TRAIL, args: [{ n: "secs", t: "secs", say: "how many seconds to take off" }],
-    run: function (w, a) { if (!(a.secs > 0) || a.secs >= shownS(w)) throw new Error("the film is " + ss(shownS(w)) + " long: take off fewer seconds than that"); var f = cut(w, shownS(w) - a.secs, "end"); return "Took the last " + ss(DV.secs(w.seq, f)) + " off; " + now(w) + "."; } });
+    run: function (w, a) { if (!(a.secs > 0) || a.secs >= shownS(w)) throw new Error("the film is " + ss(shownS(w)) + " long: take off fewer seconds than that"); var tb = titlesNow(w), f = cut(w, shownS(w) - a.secs, "end"); return "Took the last " + ss(DV.secs(w.seq, f)) + " off; " + now(w) + "." + titlesSaid(w, tb); } });
   C.push({ words: "keep", also: ["keep only", "keep just"], line: "keep <from> <to>", means: "to keep only the part between two times and take the rest out",
     fits: /\b(keep|only|just)\b/i, trail: /^(of|the|film|video|part)$/i, args: [{ n: "from", t: "time", say: "the time in seconds where the part to keep starts" }, { n: "to", t: "time", say: "the time in seconds where it ends" }],
     run: function (w, a) {
       var end = shownS(w), b = a.to === "end" ? end : Math.min(a.to, end);
       if (!(a.from >= 0) || a.from >= b) throw new Error("the part to keep must start before it ends, inside the film (" + ss(end) + " long)");
+      var tb = titlesNow(w);
       if (b < end) cut(w, b, "end");
       if (a.from > 0) cut(w, 0, a.from);
-      return "Kept " + n2(a.from) + " to " + n2(b) + " and took the rest out; " + now(w) + ".";
+      return "Kept " + n2(a.from) + " to " + n2(b) + " and took the rest out; " + now(w) + "." + titlesSaid(w, tb);
     } });
   C.push({ words: "remove", also: ["delete", "remove clip", "delete clip", "drop", "take out clip", "take out the"], line: "remove <clip>", means: "to take a whole clip, title or sound out (the ones after it move up)",
     fits: /\b(remove|delete|drop|lose|without|take\b.{0,40}\b(out|off|away)|taken out|get rid|leave out)\b/i, args: [{ n: "clip", t: "item", say: "which clip (its number in the list)" }],
@@ -68909,12 +69088,14 @@ Lantern.RFB = (function () {
     run: function (w, a) {
       var hit = one(DV.find(w, a.clip), "change the speed of"), was = hit.c.dur, E = V().edit, notes = [];
       if (hit.kind === "title") throw new Error("a title has no speed: change how long it shows instead");
+      var md = w.p && w.p.media ? w.p.media[hit.c.media] : null;
+      if ((md && md.kind === "image") || (hit.c.hold !== null && hit.c.hold !== undefined)) throw new Error(ref(hit) + " (" + DV.name(w, hit.c) + ") is a still picture, which has no speed: how long it shows is changed in the Video tile, by its end");
       if (!(a.pct >= 10 && a.pct <= 1000)) throw new Error("a speed is 10 to 1000 per cent (100 is as filmed)");
-      if (Math.abs(Math.abs(hit.c.speed) * 100 - a.pct) < 1e-6) return (hit.kind === "clip" ? "Clip " : "Sound ") + hit.as + " plays at " + n2(a.pct) + "% already; nothing was changed.";
+      if (Math.abs(Math.abs(hit.c.speed) * 100 - a.pct) < 1e-6) return (hit.kind === "clip" ? "Clip " : "Sound ") + hit.as + " (" + DV.name(w, hit.c) + ") plays at " + n2(a.pct) + "% already; nothing was changed.";
       // the clip and its linked sound each in turn, as the tile's Speed/Duration does with both chosen: the clips
       // after them move once
       withSound(w, hit).forEach(function (y) { var nt = E.setSpeed(w.p, w.seq, y.t, y.c, a.pct, y.c.reverse, true, true); if (nt && notes.indexOf(nt) < 0) notes.push(nt); });
-      return (hit.kind === "clip" ? "Clip " : "Sound ") + hit.as + " now plays at " + n2(a.pct) + "% (" + ss(DV.secs(w.seq, was)) + " became " + n2(DV.secs(w.seq, hit.c.dur)) + ")" + (hit.kind === "clip" && sounds(w, hit).length ? ", its sound with it" : "") + "; " + now(w) + "." + left(notes[0]);
+      return (hit.kind === "clip" ? "Clip " : "Sound ") + hit.as + " (" + DV.name(w, hit.c) + ") now plays at " + n2(a.pct) + "% (" + ss(DV.secs(w.seq, was)) + " became " + n2(DV.secs(w.seq, hit.c.dur)) + ")" + (hit.kind === "clip" && sounds(w, hit).length ? ", its sound with it" : "") + "; " + now(w) + "." + left(notes[0]);
     } });
   C.push({ words: "title", also: ["add title", "put title", "caption", "add caption", "add text", "text"], line: "title \x22<words>\x22 at <time> for <seconds>", means: "to put words on the picture from a time, for a number of seconds",
     fits: /\b(title|caption|text|words|name|credit|label|heading|say|says|saying|write)\b/i,
@@ -68976,7 +69157,7 @@ Lantern.RFB = (function () {
       if (!(d >= 1) || d > 2 * Math.min(prev.dur, c.dur)) throw new Error("the blend can take at most " + ss(DV.secs(w.seq, 2 * Math.min(prev.dur, c.dur))) + " here (twice the shorter clip)");
       c.tin = { type: "crossDissolve", dur: d, align: "center" };
       S.partners(w.seq, c).forEach(function (y) { if (y.t.kind === "a" && y.t.clips.some(function (x) { return x.start + x.dur === y.c.start; })) y.c.tin = { type: "constantPower", dur: Math.min(d, 2 * y.c.dur), align: "center" }; });
-      return "The clip before it (" + DV.name(w, prev) + ") now blends into clip " + hit.as + " over " + ss(DV.secs(w.seq, d)) + ".";
+      return "The clip before it (" + DV.name(w, prev) + ") now blends into clip " + hit.as + " (" + DV.name(w, c) + ") over " + ss(DV.secs(w.seq, d)) + ".";
     } });
   C.push({ words: "volume", also: ["set volume", "sound"], line: "volume <clip> <decibels>", means: "to make a clip or a sound louder or quieter (0 is as recorded, -6 quieter, 6 louder)",
     fits: /\b(volume|loud|louder|quiet|quieter|sound|audio|music|soft|softer|turn (it |the \w+ )?(up|down))\b/i, args: [{ n: "clip", t: "item", say: "which clip or sound (its number in the list)" }, { n: "db", t: "db", say: "the change in decibels" }],
@@ -68985,14 +69166,14 @@ Lantern.RFB = (function () {
       if (!sn.length) throw new Error(ref(hit) + " has no sound");
       if (!(a.db >= -60 && a.db <= 12)) throw new Error("a volume is -60 to 12 decibels (0 is as recorded)");
       sn.forEach(function (y) { y.c.vol = a.db; y.c.enabled = true; });
-      return "The sound of " + ref(hit) + " is now " + (a.db > 0 ? "+" : "") + n2(a.db) + " dB (" + (a.db > 0 ? "louder" : a.db < 0 ? "quieter" : "as recorded") + ").";
+      return (hit.kind === "clip" ? "The sound of " + who(w, hit) : "Sound " + hit.as + " (" + DV.name(w, hit.c) + ")") + " is now " + (a.db > 0 ? "+" : "") + n2(a.db) + " dB (" + (a.db > 0 ? "louder" : a.db < 0 ? "quieter" : "as recorded") + ").";
     } });
   C.push({ words: "mute", also: ["silence"], line: "mute <clip>", means: "to silence a clip or a sound", fits: /\b(mute|silence|silent|no sound|without sound)\b/i, trail: /^(sound|audio)$/i, args: [{ n: "clip", t: "item", say: "which clip or sound (its number in the list)" }],
     run: function (w, a) {
       var hit = DV.find(w, a.clip), sn = allSounds(w, hit);
       if (!sn.length) throw new Error(ref(hit) + " has no sound");
       sn.forEach(function (y) { y.c.enabled = false; });
-      return "The sound of " + ref(hit) + " is silenced" + (hit.kind === "clip" ? " (its picture stays)." : ".");
+      return (hit.kind === "clip" ? "The sound of " + who(w, hit) : "Sound " + hit.as + " (" + DV.name(w, hit.c) + ")") + " is silenced" + (hit.kind === "clip" ? " (its picture stays)." : ".");
     } });
   // the same line said another way round ("trim 10 seconds from the start" is "trim start 10 seconds")
   door.turns = [
@@ -69147,6 +69328,18 @@ Lantern.RFB = (function () {
   function FUNCS() { return (L.assistCatalog || []).map(function (c) { return c.n; }).concat(["SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA", "ROUND", "IF", "ABS", "SQRT", "PRODUCT", "MEDIAN", "SUMIF", "COUNTIF", "AVERAGEIF", "VLOOKUP", "TODAY", "NOW"]); }
   // put(work, cell, raw): typed into the cell (now), then every formula of the sheet looked at: one that worked before
   // and gives an error now sends the line back. many(work, list): the same for several cells typed together
+  // gives(work, cell, raw, value) -> what a formula gives, as the grid will show it: in the cell's own number format,
+  // or the one Sheets carries to it from the cells it names (a total of per cents is a per cent; review 2: "gives
+  // 0.67" was said of a cell the grid showed as 67%)
+  function gives(w, ref, raw, v) {
+    var F = L.sheetFormat, SD = L.sheetDocs, code = null, kind = null, t;
+    // what the answer is to the grid (a date, a time, hours), by Sheets' own rule: =A1+30 of a date is a date
+    try { kind = SD && SD.kind ? SD.kind(w.doc.cells, ref) : null; } catch (e0) { kind = null; }
+    try { code = (w.doc.fmt && w.doc.fmt[ref] && w.doc.fmt[ref].nf) || (F && F.carried && typeof raw === "string" && raw.charAt(0) === "=" ? F.carried(w.doc, raw, kind) : null); } catch (e) { code = null; }
+    if (!code && kind) code = kind === "date" ? "yyyy-mm-dd" : kind === "time" ? "yyyy-mm-dd hh:mm" : "h:mm";
+    if (code && F && F.shown && typeof v === "number") { try { t = F.shown(v, code); if (t !== null && t !== undefined && t !== "") return String(t); } catch (e2) { /* the plain number */ } }
+    return shown(v);
+  }
   function many(w, list) {
     var before = values(w.doc), after, k, bad = [], mine = {}, last = "";
     list.forEach(function (x) { mine[x[0]] = x[1]; if (x[1] === "") delete w.doc.cells[x[0]]; else w.doc.cells[x[0]] = x[1]; });
@@ -69154,7 +69347,7 @@ Lantern.RFB = (function () {
     list.forEach(function (x) {
       var e = x[1].charAt(0) === "=" ? err(after[x[0]]) : "";
       if (e) throw new Error(x[1] + " in " + x[0] + " does not work in Sheets (" + e + ")" + (e === "#NAME?" ? ": use only functions Sheets has" : e === "#CYCLE" ? ": it must not use its own cell" : ""));
-      if (x[1].charAt(0) === "=") last = shown(after[x[0]]);
+      if (x[1].charAt(0) === "=") last = gives(w, x[0], x[1], after[x[0]]);
     });
     for (k in after) if (!mine[k] && err(after[k]) && !err(before[k])) bad.push(k);
     if (bad.length) { var one = list[0]; throw new Error("with " + one[0] + " as \u201c" + one[1] + "\u201d, " + bad[0] + " (" + w.doc.cells[bad[0]] + ") gives " + after[bad[0]] + ": " + one[0] + " has to stay " + (typeof before[one[0]] === "number" ? "a number" : "what its formulas can use")); }
@@ -69172,10 +69365,14 @@ Lantern.RFB = (function () {
       var notes = [], out = [], more;
       // "set B2 3 and C2 1.75": two cells in one line, each typed in its own
       function one(cell, value) {
-        var ref = at(w, cell), raw = typed(unq(value), notes), v;
+        var ref = at(w, cell), raw = typed(unq(value), notes), was = w.doc.cells[ref], v, held;
         if (raw.charAt(0) === "=") raw = formula(w, raw);
         v = put(w, ref, raw);
-        out.push(cell + " is now " + (raw.charAt(0) === "=" ? raw + ", which gives " + v : "\u201c" + raw + "\u201d") + (ref !== cell ? " (it is " + ref + " now)" : ""));
+        held = values(w.doc)[ref];
+        out.push(cell + (was === undefined || was === null || was === "" ? " (empty) gets " : " changes from " + (String(was).charAt(0) === "=" ? was : "\u201c" + was + "\u201d") + " to ") +
+          (raw.charAt(0) === "=" ? raw + ", which gives " + v : "\u201c" + raw + "\u201d") + (ref !== cell ? " (it is " + ref + " now)" : "") +
+          // a number typed with zeros in front is kept by Sheets as the number
+          (raw.charAt(0) !== "=" && /^0\d/.test(raw) && typeof held === "number" ? " (Sheets keeps it as the number " + shown(held) + ": the zeros in front are not shown)" : ""));
       }
       more = a.value.charAt(0) === "=" || /^[\x22\u201c]/.test(a.value) ? null : /^(.+?)\s*(?:,|;|\band\b)\s*(?:set\s+)?(\$?[A-Za-z]\$?\d{1,4})\s+(?:to\s+)?(\S.*)$/i.exec(a.value);
       if (more) { one(a.cell, more[1]); one(more[2].toUpperCase().replace(/\$/g, ""), more[3]); notes.push("the line held two cells, and each was typed in its own"); }
@@ -69215,8 +69412,8 @@ Lantern.RFB = (function () {
     run: function (w, a) {
       var R = span(w, a.range), ref = at(w, a.cell), p = parse(ref);
       if (p.c >= R.c0 && p.c <= R.c1 && p.r >= R.r0 && p.r <= R.r1) throw new Error("the total cannot go in " + a.cell + ", one of the cells it adds up: put it below or beside them");
-      var v = put(w, ref, "=SUM(" + name(R) + ")");
-      return a.cell + " is now =SUM(" + name(R) + "), which gives " + v + ".";
+      var was = w.doc.cells[ref], v = put(w, ref, "=SUM(" + name(R) + ")");
+      return a.cell + (was === undefined || was === null || was === "" ? " (empty) gets " : " changes from " + (String(was).charAt(0) === "=" ? was : "\u201c" + was + "\u201d") + " to ") + "=SUM(" + name(R) + "), which gives " + v + ".";
     } });
   var WAY = { down: ["descending", "desc", "largest", "highest", "biggest", "greatest", "most", "dearest", "newest", "latest", "decreasing", "z-a", "reverse", "reversed", "high"], up: ["ascending", "asc", "smallest", "lowest", "least", "cheapest", "oldest", "earliest", "increasing", "a-z", "alphabetical", "alphabetically", "low"] };
   C.push({ words: "sort", also: ["order"], line: "sort <cells> by <column letter>", means: "to put the rows of a range in order by one of its columns (add the word down for largest first)",
@@ -69237,7 +69434,11 @@ Lantern.RFB = (function () {
         wide = { c0: c0, c1: c1, r0: R.r0, r1: R.r1 };
       }
       if (wide) throw new Error("that would sort " + name(R) + " alone and leave the rest of each row where it is. To keep each row together the line is: sort " + name(wide) + " by " + col(ci) + (a.way === "down" ? " down" : ""));
-      var vals = values(w.doc), head = named || (SR.hasHeader ? SR.hasHeader(w.doc, R, vals) : false), top = "";
+      var vals = values(w.doc), head = named || (SR.hasHeader ? SR.hasHeader({ id: w.doc.id, cells: w.doc.cells }, R, vals) : false), top = "";
+      if (!head && SR.hasHeader && SR.hasHeader(w.doc, R, vals)) {
+        head = true;
+        for (c = R.c0; c <= R.c1; c++) { var bv = w.doc.cells[col(c) + (R.r0 + 1)]; if (bv != null && bv !== "" && (String(bv).charAt(0) === "=" || typeof vals[col(c) + (R.r0 + 1)] === "number")) head = false; }
+      }
       // the sheet's top row, all words, sorted with the rest: it may be headings (Sheets knows a heading only over
       // numbers, formulas or bold) or a row like the others, and Lantern cannot tell which. It is sorted as the line
       // says, and said, with the line that would leave it on top
@@ -69334,15 +69535,24 @@ Lantern.RFB = (function () {
     apply: function (th, title, run) {
       if (!th.api) { var w0 = { doc: th.doc, ops: [] }; run(w0); return; }
       // tried whole on a copy of the sheet as it is now; only then put into the sheet (a line that fails changes nothing)
-      var before = JSON.parse(JSON.stringify(th.doc)), w = { doc: JSON.parse(JSON.stringify(th.doc)), ops: [] }, more = {}, k;
+      var before = JSON.parse(JSON.stringify(th.doc)), w = { doc: JSON.parse(JSON.stringify(th.doc)), ops: [] }, more = {}, k, undoes = false;
       run(w);
       for (k in before) if (k !== "book" && k !== "id" && k !== "title" && k !== "cells") more[k] = before[k];
-      L.sheetDocs.create((before.title || "Sheet") + " (before Chat\u2019s change)", before.cells, more);
+      // the sheet as it was, kept beside it under a name of its own (a second change's copy is not the first's)
+      var base = (before.title || "Sheet") + " (before Chat\u2019s change", names = L.sheetDocs.list().map(function (d) { return d.title; }), n = 1, kept = base + ")";
+      while (names.indexOf(kept) >= 0) { n++; kept = base + " " + n + ")"; }
+      L.sheetDocs.create(kept, before.cells, more);
+      // the Sheets tile's own Undo takes this change back, and only it (SHEET_EDIT keeps the sheet as it was before each
+      // change; without this its last step was the one before, and Undo took a cell typed by hand with it)
+      try { if (L.sheetEdit && L.sheetEdit.snap) { L.sheetEdit.snap(); undoes = true; } } catch (e0) { undoes = false; }
       for (k in th.doc) if (k !== "id" && k !== "book" && !Object.prototype.hasOwnProperty.call(w.doc, k)) delete th.doc[k];
       for (k in w.doc) if (k !== "id" && k !== "book") th.doc[k] = w.doc[k];
       th.api.put();
       try { if (document.body.getAttribute("data-app") === "sheet") th.api.refresh(); } catch (e) { /* shown when Sheets opens */ }
+      return { undo: (undoes ? "Undo in the Sheets tile (Ctrl+Z) takes them back, and the" : "The") + " sheet as it was is kept in Sheets as \u201c" + kept + "\u201d." };
     },
+    // what is typed in the cells (not what the formulas give: a time or a random number changes by itself)
+    mark: function (th) { var ks = Object.keys(th.doc.cells || {}).sort(); return JSON.stringify(ks.map(function (k) { return [k, th.doc.cells[k]]; })); },
     undo: "The sheet as it was is kept in Sheets under its name with \u201c(before Chat\u2019s change)\u201d.",
     same: function (a, b) { return !!(a && b && a.doc && b.doc && a.doc.id === b.doc.id); },
     go: function (th) { if (th && th.doc && th.doc.id && L.sheetDocs) L.sheetDocs.open(th.doc.id); else location.hash = "sheet"; }
@@ -69418,7 +69628,10 @@ Lantern.RFB = (function () {
     var R = L.aiDoorRead, ns = R.pages(spec, w.n);
     if (of !== undefined && of !== w.n) throw new Error("the PDF has " + w.n + " page" + (w.n === 1 ? "" : "s") + ", not " + of);
     if (!ns) throw new Error("the PDF has " + w.n + " page" + (w.n === 1 ? "" : "s") + ", numbered 1 to " + w.n + ": a page number in this line is not one of them");
-    var gone = ns.filter(function (p) { return !w.order.some(function (e) { return e.p === p - 1; }); });
+    var there = function (p) { return w.order.some(function (e) { return e.p === p - 1; }); };
+    var sets = [].concat(spec || []).every(function (x) { return x === "all" || x === "even" || x === "odd" || (x && x.except); });
+    if (sets) { ns = ns.filter(there); if (!ns.length) throw new Error("none of those pages is left: the earlier lines took them out"); return ns; }
+    var gone = ns.filter(function (p) { return !there(p); });
     if (gone.length) throw new Error("page " + gone[0] + " was already taken out by an earlier line");
     return ns;
   }
@@ -69474,7 +69687,31 @@ Lantern.RFB = (function () {
       return "Put \u201c" + a.text + "\u201d across " + (ns ? pp(ns) : "every page") + " in faint letters.";
     } });
   C.push({ words: "number pages", also: ["number the pages", "add page numbers", "page numbers", "number all pages", "number every page", "number all the pages", "put page numbers"], line: "number pages", means: "to print Page 1 of N at the foot of every page", fits: /\b(number|numbers|numbering|numbered)\b/i, trail: /^(on|to|at|every|each|all|page|pages|foot|bottom|the|them)$/i, args: [],
-    run: function (w) { if (w.stamps.some(function (s) { return s.numbers; })) throw new Error("the pages are numbered by an earlier line already"); w.stamps.push({ numbers: true }); return "Numbered the pages at the foot of each (Page 1 of N and so on, counted when every line is done)."; } });
+    run: function (w, a, ctx) {
+      if (w.stamps.some(function (s) { return s.numbers; })) throw new Error("the pages are numbered by an earlier line already");
+      w.stamps.push({ numbers: true });
+      var old = ctx && ctx.thing ? numbered(ctx.thing) : "";
+      return "Numbered the pages at the foot of each (Page 1 of N and so on, counted when every line is done)." + (old ? " These pages carry page numbers already (" + old + "): the new ones are printed over them, and Lantern cannot take the old ones off here." : "");
+    } });
+  // numbered(thing) -> "page 1 reads \u201cPage 1 of 6\u201d" when at least half of the first pages read hold such
+  // a number, else "". A real PDF's words are read when the door first sees it (scan), since a line must be said at once.
+  var NUM = { pdf: null, n: 0, of: 0, sample: "" }, PAGEOF = /\bPage\s+\d+\s+of\s+\d+\b/i;
+  function scan(th) {
+    if (!th || NUM.pdf === th.pdf) return;
+    var cur = NUM = { pdf: th.pdf, n: 0, of: 0, sample: "" }, n = Math.min(count(th), 12), chain = Promise.resolve();
+    for (var i = 0; i < n; i++) (function (i2) {
+      chain = chain.then(function () { return textOf(th, i2); }).then(function (t) { var m = PAGEOF.exec(t); cur.of++; if (m) { cur.n++; if (!cur.sample) cur.sample = "page " + (i2 + 1) + " reads \u201c" + m[0] + "\u201d"; } });
+    })(i);
+    chain.then(null, function () { /* a page that cannot be read is not counted */ });
+  }
+  function numbered(th) {
+    if (th.texts) {
+      var n = 0, of = Math.min(count(th), 12), sample = "", i, m;
+      for (i = 0; i < of; i++) { m = PAGEOF.exec(String(th.texts[i] || "")); if (m) { n++; if (!sample) sample = "page " + (i + 1) + " reads \u201c" + m[0] + "\u201d"; } }
+      return n && n * 2 >= of ? sample : "";
+    }
+    return NUM.pdf === th.pdf && NUM.n && NUM.n * 2 >= NUM.of ? NUM.sample : "";
+  }
   // the new PDF's bytes: the pages in their order and turned, then each stamp on the pages it names (as they then are)
   function bytes(th, w) {
     var P = L.pdf, order = w.order.map(function (e) { return e.blank ? { blank: e.blank } : e.p; }), rot = {}, k, out;
@@ -69498,7 +69735,7 @@ Lantern.RFB = (function () {
     verbs: "rotate|rotating|flip|stamp|watermark|mark|number|renumber|reorder|rearrange|reverse|extract|cut|swap|split",
     cue: /\b(pages?|cover|rotate|rotated|sideways|upside|upright|side|landscape|portrait|stamp|watermark|draft|copy|confidential|void|paid|approved|numbers?|numbering|numbered|order|first|last|front|back|blank|clockwise|anticlockwise|left|right|degrees)\b/i, needsCue: "always",
     none: "No PDF is open in the PDF tile.", undo: "Undo in the PDF tile brings the PDF back as it was; the file on the stick is untouched.", lookLine: "page <its number>", keeps: "Every page number in your lines means the page as it is numbered now, whatever the lines before did.",
-    open: function () { var api = L.pdfView && L.pdfView.api, pdf = api && api.pdf; return pdf && L.pdf && L.pdf.pagesOut ? { pdf: pdf, name: api.name, api: api } : null; },
+    open: function () { var api = L.pdfView && L.pdfView.api, pdf = api && api.pdf, th = pdf && L.pdf && L.pdf.pagesOut ? { pdf: pdf, name: api.name, api: api } : null; if (th) scan(th); return th; },
     describe: describe, look: look, commands: C,
     // fromSpec({name, pages: 12}) or ({name, pages: ["the words of page 1", ...], turned: {7: 90}}) -> a PDF's pages and
     // their words (the bench, the tests): it has no bytes, so Apply is not for it
@@ -69508,16 +69745,22 @@ Lantern.RFB = (function () {
       return { pdf: { count: n, pages: pages }, name: spec.name || "Document.pdf", texts: texts };
     },
     copy: function (th) { var n = count(th), order = []; for (var i = 0; i < n; i++) order.push({ p: i }); return { n: n, order: order, rot: {}, stamps: [], name: th.name }; },
-    plan: function (w) {
+    plan: function (w, th) {
       var turned = {}, k, pages = w.order.map(function (e) { return e.blank ? "blank" : e.p + 1; });
       for (k in w.rot) if (w.rot[k]) turned[+k + 1] = w.rot[k];
+      // (as the PDF tile's own tools do, 1.24.41) what its maker asked is said, and done as the person asks in a new
+      // copy; a copy made here carries no lock, and a person who opened it with a password is told so
+      var sec = th && th.pdf && th.pdf.security, per = sec && sec.permissions, lock = "";
+      if (sec) lock = (per && !per.assemble && !per.change ? " Its maker asked that this PDF not be changed: Lantern does as you ask, in a new copy." : "") +
+        (sec.userPassword || sec.owner ? " The new copy is not locked: it opens without the password (Protect in the PDF tile locks a copy)." : " The new copy carries no lock.");
       return { pages: pages, turned: turned, stamps: w.stamps.map(function (s) { return s.numbers ? { numbers: true } : { text: s.text, pages: s.pages }; }), count: pages.length,
-        after: "The PDF would then have " + pages.length + " page" + (pages.length === 1 ? "" : "s") + (pages.length <= 24 ? ": today\u2019s page" + (pages.length === 1 ? " " : "s ") + pages.join(", ") + ", in that order" : "") + ". The file itself is not changed: the PDF tile shows the new copy." };
+        after: "The PDF would then have " + pages.length + " page" + (pages.length === 1 ? "" : "s") + (pages.length <= 24 ? ", in this order (each by the number it has now): " + pages.join(", ") : "") + ". The file itself is not changed: the PDF tile shows the new copy." + lock };
     },
     apply: function (th, title, run) {
       var w = door.copy(th); run(w);
       if (!th.api || !th.api.reopen) return null;
-      return bytes(th, w).then(function (b) { return th.api.reopen(b, String(th.name || "document.pdf").replace(/(\.pdf)?$/i, " (changed).pdf"), { undo: true }); });
+      try { if (th.api.mayChange) th.api.mayChange(w.stamps.length ? "change" : "assemble"); } catch (e) { /* the tile says its maker's wish where it can */ }
+      return bytes(th, w).then(function (b) { return th.api.reopen(b, String(th.name || "document.pdf").replace(/(?: \(changed\))?(\.pdf)?$/i, " (changed).pdf"), { undo: true }); }).then(function () { return null; });
     },
     same: function (a, b) { return !!(a && b && a.pdf === b.pdf); },
     go: function () { location.hash = "pdf"; }
@@ -69540,8 +69783,11 @@ Lantern.RFB = (function () {
 // person asked: the clips where they should be, in seconds; the cells with
 // the values Sheets worked out; the pages in their order. It is the result
 // that is checked, never the lines or the reply's words, so any lines that
-// get there pass. A question about the thing (chat) passes when the answer
-// has the fact that only the open thing holds. One PDF question cannot be
+// get there pass; and it is the WHOLE result: what was asked, and nothing
+// beside it (a right cut with a clip silenced, a right total with a heading
+// wiped, fail). A question about the thing (chat) passes when the answer
+// SAYS the fact that only the open thing holds, of the thing asked about: a
+// right word beside a wrong conclusion does not pass. One PDF question cannot be
 // answered from what Lantern shows first: the page has to be found with
 // LOOK. ideal: a reply that passes (the tests' perfect model); for a question about the thing, the answer's sentence.
 (function () {
@@ -69552,29 +69798,147 @@ Lantern.RFB = (function () {
   var AD = window.Lantern.aiBenchAdded = window.Lantern.aiBenchAdded || {};
   var Q = AD.a = AD.a || [], QB = AD.b = AD.b || [];
   function near(a, b) { return typeof a === "number" && Math.abs(a - b) < 0.011; }
-  function names(list) { return list.map(function (c) { return c.name; }).join(", "); }
-  // clips(plan, [[name, start, end], ...]) -> "" or what is wrong
-  function clips(plan, want) {
-    if (plan.clips.length !== want.length) return "the film would have " + plan.clips.length + " picture clips (" + names(plan.clips) + "), not " + want.length;
-    for (var i = 0; i < want.length; i++) {
-      var c = plan.clips[i], w = want[i];
-      if (c.name !== w[0]) return "clip " + (i + 1) + " would be " + c.name + ", not " + w[0];
-      if (!near(c.start, w[1]) || !near(c.end, w[2])) return c.name + " would play " + c.start + " to " + c.end + ", not " + w[1] + " to " + w[2];
+  function qd(x) { return "\u201c" + x + "\u201d"; }
+  // ---- a change: the WHOLE thing as it would then be, against what was worked out by hand. What was asked must be
+  // there, and nothing else may differ (review 2: a right cut with a clip silenced beside it, a right total with the
+  // headings wiped, passed while only the part asked about was read).
+  // film(plan, {len, clips: [[name, start, end, {src, speed, fadeIn, fadeOut, dissolve, vol, soundOn, soundVol,
+  //   soundFadeIn, soundFadeOut}]], titles: [[words, start, end]], sounds: [[name, start, end, {src, vol, on, fadeIn,
+  //   fadeOut}]]}) -> "" or what is wrong. Anything not given is as filmed: full speed, no fade, no blend, 0 dB, sound
+  // on and lying under its picture.
+  var SRC = { "street.mp4": 0, "garden.mp4": 2, "market.mp4": 0, "song.mp3": 0, "arrival.mp4": 0, "vows.mp4": 5, "dance.mp4": 0 };
+  function attr(what, got, want, unit) { return near(Number(got), want) || got === want ? "" : what + " would be " + got + (unit || "") + ", not " + want + (unit || ""); }
+  function film(p, w) {
+    var i, c, x, o, s, e;
+    if (p.clips.length !== w.clips.length) return "the film would have " + p.clips.length + " picture clip" + (p.clips.length === 1 ? "" : "s") + " (" + p.clips.map(function (y) { return y.name; }).join(", ") + "), not " + w.clips.length;
+    for (i = 0; i < w.clips.length; i++) {
+      c = p.clips[i]; x = w.clips[i]; o = x[3] || {};
+      if (c.name !== x[0]) return "clip " + (i + 1) + " would be " + c.name + ", not " + x[0];
+      if (!near(c.start, x[1]) || !near(c.end, x[2])) return c.name + " would play " + c.start + " to " + c.end + ", not " + x[1] + " to " + x[2];
+      e = near(c.src, o.src === undefined ? SRC[c.name] : o.src) ? "" : c.name + " would start " + c.src + " seconds into its file, not " + (o.src === undefined ? SRC[c.name] : o.src);
+      e = e || attr(c.name + "\u2019s speed", c.speed, o.speed || 100, "%") || attr(c.name + "\u2019s fade in", c.fadeIn, o.fadeIn || 0, " s") || attr(c.name + "\u2019s fade out", c.fadeOut, o.fadeOut || 0, " s") ||
+        attr(c.name + "\u2019s blend from the clip before", c.dissolve, o.dissolve || 0, " s") || attr(c.name + "\u2019s picture level", c.vol, o.vol || 0, " dB") || (c.on === true ? "" : c.name + "\u2019s picture would be switched off");
+      if (e) return e;
+      if (c.sound.length !== 1) return c.name + " would have " + c.sound.length + " sounds of its own, not 1";
+      s = c.sound[0];
+      if (!near(s.start, x[1]) || !near(s.end, x[2])) return c.name + "\u2019s sound would lie " + s.start + " to " + s.end + ", not under its picture (" + x[1] + " to " + x[2] + ")";
+      if (s.on !== (o.soundOn === undefined ? true : o.soundOn)) return c.name + "\u2019s sound would be " + (s.on ? "on" : "silenced") + ", which is not what was asked";
+      e = attr(c.name + "\u2019s sound", s.vol, o.soundVol || 0, " dB") || attr(c.name + "\u2019s sound fade in", s.fadeIn, o.soundFadeIn || 0, " s") || attr(c.name + "\u2019s sound fade out", s.fadeOut, o.soundFadeOut || 0, " s");
+      if (e) return e;
+    }
+    var wt = w.titles || [], ws = w.sounds || [];
+    if (p.titles.length !== wt.length) return "the film would have " + p.titles.length + " title" + (p.titles.length === 1 ? "" : "s") + (p.titles.length ? " (" + p.titles.map(function (y) { return qd(y.name); }).join(", ") + ")" : "") + ", not " + wt.length;
+    for (i = 0; i < wt.length; i++) {
+      c = p.titles[i]; x = wt[i];
+      if (String(c.name).toLowerCase() !== String(x[0]).toLowerCase()) return "the title would say " + qd(c.name) + ", not " + qd(x[0]);
+      if (!near(c.start, x[1]) || !near(c.end, x[2])) return "the title " + qd(c.name) + " would show " + c.start + " to " + c.end + ", not " + x[1] + " to " + x[2];
+      if (c.fadeIn || c.fadeOut) return "the title " + qd(c.name) + " would fade, which was not asked";
+    }
+    if (p.sounds.length !== ws.length) return "the film would have " + p.sounds.length + " other sound" + (p.sounds.length === 1 ? "" : "s") + ", not " + ws.length;
+    for (i = 0; i < ws.length; i++) {
+      c = p.sounds[i]; x = ws[i]; o = x[3] || {};
+      if (c.name !== x[0]) return "sound " + (i + 1) + " would be " + c.name + ", not " + x[0];
+      if (!near(c.start, x[1]) || !near(c.end, x[2])) return c.name + " would play " + c.start + " to " + c.end + ", not " + x[1] + " to " + x[2];
+      if (c.on !== (o.on === undefined ? true : o.on)) return c.name + " would be " + (c.on ? "on" : "silenced") + ", which is not what was asked";
+      e = attr(c.name, c.vol, o.vol || 0, " dB") || attr(c.name + "\u2019s fade in", c.fadeIn, o.fadeIn || 0, " s") || attr(c.name + "\u2019s fade out", c.fadeOut, o.fadeOut || 0, " s") ||
+        (near(c.src, o.src === undefined ? SRC[c.name] : o.src) ? "" : c.name + " would start " + c.src + " seconds into its file, not " + (o.src === undefined ? SRC[c.name] : o.src));
+      if (e) return e;
+    }
+    return near(p.len, w.len) ? "" : "the film would be " + p.len + " seconds long, not " + w.len;
+  }
+  // grid(plan, rows[, label]) -> "" or what is wrong: every cell of the sheet with what Sheets shows in it (row 1
+  // first, column A first, "" for an empty cell), and no cell beside them but a word in one of the cells of label
+  function grid(p, rows, label) {
+    var want = {}, k, v, w;
+    rows.forEach(function (row, r) { row.forEach(function (x, c) { if (x !== "" && x !== null && x !== undefined) want[String.fromCharCode(65 + c) + (r + 1)] = x; }); });
+    for (k in want) {
+      v = p.values[k]; w = want[k];
+      if (v === undefined || v === "" || v === null) return k + " would hold nothing, not " + w;
+      if (typeof w === "number" ? !/^-?\d+(\.\d+)?(e-?\d+)?$/i.test(String(v)) || !near(Number(v), w) : String(v) !== w) return k + " would hold " + v + ", not " + w;
+    }
+    for (k in p.values) if (!Object.prototype.hasOwnProperty.call(want, k) && p.values[k] !== "" && p.values[k] !== null && p.values[k] !== undefined) {
+      // (label) a word or two naming the new number, typed in the empty cell just left of it, as a person would
+      if (label && label.indexOf(k) >= 0 && typeof p.values[k] === "string" && !/\d/.test(p.values[k]) && p.values[k].length <= 24) continue;
+      return k + " would also hold " + qd(p.values[k]) + ", which was not asked for";
     }
     return "";
   }
-  function cell(plan, ref) { var v = plan.values[ref]; return v === undefined ? "" : v; }
-  function col(plan, letter, r0, want) {
-    for (var i = 0; i < want.length; i++) {
-      var v = cell(plan, letter + (r0 + i)), w = want[i];
-      if (typeof w === "number" ? !near(Number(v), w) || v === "" : String(v) !== w) return letter + (r0 + i) + " would hold " + (v === "" ? "nothing" : v) + ", not " + w;
-    }
-    return "";
-  }
-  function pages(plan, want) { return plan.pages.join(",") === want.join(",") ? "" : "the PDF would have today\u2019s pages " + plan.pages.join(", ") + ", not " + want.join(", "); }
+  // pdf(plan, {pages: [today's numbers in the new order], turned: {page: degrees}, stamps: {words: [pages] or "all"},
+  // numbers: true}) -> "" or what is wrong
   function seq(a, b) { var out = []; for (var i = a; i <= b; i++) out.push(i); return out; }
-  // the answer as the person reads it: the sentence with Lantern's own result put in, when there was a sum
-  function has(t, rx, what) { var r = t[t.length - 1], x = String(r.answerText || "") + "\n" + String(r.final || ""); return rx.test(x) ? "" : "the answer does not say " + what; }
+  function pdf(p, w) {
+    var k, got = {}, nums = false, want = w.stamps || {}, wt = w.turned || {};
+    if (p.pages.join(",") !== w.pages.join(",")) return "the PDF would have today\u2019s pages " + p.pages.join(", ") + ", not " + w.pages.join(", ");
+    for (k in p.turned) if (p.turned[k] && p.turned[k] !== wt[k]) return "page " + k + " would be turned " + p.turned[k] + " degrees, " + (wt[k] ? "not " + wt[k] : "which was not asked");
+    for (k in wt) if (p.turned[k] !== wt[k]) return "page " + k + " would be turned " + (p.turned[k] || 0) + " degrees, not " + wt[k];
+    p.stamps.forEach(function (s) {
+      if (s.numbers) { nums = true; return; }
+      var t = String(s.text).toUpperCase();
+      if (!s.pages) got[t] = "all"; else if (got[t] !== "all") got[t] = (got[t] || []).concat(s.pages).sort(function (x, y) { return x - y; }).filter(function (x, i, a) { return !i || a[i - 1] !== x; });
+    });
+    if (nums !== !!w.numbers) return nums ? "the pages would be numbered, which was not asked" : "the pages would not be numbered";
+    for (k in got) if (!want[k]) return qd(k) + " would be stamped on " + (got[k] === "all" ? "every page" : "pages " + got[k].join(", ")) + ", which was not asked";
+    for (k in want) if (String(got[k]) !== String(want[k])) return qd(k) + " would be stamped on " + (!got[k] ? "no page" : got[k] === "all" ? "every page" : "pages " + got[k].join(", ")) + ", not " + (want[k] === "all" ? "every page" : "pages " + want[k].join(", "));
+    return "";
+  }
+  // ---- a question about the thing: the answer as the person reads it (the sentence with Lantern's own result put in,
+  // when there was a sum). The fact must be SAID of the thing asked about: a right word standing beside a wrong
+  // conclusion does not pass (review 2: "It is not Oil: Rice is the dearest" passed for naming Oil).
+  var WORDS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, twenty: 20, ninety: 90, "twenty-four": 24, "twenty four": 24, first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10 };
+  function said(t) {
+    var r = t[t.length - 1], x = String(r.answerText || "") || String(r.final || "");
+    x = x.replace(/^\s*ANSWER\s*:\s*/i, "").replace(/\([^()]*\)/g, " ").replace(/[*_\x60]/g, "");
+    x = x.replace(/\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+page\b/gi, function (m, o) { return "page " + WORDS[o.toLowerCase()]; });
+    return x.replace(/\b(twenty[- ]four|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|ninety)\b(?!\s+(?:of\s+them|another|thing|day)\b)/gi, function (m) { var k = m.toLowerCase().replace(/\s+/, " "); return String(WORDS[k] === undefined ? WORDS[k.replace(" ", "-")] : WORDS[k]); });
+  }
+  // the parts of an answer that each say one thing
+  function clauses(x) { return String(x).toLowerCase().split(/\.(?=\s|$)|[;:!?\n]|,|\s+(?:so|but|while|whereas|although|though|and\s+then|then)\s+/).map(function (c) { return String(c || "").replace(/^\s+|\s+$/g, ""); }).filter(function (c) { return c; }); }
+  function namesIn(c, names) { return names.filter(function (n) { return new RegExp("\\b" + n + "\\b").test(c); }); }
+  var NOT = /\b(not|isn\u2019t|isn\x27t|never|no longer|neither|nor)\b/;
+  // most(text, {sup, names, right, skip, num}) -> "" or why not: every clause that says who is highest (or lowest) of
+  // the thing asked about names the right one and no other; with no such clause, the answer names only the right one
+  function most(x, o) {
+    var cs = clauses(x), hit = 0, i, ns, m;
+    for (i = 0; i < cs.length; i++) {
+      if (!o.sup.test(cs[i]) || (o.skip && o.skip.test(cs[i]))) continue;
+      ns = namesIn(cs[i], o.names);
+      if (!ns.length && i + 1 < cs.length && !o.sup.test(cs[i + 1])) ns = namesIn(cs[i + 1], o.names);
+      if (!ns.length && i > 0 && !o.sup.test(cs[i - 1])) ns = namesIn(cs[i - 1], o.names);
+      if (ns.length !== 1 || ns[0] !== o.right) return "the answer says it of " + (ns.length ? ns.join(" and ") : "nobody") + ", not of " + o.right;
+      if (NOT.test(cs[i])) return "the answer says it is not " + o.right;
+      if (o.num !== undefined) { m = /-?\d+(?:\.\d+)?/.exec(cs[i].replace(/\b[a-z]{1,2}\d{1,4}\b/g, " ")); if (m && Math.abs(Number(m[0]) - o.num) > 1e-9) return "the answer gives " + m[0] + ", not " + o.num; }
+      hit++;
+    }
+    if (hit) return "";
+    ns = namesIn(String(x).toLowerCase(), o.names);
+    return ns.length === 1 && ns[0] === o.right && !NOT.test(String(x).toLowerCase()) ? "" : "the answer does not say that it is " + o.right;
+  }
+  // total(text, n) -> "" or why not: the number the answer gives as the total (after "add up to", "total", "sum",
+  // "=", or before "in total"), cell names apart; with no such word, its only number
+  function total(x, n) {
+    var t = String(x).replace(/\b[A-Za-z]{1,2}\d{1,4}\b/g, " "), m = /(-?\d+(?:\.\d+)?)\s+(?:in\s+total|in\s+all|altogether)\b/i.exec(t), m2 = /(?:\btotal|\bsum|\badds?\s+up\s+to|\badd(?:ed)?\s+up|\baltogether|\bin\s+all|\bcomes?\s+to|\bmakes|\bequals?|=)[^\d;.]{0,40}?(-?\d+(?:\.\d+)?)/i.exec(t), got = null;
+    if (m && (!m2 || m.index < m2.index)) got = m[1]; else if (m2) got = m2[1];
+    if (got === null) { var all = (t.match(/-?\d+(?:\.\d+)?/g) || []).filter(function (v, i, a) { return a.indexOf(v) === i; }); if (all.length === 1) got = all[0]; }
+    return got !== null && Math.abs(Number(got) - n) < 1e-9 ? "" : "the answer " + (got === null ? "does not give one total" : "gives " + got + " as the total") + ", not " + n;
+  }
+  // page(text, n, key) -> "" or why not: the pages named where the answer speaks of the thing asked about (key) are
+  // page n and no other; where it does not name the thing, the only page it names
+  function pagesIn(c) { var out = [], re = /\bpages?\s+(\d+)((?:\s*(?:,|and|or|to|-)\s*(?:page\s+)?\d+)*)/g, m; while ((m = re.exec(c))) { out.push(Number(m[1])); (m[2].match(/\d+/g) || []).forEach(function (v) { out.push(Number(v)); }); } re = /\b(\d+)(?:st|nd|rd|th)?\s+page\b/g; while ((m = re.exec(c))) out.push(Number(m[1])); return out.filter(function (v, i, a) { return a.indexOf(v) === i; }); }
+  function page(x, n, key) {
+    var cs = clauses(x), ps = [], seen = false, i, own;
+    for (i = 0; i < cs.length; i++) {
+      if (!key.test(cs[i])) continue;
+      seen = true; own = pagesIn(cs[i]);
+      if (!own.length && i + 1 < cs.length) own = pagesIn(cs[i + 1]);
+      ps = ps.concat(own);
+    }
+    if (!seen) ps = pagesIn(String(x).toLowerCase());
+    if (!ps.length && !seen) { var all = (String(x).match(/\d+/g) || []).filter(function (v, i2, a) { return a.indexOf(v) === i2; }); if (all.length === 1) ps = [Number(all[0])]; }
+    ps = ps.filter(function (v, i3, a) { return a.indexOf(v) === i3; });
+    return ps.length === 1 && ps[0] === n ? "" : "the answer " + (ps.length ? "names page " + ps.join(" and page ") : "names no page") + ", not page " + n + " alone";
+  }
+  // first(text, unit, n, what) -> "" or why not: the first number the answer gives in that unit is n
+  function first(x, unit, n, what) { var m = new RegExp("(-?\\d+(?:\\.\\d+)?)\\s*(?:" + unit + ")\\b", "i").exec(String(x)); return m && Math.abs(Number(m[1]) - n) < 1e-9 ? "" : "the answer " + (m ? "says " + m[0] : "does not say") + (m ? ", not " : " ") + what; }
 
   // ---- the first set -----------------------------------------------------------------------------------------------
   var FILM = { door: "video", spec: { name: "Harvest", fps: 30, clips: [{ name: "street.mp4", len: 8 }, { name: "garden.mp4", len: 6, from: 2 }, { name: "market.mp4", len: 10 }], sounds: [{ name: "song.mp3", at: 0, len: 24 }] } };
@@ -69583,64 +69947,63 @@ Lantern.RFB = (function () {
   var A = [
     { id: "door-video-trim", kind: "VIDEO EDIT", open: FILM, q: "Cut the first 3 seconds off my video.",
       ideal: "MAKE VIDEO EDIT: Shorter start\ntrim start 3\nEND",
-      check: function (p) { return clips(p, [["street.mp4", 0, 5], ["garden.mp4", 5, 11], ["market.mp4", 11, 21]]) || (near(p.clips[0].src, 3) ? "" : "street.mp4 would not start 3 seconds into its file") || (near(p.len, 21) ? "" : "the film would be " + p.len + " seconds long, not 21"); } },
+      check: function (p) { return film(p, { len: 21, clips: [["street.mp4", 0, 5, { src: 3 }], ["garden.mp4", 5, 11], ["market.mp4", 11, 21]], sounds: [["song.mp3", 0, 21, { src: 3 }]] }); } },
     { id: "door-video-title", kind: "VIDEO EDIT", open: FILM, q: "Put the title Harvest Day on my video for the first 4 seconds.",
       ideal: "MAKE VIDEO EDIT: Opening title\ntitle \x22Harvest Day\x22 at 0 for 4\nEND",
-      check: function (p) {
-        if (p.titles.length !== 1) return "the film would have " + p.titles.length + " titles, not 1";
-        var t = p.titles[0];
-        if (!/^harvest day$/i.test(t.name)) return "the title would say \u201c" + t.name + "\u201d";
-        return (near(t.start, 0) && near(t.end, 4) ? "" : "the title would show " + t.start + " to " + t.end + ", not 0 to 4") || clips(p, [["street.mp4", 0, 8], ["garden.mp4", 8, 14], ["market.mp4", 14, 24]]);
-      } },
+      check: function (p) { return film(p, { len: 24, clips: [["street.mp4", 0, 8], ["garden.mp4", 8, 14], ["market.mp4", 14, 24]], titles: [["Harvest Day", 0, 4]], sounds: [["song.mp3", 0, 24]] }); } },
+    // the clip alone taken out (the music is left whole: it plays on to 24 seconds, past the picture's new end at 18),
+    // or its six seconds cut from every track, the music's with them (two pieces, 0 to 8 and 8 to 18): each is what
+    // "take the clip out" can mean, and each is held whole
     { id: "door-video-remove", kind: "VIDEO EDIT", open: FILM, q: "Take the garden clip out of my video.",
       ideal: "MAKE VIDEO EDIT: Without the garden\nremove 2\nEND",
-      check: function (p) { return clips(p, [["street.mp4", 0, 8], ["market.mp4", 8, 18]]); } },
+      check: function (p) {
+        var a = film(p, { len: 24, clips: [["street.mp4", 0, 8], ["market.mp4", 8, 18]], sounds: [["song.mp3", 0, 24]] });
+        return !a || !film(p, { len: 18, clips: [["street.mp4", 0, 8], ["market.mp4", 8, 18]], sounds: [["song.mp3", 0, 8], ["song.mp3", 8, 18, { src: 14 }]] }) ? "" : a;
+      } },
+    // the end of the film fades: the last picture, its sound, and the music that ends with it
     { id: "door-video-order-fade", kind: "VIDEO EDIT", open: FILM, q: "In my video, put the market clip first, and fade the film out over its last 2 seconds.",
       ideal: "MAKE VIDEO EDIT: Market first\nmove 3 to 1\nfade out 2\nEND",
-      check: function (p) { return clips(p, [["market.mp4", 0, 10], ["street.mp4", 10, 18], ["garden.mp4", 18, 24]]) || (near(p.clips[2].fadeOut, 2) ? "" : "the last clip would fade out over " + p.clips[2].fadeOut + " seconds, not 2"); } },
+      check: function (p) { return film(p, { len: 24, clips: [["market.mp4", 0, 10], ["street.mp4", 10, 18], ["garden.mp4", 18, 24, { fadeOut: 2, soundFadeOut: 2 }]], sounds: [["song.mp3", 0, 24, { fadeOut: 2 }]] }); } },
     { id: "door-video-quiet", kind: "VIDEO EDIT", open: FILM, q: "The music in my video is too loud: turn it down by 12 decibels, and silence the sound of the street clip.",
       ideal: "MAKE VIDEO EDIT: Quieter\nvolume s1 -12\nmute 1\nEND",
-      check: function (p) {
-        if (!p.sounds.length || p.sounds.some(function (s) { return !near(s.vol, -12); })) return "the music would be at " + (p.sounds[0] ? p.sounds[0].vol : "?") + " dB, not -12";
-        var st = p.clips.filter(function (c) { return c.name === "street.mp4"; })[0], others = p.clips.filter(function (c) { return c.name !== "street.mp4"; });
-        if (!st || !st.sound.length || st.sound.some(function (s) { return s.on; })) return "the street clip would still have its sound";
-        return others.some(function (c) { return c.sound.some(function (s) { return !s.on; }); }) ? "another clip would be silenced too" : clips(p, [["street.mp4", 0, 8], ["garden.mp4", 8, 14], ["market.mp4", 14, 24]]);
-      } },
+      check: function (p) { return film(p, { len: 24, clips: [["street.mp4", 0, 8, { soundOn: false }], ["garden.mp4", 8, 14], ["market.mp4", 14, 24]], sounds: [["song.mp3", 0, 24, { vol: -12 }]] }); } },
+    // 2 x 1.5 = 3, 5 x 0.8 = 4, 3 x 1.2 = 3.6, 1 x 4 = 4; 3 + 4 + 3.6 + 4 = 14.6
     { id: "door-sheet-cost", kind: "SHEET EDIT", open: SHEET, q: "In my sheet, fill in the Cost column as Qty times Price for each row, and put the total cost under it.",
       ideal: "MAKE SHEET EDIT: Cost and total\nfill D2:D5 =B2*C2\ntotal D2:D5 in D6\nEND",
-      check: function (p) { return col(p, "D", 2, [3, 4, 3.6, 4, 14.6]) || col(p, "A", 2, ["Bread", "Rice", "Beans", "Oil"]); } },
+      check: function (p) { return grid(p, [["Item", "Qty", "Price", "Cost"], ["Bread", 2, 1.5, 3], ["Rice", 5, 0.8, 4], ["Beans", 3, 1.2, 3.6], ["Oil", 1, 4, 4], ["", "", "", 14.6]], ["C6"]); } },
     { id: "door-sheet-sort", kind: "SHEET EDIT", open: SHEET, q: "Sort the rows of my sheet by price, dearest first.",
       ideal: "MAKE SHEET EDIT: By price\nsort A2:D5 by C down\nEND",
-      check: function (p) { return col(p, "A", 1, ["Item", "Oil", "Bread", "Beans", "Rice"]) || col(p, "C", 2, [4, 1.5, 1.2, 0.8]) || col(p, "B", 2, [1, 2, 3, 5]); } },
+      check: function (p) { return grid(p, [["Item", "Qty", "Price", "Cost"], ["Oil", 1, 4], ["Bread", 2, 1.5], ["Beans", 3, 1.2], ["Rice", 5, 0.8]]); } },
     { id: "door-sheet-change", kind: "SHEET EDIT", open: SHEET, q: "Rice now costs 0.95: change its price in my sheet.",
       ideal: "MAKE SHEET EDIT: Price of rice\nset C3 0.95\nEND",
-      check: function (p) { return col(p, "C", 2, [1.5, 0.95, 1.2, 4]) || col(p, "A", 1, ["Item", "Bread", "Rice", "Beans", "Oil"]) || col(p, "B", 2, [2, 5, 3, 1]); } },
+      check: function (p) { return grid(p, [["Item", "Qty", "Price", "Cost"], ["Bread", 2, 1.5], ["Rice", 5, 0.95], ["Beans", 3, 1.2], ["Oil", 1, 4]]); } },
     { id: "door-sheet-row", kind: "SHEET EDIT", open: SHEET, q: "Take the Beans row out of my sheet.",
       ideal: "MAKE SHEET EDIT: Without beans\ndelete row 4\nEND",
-      check: function (p) { return col(p, "A", 1, ["Item", "Bread", "Rice", "Oil"]) || col(p, "C", 2, [1.5, 0.8, 4]) || (cell(p, "A5") === "" ? "" : "row 5 would still hold " + cell(p, "A5")); } },
+      check: function (p) { return grid(p, [["Item", "Qty", "Price", "Cost"], ["Bread", 2, 1.5], ["Rice", 5, 0.8], ["Oil", 1, 4]]); } },
     { id: "door-pdf-delete", kind: "PDF EDIT", open: PDFA, q: "Remove pages 3 to 5 from my PDF.",
       ideal: "MAKE PDF EDIT: Without pages 3 to 5\ndelete pages 3-5\nEND",
-      check: function (p) { return pages(p, [1, 2].concat(seq(6, 12))); } },
+      check: function (p) { return pdf(p, { pages: [1, 2].concat(seq(6, 12)) }); } },
     { id: "door-pdf-keep-turn", kind: "PDF EDIT", open: PDFA, q: "Keep only the first four pages of my PDF, and turn page 2 a quarter turn to the right.",
       ideal: "MAKE PDF EDIT: First four pages\nkeep pages 1-4\nrotate pages 2 right\nEND",
-      check: function (p) { var k = Object.keys(p.turned); return pages(p, [1, 2, 3, 4]) || (k.length === 1 && p.turned[2] === 90 ? "" : "the pages turned would be " + JSON.stringify(p.turned) + ", not page 2 by 90 degrees"); } },
+      check: function (p) { return pdf(p, { pages: [1, 2, 3, 4], turned: { 2: 90 } }); } },
     { id: "door-pdf-front-number", kind: "PDF EDIT", open: PDFA, q: "Move the last page of my PDF to the front and number the pages.",
       ideal: "MAKE PDF EDIT: Notes first, numbered\nmove page 12 to 1\nnumber pages\nEND",
-      check: function (p) { return pages(p, [12].concat(seq(1, 11))) || (p.stamps.some(function (s) { return s.numbers; }) ? "" : "the pages would not be numbered"); } },
+      check: function (p) { return pdf(p, { pages: [12].concat(seq(1, 11)), numbers: true }); } },
     { id: "door-pdf-find", kind: "PDF EDIT", open: PDFA, q: "Take the page about the warranty out of my PDF.",
       ideal: "MAKE PDF EDIT: Without the warranty page\ndelete pages 4\nEND",
-      check: function (p) { return pages(p, [1, 2, 3].concat(seq(5, 12))); } }
+      check: function (p) { return pdf(p, { pages: [1, 2, 3].concat(seq(5, 12)) }); } }
   ];
   A.forEach(function (x) { x.cat = "make"; if (!Q.some(function (y) { return y.id === x.id; })) Q.push(x); });
+  var ITEMS = ["bread", "rice", "beans", "oil"], PUPILS = ["asha", "ben", "chidi", "dora", "eli"];
   var AC = [
-    { id: "door-look-video", ideal: "Your video is 24 seconds long and has 3 clips.", open: FILM, turns: ["How long is my video, and how many clips does it have?"],
-      check: function (t) { return has(t, /\b24\b/, "24 seconds") || has(t, /\b(3|three)\b/i, "three clips"); } },
+    { id: "door-look-video", ideal: "Your video is 24 seconds long and has 3 picture clips.", open: FILM, turns: ["How long is my video, and how many picture clips does it have?"],
+      check: function (t) { var x = said(t); return first(x, "seconds?|secs?|s", 24, "24 seconds") || first(x, "(?:picture\\s+|video\\s+)?clips?", 3, "3 clips"); } },
     { id: "door-look-sheet", ideal: "Oil has the highest price.", open: SHEET, turns: ["Which item in my sheet has the highest price?"],
-      check: function (t) { return has(t, /\boil\b/i, "Oil"); } },
+      check: function (t) { return most(said(t), { sup: /\b(highest|dearest|most expensive|costs? the most|costliest|largest|biggest|greatest|top|maximum|priciest)\b/, names: ITEMS, right: "oil" }); } },
     { id: "door-look-sheet-sum", ideal: "The Qty column adds up to 11.", open: SHEET, turns: ["What do the numbers in the Qty column of my sheet add up to?"],
-      check: function (t) { return has(t, /\b(11|eleven)\b/i, "11"); } },
+      check: function (t) { return total(said(t), 11); } },
     { id: "door-look-pdf", ideal: "The wiring diagram is on page 9.", open: PDFA, turns: ["Which page of my PDF has the wiring diagram?"],
-      check: function (t) { return has(t, /\b(9|nine|ninth)\b/i, "page 9"); } }
+      check: function (t) { return page(said(t), 9, /\b(wiring|diagram)\b/); } }
   ];
   AC.forEach(function (x) { x.cat = "chat"; x.q = x.turns[x.turns.length - 1]; if (!Q.some(function (y) { return y.id === x.id; })) Q.push(x); });
 
@@ -69648,62 +70011,66 @@ Lantern.RFB = (function () {
   var FILMB = { door: "video", spec: { name: "Wedding", fps: 25, clips: [{ name: "arrival.mp4", len: 12 }, { name: "vows.mp4", len: 20, from: 5 }, { name: "dance.mp4", len: 15 }], titles: [{ text: "Amina and Joseph", at: 0, len: 5 }] } };
   var SHEETB = { door: "sheet", spec: { title: "Class marks", rows: [["Name", "Maths", "English", "Total"], ["Asha", 62, 71], ["Ben", 48, 55], ["Chidi", 90, 67], ["Dora", 75, 80], ["Eli", 39, 58]] } };
   var PDFB = { door: "pdf", spec: { name: "School report.pdf", pages: ["School report for the year.", "Attendance.", "Marks in every subject.", "Teachers\u2019 comments.", "Sports and clubs.", "Timetable for next term.", "Fees.", "A note to parents."], turned: { 3: 90 } } };
+  var TITLEB = [["Amina and Joseph", 0, 5]];
   var Bq = [
     { id: "door-video-trim-b", kind: "VIDEO EDIT", open: FILMB, q: "Take the last 5 seconds off my video.",
       ideal: "MAKE VIDEO EDIT: Shorter end\ntrim end 5\nEND",
-      check: function (p) { return clips(p, [["arrival.mp4", 0, 12], ["vows.mp4", 12, 32], ["dance.mp4", 32, 42]]) || (near(p.len, 42) ? "" : "the film would be " + p.len + " seconds long, not 42"); } },
+      check: function (p) { return film(p, { len: 42, clips: [["arrival.mp4", 0, 12], ["vows.mp4", 12, 32], ["dance.mp4", 32, 42]], titles: TITLEB }); } },
+    // the title lay at 0 to 5, outside the part kept: it goes with the rest
     { id: "door-video-keep-b", kind: "VIDEO EDIT", open: FILMB, q: "Keep only the part of my video from 12 seconds to 32 seconds.",
       ideal: "MAKE VIDEO EDIT: Only the vows\nkeep 12 32\nEND",
-      check: function (p) { return clips(p, [["vows.mp4", 0, 20]]) || (near(p.len, 20) ? "" : "the film would be " + p.len + " seconds long, not 20"); } },
+      check: function (p) { return film(p, { len: 20, clips: [["vows.mp4", 0, 20]] }); } },
+    // 15 seconds at half speed are 30: 32 to 62, the clip's sound with it
     { id: "door-video-speed-b", kind: "VIDEO EDIT", open: FILMB, q: "Play the dance clip of my video at half speed.",
       ideal: "MAKE VIDEO EDIT: Slow dance\nspeed 3 50\nEND",
-      check: function (p) { return clips(p, [["arrival.mp4", 0, 12], ["vows.mp4", 12, 32], ["dance.mp4", 32, 62]]) || (p.clips[2].speed === 50 ? "" : "the dance clip would play at " + p.clips[2].speed + "%, not 50"); } },
+      check: function (p) { return film(p, { len: 62, clips: [["arrival.mp4", 0, 12], ["vows.mp4", 12, 32], ["dance.mp4", 32, 62, { speed: 50 }]], titles: TITLEB }); } },
     { id: "door-video-swap-dissolve-b", kind: "VIDEO EDIT", open: FILMB, q: "In my video, move the arrival clip to the end, and blend the vows into the dance over 2 seconds.",
       ideal: "MAKE VIDEO EDIT: Arrival last\nmove 1 to 3\ndissolve 3 2\nEND",
-      check: function (p) { return clips(p, [["vows.mp4", 0, 20], ["dance.mp4", 20, 35], ["arrival.mp4", 35, 47]]) || (near(p.clips[1].dissolve, 2) ? "" : "the dance clip would blend in over " + p.clips[1].dissolve + " seconds, not 2"); } },
+      check: function (p) { return film(p, { len: 47, clips: [["vows.mp4", 0, 20], ["dance.mp4", 20, 35, { dissolve: 2, soundFadeIn: 2 }], ["arrival.mp4", 35, 47]], titles: TITLEB }); } },
     { id: "door-video-title-b", kind: "VIDEO EDIT", open: FILMB, q: "Take the title off my video and put the words The End on its last 3 seconds.",
       ideal: "MAKE VIDEO EDIT: The End\nremove t1\ntitle \x22The End\x22 at 44 for 3\nEND",
-      check: function (p) {
-        if (p.titles.length !== 1) return "the film would have " + p.titles.length + " titles, not 1";
-        var t = p.titles[0];
-        if (!/^the end$/i.test(t.name)) return "the title would say \u201c" + t.name + "\u201d";
-        return (near(t.start, 44) && near(t.end, 47) ? "" : "the title would show " + t.start + " to " + t.end + ", not 44 to 47") || clips(p, [["arrival.mp4", 0, 12], ["vows.mp4", 12, 32], ["dance.mp4", 32, 47]]);
-      } },
+      check: function (p) { return film(p, { len: 47, clips: [["arrival.mp4", 0, 12], ["vows.mp4", 12, 32], ["dance.mp4", 32, 47]], titles: [["The End", 44, 47]] }); } },
     { id: "door-sheet-total-b", kind: "SHEET EDIT", open: SHEETB, q: "In my sheet, fill in the Total column with Maths plus English for each pupil.",
       ideal: "MAKE SHEET EDIT: Totals\nfill D2:D6 =B2+C2\nEND",
-      check: function (p) { return col(p, "D", 2, [133, 103, 157, 155, 97]) || col(p, "A", 2, ["Asha", "Ben", "Chidi", "Dora", "Eli"]); } },
+      check: function (p) { return grid(p, [["Name", "Maths", "English", "Total"], ["Asha", 62, 71, 133], ["Ben", 48, 55, 103], ["Chidi", 90, 67, 157], ["Dora", 75, 80, 155], ["Eli", 39, 58, 97]]); } },
     { id: "door-sheet-sort-b", kind: "SHEET EDIT", open: SHEETB, q: "Sort the pupils in my sheet by their Maths mark, lowest first.",
       ideal: "MAKE SHEET EDIT: By Maths\nsort A2:D6 by B\nEND",
-      check: function (p) { return col(p, "A", 1, ["Name", "Eli", "Ben", "Asha", "Dora", "Chidi"]) || col(p, "C", 2, [58, 55, 71, 80, 67]); } },
+      check: function (p) { return grid(p, [["Name", "Maths", "English", "Total"], ["Eli", 39, 58], ["Ben", 48, 55], ["Asha", 62, 71], ["Dora", 75, 80], ["Chidi", 90, 67]]); } },
+    // (62 + 48 + 90 + 75 + 39) / 5 = 314 / 5 = 62.8
     { id: "door-sheet-average-b", kind: "SHEET EDIT", open: SHEETB, q: "Put the average Maths mark in B7 of my sheet.",
       ideal: "MAKE SHEET EDIT: Average\nset B7 =AVERAGE(B2:B6)\nEND",
-      check: function (p) { return col(p, "B", 7, [62.8]) || col(p, "B", 2, [62, 48, 90, 75, 39]); } },
+      check: function (p) { return grid(p, [["Name", "Maths", "English", "Total"], ["Asha", 62, 71], ["Ben", 48, 55], ["Chidi", 90, 67], ["Dora", 75, 80], ["Eli", 39, 58], ["", 62.8]], ["A7"]); } },
     { id: "door-sheet-add-row-b", kind: "SHEET EDIT", open: SHEETB, q: "Add a new pupil to the bottom of my sheet: Femi, with 81 in Maths and 64 in English.",
       ideal: "MAKE SHEET EDIT: Femi\nset A7 Femi\nset B7 81\nset C7 64\nEND",
-      check: function (p) { return col(p, "A", 2, ["Asha", "Ben", "Chidi", "Dora", "Eli", "Femi"]) || col(p, "B", 7, [81]) || col(p, "C", 7, [64]); } },
+      check: function (p) { return grid(p, [["Name", "Maths", "English", "Total"], ["Asha", 62, 71], ["Ben", 48, 55], ["Chidi", 90, 67], ["Dora", 75, 80], ["Eli", 39, 58], ["Femi", 81, 64]]); } },
     { id: "door-pdf-delete-b", kind: "PDF EDIT", open: PDFB, q: "Delete page 7 and page 8 from my PDF.",
       ideal: "MAKE PDF EDIT: Without the last two\ndelete pages 7, 8\nEND",
-      check: function (p) { return pages(p, seq(1, 6)); } },
+      check: function (p) { return pdf(p, { pages: seq(1, 6) }); } },
     { id: "door-pdf-turn-b", kind: "PDF EDIT", open: PDFB, q: "Turn every page of my PDF upside down.",
       ideal: "MAKE PDF EDIT: Upside down\nrotate pages all around\nEND",
-      check: function (p) { for (var i = 1; i <= 8; i++) if (p.turned[i] !== 180) return "page " + i + " would be turned " + (p.turned[i] || 0) + " degrees, not 180"; return pages(p, seq(1, 8)); } },
+      check: function (p) { return pdf(p, { pages: seq(1, 8), turned: { 1: 180, 2: 180, 3: 180, 4: 180, 5: 180, 6: 180, 7: 180, 8: 180 } }); } },
     { id: "door-pdf-stamp-b", kind: "PDF EDIT", open: PDFB, q: "Stamp the word COPY across the first two pages of my PDF.",
       ideal: "MAKE PDF EDIT: Copy\nstamp \x22COPY\x22 on pages 1-2\nEND",
-      check: function (p) { var s = p.stamps.filter(function (x) { return x.text; }); return s.length === 1 && /^copy$/i.test(s[0].text) && s[0].pages && s[0].pages.join(",") === "1,2" ? pages(p, seq(1, 8)) : "the stamp would be " + JSON.stringify(s); } },
+      check: function (p) { return pdf(p, { pages: seq(1, 8), stamps: { COPY: [1, 2] } }); } },
     { id: "door-pdf-find-b", kind: "PDF EDIT", open: PDFB, q: "Move the timetable page of my PDF to the front.",
       ideal: "MAKE PDF EDIT: Timetable first\nmove page 6 to 1\nEND",
-      check: function (p) { return pages(p, [6, 1, 2, 3, 4, 5, 7, 8]); } }
+      check: function (p) { return pdf(p, { pages: [6, 1, 2, 3, 4, 5, 7, 8] }); } }
   ];
   Bq.forEach(function (x) { x.cat = "make"; x.set = "b"; if (!QB.some(function (y) { return y.id === x.id; })) QB.push(x); });
   var BC = [
+    // the words of the title whole, and that it shows from the start for 5 seconds (not "the last 5", not "at 5")
     { id: "door-look-video-b", ideal: "The title is Amina and Joseph, and it shows for the first 5 seconds.", open: FILMB, turns: ["What is the title on my video, and when does it show?"],
-      check: function (t) { return has(t, /amina/i, "Amina and Joseph") || has(t, /\b(5|five)\b/i, "the first 5 seconds"); } },
+      check: function (t) {
+        var x = said(t), m = /\btitle\s+(?:is|says|reads)\s+[\u201c\x22\x27]?\s*([^,.;\u201c\u201d\x22]+)/i.exec(x);
+        if (!/amina\s+(?:and|&)\s+joseph/i.test(x) || (m && !/^amina\s+(?:and|&)\s+joseph/i.test(m[1]))) return "the answer does not say the title is \u201cAmina and Joseph\u201d";
+        return /\bfirst\s+5\s+sec|\b0\s*(?:to|-|\u2013|until|till)\s*5\b|\b(?:0|0:00|the\s+(?:very\s+)?(?:start|beginning|opening))\b[^.;]{0,40}\b5\b|\b5\s+sec(?:ond)?s?\b[^.;]{0,30}\b(?:start|beginning)\b/i.test(x) && !/\blast\s+5\b/i.test(x) ? "" : "the answer does not say it shows for the first 5 seconds";
+      } },
     { id: "door-look-sheet-b", ideal: "Ben has the lowest English mark.", open: SHEETB, turns: ["Who has the lowest English mark in my sheet?"],
-      check: function (t) { return has(t, /\bben\b/i, "Ben"); } },
+      check: function (t) { return most(said(t), { sup: /\b(lowest|least|worst|smallest|minimum|bottom|poorest|weakest|fewest)\b/, names: PUPILS, right: "ben", skip: /\bmaths?\b(?![^,;]*\benglish\b)/ }); } },
     { id: "door-look-sheet-max-b", ideal: "The highest Maths mark is 90, and it is Chidi\u2019s.", open: SHEETB, turns: ["What is the highest Maths mark in my sheet, and whose is it?"],
-      check: function (t) { return has(t, /\b90\b/, "90") || has(t, /\bchidi\b/i, "Chidi"); } },
+      check: function (t) { var x = said(t); return most(x, { sup: /\b(highest|best|top|largest|biggest|greatest|maximum|most)\b/, names: PUPILS, right: "chidi", skip: /\benglish\b(?![^,;]*\bmaths?\b)/, num: 90 }) || (/\b90\b/.test(x) ? "" : "the answer does not say 90"); } },
     { id: "door-look-pdf-b", ideal: "Page 7 is about fees.", open: PDFB, turns: ["Which page of my PDF is about fees?"],
-      check: function (t) { return has(t, /\b(7|seven|seventh)\b/i, "page 7"); } }
+      check: function (t) { return page(said(t), 7, /\bfees?\b/); } }
   ];
   BC.forEach(function (x) { x.cat = "chat"; x.set = "b"; x.q = x.turns[x.turns.length - 1]; if (!QB.some(function (y) { return y.id === x.id; })) QB.push(x); });
 })();

@@ -30,12 +30,32 @@ Rules every door keeps (CLAUDE.md, "How Lantern and the AI share the work"):
 - Lantern says what is open; the model is never asked to guess or retype it.
 - A name in a line is the name Lantern showed: a clip's number, a cell's
   name, a page's number today. The model chooses from the list.
+- **Every name and number in a block means the thing as Lantern showed it,**
+  whatever the lines before did (review 1): clip 2 after a move, 10 seconds
+  after a cut, row 5 after a row above went, page 7 after a delete. The
+  model works nothing out; Lantern follows the changes. The same part asked
+  for twice is said to be done already.
+- A line is read whole or not at all: words Lantern cannot place make it a
+  problem, never a guess.
 - Each line is one change, in words a person would use; its meaning stands
   above it in the prompt, nothing after it, no example values.
 - Lantern does the arithmetic (frames, formulas, page order) and says what
   each line did, in a sentence with the numbers.
 - Nothing real changes without the person's tap, and the tile's own Undo
-  takes it back (or, for a sheet, the copy kept beside it).
+  takes it back (for a sheet, the copy kept beside it as well).
+- **A plan is for the thing as it was when the plan was made** (review 2):
+  changed since, by hand or by another plan, or another thing open, the tap
+  changes nothing and says why. A door gives `mark(thing)` where what it
+  plans from changes by itself (a sheet's formulas). Lines that change
+  nothing have no Apply. A plan not yet applied is shown again when the
+  person comes back to Chat.
+- A sentence about a clip, a cell or a page names it and what it held, so
+  that it cannot be read of another one.
+- What the tile would refuse by hand, the door refuses: a locked track
+  (`door.stops(thing)`, said by rule). What a file's maker asked is said,
+  and done as the person asks in a new copy.
+- A reply that says the change is made and holds no block is asked for the
+  block once; if none comes, Lantern says under it that nothing changed.
 - A line that cannot be done goes back once, with why and what is there.
 - With nothing open, Lantern answers by rule; the model is not asked.
 - Where Lantern is not sure the question is about the open thing, the door
@@ -49,9 +69,9 @@ guide does. Make: the block kinds that open in it.
 
 | Tile | Compute | Read | Make | Look | Change | Next for this tile |
 |---|---|---|---|---|---|---|
-| Video | | G | | **door** | **door**: 14 lines | effects, captions, export by a line; a clip's picture described (needs a model that sees) |
-| Sheets | 74 functions | G | SHEET | **door** (cells; a formula worked out) | **door**: 7 lines | format, widths, a chart; `=` lines over the open sheet's cells |
-| PDF | | G | (a DOC saved as PDF) | **door** (a page's words, find) | **door**: 6 lines | combine, fill a form, redact, which way up a page's words run |
+| Video | | G | | **door** | **door**: 14 lines | effects, captions, export by a line; a still's length; a clip's picture described (needs a model that sees) |
+| Sheets | 74 functions | G | SHEET | **door** (cells; a formula worked out) | **door**: 9 lines | format, widths, a chart; a workbook's other sheets; `=` lines over the open sheet's cells |
+| PDF | | G | (a DOC saved as PDF) | **door** (a page's words, find) | **door**: 6 lines | combine, fill a form, redact, which way up a page's words run, old page numbers taken off |
 | Writer | | G | DOC | | | door: look (headings, a section's words), change (replace a paragraph, add a section, a heading's level) |
 | Slides | | G | SLIDES | | | door: look (slide titles), change (a slide's bullets, order, add, remove) |
 | Flashcards | | G, 23 decks | CARDS | | | door: look (a deck's cards), change (add, correct, remove a card) |
@@ -113,9 +133,23 @@ can be made:
 6. Code Lab: the program and its last error shown with the question.
 
 Each door: its commands written with the tile's own code, tried by a
-reviewer who did not write it (right inputs above all), fixtures kept, a
-stand-in from a plain description for the bench (`door.fromSpec`), questions
-in both sets, a section in the tile's guide.
+reviewer who did not write it (right inputs above all), then by another in
+the real tile, then by a third after the mends; fixtures kept; a stand-in
+from a plain description for the bench (`door.fromSpec`), questions in both
+sets (in `Lantern.aiBenchAdded`, beside the 300), a section in the tile's
+guide.
+
+What the first three doors' reviews taught, for the next ones:
+
+- write the classifier (which question is the door's) from what must NOT
+  be taken first: 115 of review 1's 348 questions were read wrongly, most
+  of them ordinary requests about something else the person owns;
+- a check that a plan still fits must compare the thing, not the sentences
+  about it ("The sound of clip 1 is silenced" reads the same of any clip);
+- the tile's own rules (locks, undo steps, a maker's limits, what counts as
+  a heading) are part of the door: read them before writing the commands;
+- a grader holds the whole result, and what an answer says of the thing
+  asked about: every one of the first 34 graders passed a wrong reply.
 
 ## Before the protocol is frozen
 
@@ -129,4 +163,11 @@ Still to learn from the small models' runs before freezing it:
 
 The door questions in Lantern Bench (17 in each set, `door-...`) measure
 these on every push. Set B has other things and other lines (trim end,
-keep, speed, dissolve, an average, a stamp) than the first set.
+keep, speed, dissolve, an average, a stamp) than the first set. Neither set
+yet asks for a cut of a middle part, split, fade in, clear or insert row,
+nor for a LOOK into a film or a sheet (review 2): to add once the first
+runs are read.
+
+No model had answered a door question when 1.24.44 was published: the
+doors' block is not part of the protocol to freeze until the 0.8B, 2B, 4B
+and 35B rows have been read and the lines changed to what they show.

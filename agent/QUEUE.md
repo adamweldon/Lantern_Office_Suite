@@ -5,6 +5,38 @@ file in the same commit as the work. Read `CLAUDE.md` first.
 
 ## Next, in order
 
+**First of all: read the doors' first runs (1.24.44).** No model had answered a
+door question when 1.24.44 was published. The push of `lantern-1.24.44` starts
+the Lantern Bench for the 0.8B, the 2B and the 4B: read the 17 `door-...` rows
+of each (`=== FAILED ROWS` and `=== PASSED ROWS` in each job's log) before
+anything else, and the 35B's on Adam's laptop when a chat is linked to it.
+What to look for (`agent/DOORS.md`, "Before the protocol is frozen"): are the
+lines written as shown; are the names Lantern lists kept (clip 2, D2:D5, pages
+3-5); is LOOK asked for when the answer is not shown; what the open thing in
+the prompt costs in minutes. Then change what Lantern shows or reads to what
+the rows say (rule 1), have it tried by a reviewer, and only then count the
+doors' block as part of protocol v1. The failed rows go in
+`tests/fixtures/bench_run_1.24.44_<model>.json` and a test replays them.
+A set's run is 17 questions longer than it was (about a seventh): compare
+minutes with the runs before on the same processor with that in mind.
+
+**The door track** (Adam, 2026-11-29; `agent/DOORS.md` has the audit of all 48
+tiles and the rules a door keeps). Done in 1.24.44: Video, Sheets, PDF (Look
+and Change; three reviews). Next, each a version, each tried by a reviewer who
+did not write it, then in the real tile, then again after the mends:
+1. Writer: look (headings, a section's words) and change (replace a
+   paragraph, add a section) with the paragraph named by Lantern.
+2. Planner and Flashcards: small things changed a line at a time.
+3. Ledger: questions about one's own money answered as sums over the entries.
+4. Slides, then Draw (a drawing's parts by name).
+5. Photo: crop, turn, resize, brightness by a line.
+6. Code Lab: the program and its last error shown with the question.
+Left open in the first three doors (from review 2 and review 3; see the
+report of 1.24.44): bench questions for a cut of a middle part, split, fade
+in, clear, insert row and a LOOK into a film or a sheet; a still picture's
+length by a line; a workbook's other sheets; old page numbers taken off a
+PDF before new ones go on; a per cent or a date said as the grid shows it.
+
 **First: protocol v1, the changes before it is frozen (after the PDF track below; Adam asked for that on 2026-11-25).** From the
 gradebook of 1.24.38's six runs (`agent/reports/2026-11-24-1.24.38.md`, "After
 the release"; `tests/fixtures/gradebook_1.24.38.json`). Each change tried by a

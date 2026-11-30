@@ -160,6 +160,39 @@ These are Adam's design rules, in the order they usually apply.
    reviews of 1.24.36 found every guess at a light, a station, an order
    or a time copied wrong somewhere).
 
+## Doors: the AI's way into what a person has open
+
+Adam, 2026-11-29: "I do not really see the seperation between the ai using it
+or the people besides the ability of each and the ways they may access it",
+and "we need to add what is necessary for the ai human and lantern to work
+together to be successful for and with each other". So a tile has one
+capability and two ways in: a person's hands and the AI's lines. A *door*
+(1.24.44; `Lantern.aiDoors.add`, `agent/DOORS.md`) is a tile's Look and
+Change: `LOOK: <what>`, and a `MAKE <THING> EDIT:` block of one short line a
+change. Video, Sheets and PDF have one; the queue has the order of the next.
+What a door keeps, each learned from a review:
+
+- Lantern says what is open and the model picks from it. **Every name and
+  number in a block means the thing as Lantern showed it,** whatever the
+  lines before did; a line is read whole or not at all.
+- The lines are tried on a copy and each is said in a true sentence that
+  names its clip, cell or page. **Nothing changes until the person taps
+  Apply,** and then through the tile's own Undo.
+- **A plan is for the thing as it was when it was made:** changed since, or
+  another thing open, the tap changes nothing and says why. Compare the
+  thing, never the sentences about it.
+- What the tile refuses by hand the door refuses (a locked track); what a
+  file's maker asked is said. Read the tile's own rules before writing its
+  commands.
+- With nothing open Lantern answers by rule. A reply that says "Done" and
+  holds no block is asked for the block once, then said to have changed
+  nothing.
+- Its bench questions open a stand-in from a plain description
+  (`open: {door, spec}`) and are graded on the **whole** result: what was
+  asked and nothing beside it; a question about the thing on what the
+  answer says of the thing asked about. Every one of the first 34 graders
+  passed a wrong reply before review 2.
+
 ## What goes into the lessons and tables
 
 People will act on what Lantern says with nobody to ask. So:
@@ -292,6 +325,15 @@ grep -n 'scored questions' job.log; sed -n '/=== FAILED ROWS/,/=== END FAILED RO
   artifact, with the whole `report.json`) was refused from a cloud session on
   2026-11-05: the artifact store is another site. The log was not.
 
+- **A bench question added after 1.24.43 goes in `Lantern.aiBenchAdded.a` or
+  `.b`, not in `Lantern.aiBenchQuestions`** (found 2026-11-29). The bench
+  had 300 questions from 1.24.16 to 1.24.43, and twelve review replays hold
+  every one of them against an earlier Lantern (its prompt, its tools, its
+  ideal): 34 door questions pushed into the two lists failed all twelve.
+  `Lantern.aiBench.questions("a")` is a whole set; `tools/bench_pane.js` and
+  `train/build_data.js` read it. A set's run is longer by what is added (17
+  to each set from 1.24.44): read a run's minutes against the runs before
+  with that in mind.
 - Read the runs of the branch you start from before choosing what to fix: a
   question the 4B fails that the 35B passes is the work this project is for.
 - What the rows of 1.24.4 taught (the 2B 46%, the 0.8B 15%, the 35B 98%): a
