@@ -20,7 +20,7 @@ answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
    run each way on your laptop would say whether it is faster. It needs Start Lantern
    started with the option; say when you are at the laptop.
 2. **The doors (1.24.44): eight calls that are yours.** (The PDF "Lantern's doors", sent on
-   2026-11-29, shows each.) (a) Apply on a tap, always: Chat shows what each line would do
+   2026-11-30, shows each.) (a) Apply on a tap, always: Chat shows what each line would do
    and changes nothing until you tap Apply. Is that right for every change, or should a
    small one (one cell, a title) go straight in with Undo to take it back? (b) Sheets keeps
    the sheet as it was beside it ("Shopping (before Chat's change)", then "... change 2")

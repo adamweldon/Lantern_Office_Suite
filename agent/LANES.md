@@ -53,6 +53,8 @@ with the lane text below.
    built files with the work, so the branch passes its own tests. Run the
    whole `npm test` (ALL CHECKS PASS) and the browser tests the change
    touches. **Do not bump the version.**
+   (The Kit suite wants 18.5 GB of free disk: if it says the drive is short,
+   clear the session's caches, `pip cache purge` for one, and run it again.)
 8. Write the item under "Ready" in your list: what a person or a small model
    can do now, what was tested and what was not, the paragraph for the
    changelog, anything changed outside your own modules, any question that is
