@@ -78,10 +78,11 @@ function candidates(dir) {
   async function replay(item, replies) {
     var reqs = [];
     o.script = function (last, body) { reqs.push(body); return reqs.length <= replies.length ? replies[reqs.length - 1] : "ANSWER: Not in my library."; };
-    var keepQ = w.Lantern.aiBenchQuestions, rep = null;
-    w.Lantern.aiBenchQuestions = [item];
+    // (1.24.44) the questions added since 1.24.43 (Lantern.aiBenchAdded) are set aside too: this run asks one question
+    var keepQ = w.Lantern.aiBenchQuestions, keepAdded = w.Lantern.aiBenchAdded, rep = null;
+    w.Lantern.aiBenchQuestions = [item]; w.Lantern.aiBenchAdded = null;
     try { rep = await B.run({}); } catch (e) { rep = null; }
-    w.Lantern.aiBenchQuestions = keepQ;
+    w.Lantern.aiBenchQuestions = keepQ; w.Lantern.aiBenchAdded = keepAdded;
     var row = rep && rep.rows && rep.rows[0];
     if (!row) return "did not run";
     if (!row.pass) return "fails on today\u2019s Lantern";
@@ -117,7 +118,7 @@ function candidates(dir) {
   }
   function norm(s) { return String(s || "").toLowerCase().replace(/\s+/g, " ").replace(/^ | $/g, ""); }
   var heldQ = {}, varSeen = {};
-  (L.aiBenchQuestionsB || []).concat(L.aiBenchQuestions || []).forEach(function (q) { if (q.q) heldQ[norm(q.q)] = 1; });
+  setOf(L, "b").concat(setOf(L, "a")).forEach(function (q) { if (q.q) heldQ[norm(q.q)] = 1; });
   for (i = 0; i < cands.length; i++) {
     var c = cands[i];
     if (c.set !== "a") { leave("set B: held out"); continue; }
@@ -146,7 +147,7 @@ function candidates(dir) {
   fs.mkdirSync(opt.out, { recursive: true });
   var base = path.join(opt.out, "lantern_" + opt.mode);
   fs.writeFileSync(base + "_train.jsonl", kept.map(function (x) { return JSON.stringify(x); }).join("\n") + (kept.length ? "\n" : ""));
-  var held = (L.aiBenchQuestionsB || []).map(function (q) { return JSON.stringify({ id: q.id, cat: q.cat, q: q.q || null, turns: q.turns || null }); });
+  var held = setOf(L, "b").map(function (q) { return JSON.stringify({ id: q.id, cat: q.cat, q: q.q || null, turns: q.turns || null }); });
   fs.writeFileSync(base + "_heldout.jsonl", held.join("\n") + "\n");
   var byCat = {}, byId = {};
   kept.forEach(function (x) { byCat[x.meta.cat] = (byCat[x.meta.cat] || 0) + 1; byId[x.meta.id] = 1; });
@@ -158,8 +159,13 @@ function candidates(dir) {
   process.exit(0);
 })().catch(function (e) { console.log("FAILED: " + (e && e.stack || e)); process.exit(1); });
 
+// setOf(L, "a" | "b") -> a set's questions, those added since 1.24.43 with them (Lantern.aiBench.questions, 1.24.44)
+function setOf(L, set) {
+  if (L.aiBench && L.aiBench.questions) return L.aiBench.questions(set);
+  return (set === "b" ? L.aiBenchQuestionsB : L.aiBenchQuestions) || [];
+}
 function window_items(L) {
   var m = {};
-  (L.aiBenchQuestions || []).forEach(function (q) { m[q.id] = q; });
+  setOf(L, "a").forEach(function (q) { m[q.id] = q; });
   return m;
 }

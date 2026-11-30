@@ -36,7 +36,9 @@
     opts = opts || {};
     if (S && S.state === "running") return { busy: true, done: S.done, total: S.total };
     var setB = opts.set === "b" || opts.set === "B", KEY = setB ? "aiBenchQuestionsB" : "aiBenchQuestions";
-    var all = L[KEY] || [], re = opts.match ? new RegExp(opts.match) : null, ids = opts.ids || null;
+    // (1.24.44) the questions added to a set since 1.24.43 are asked with it (Lantern.aiBenchAdded)
+    var own = L[KEY] || [], AD = L.aiBenchAdded || null, SET = setB ? "b" : "a", more = (AD && AD[SET]) || [];
+    var all = own.concat(more), re = opts.match ? new RegExp(opts.match) : null, ids = opts.ids || null;
     var sub = ids || re ? all.filter(function (q) { return (ids && ids.indexOf(q.id) >= 0) || (re && re.test(q.id)); }) : null;
     var missing = ids ? ids.filter(function (id) { return !all.some(function (q) { return q.id === id; }); }) : [];
     if (missing.length) return { error: "no such question", missing: missing };
@@ -44,8 +46,8 @@
     S = { state: "running", kind: (setB ? "set B " : "") + (sub ? "chosen" : opts.quick ? "quick" : "full"), set: setB ? "b" : "a", lantern: L.version, t0: Date.now(), done: 0, total: null, rows: [], fails: [], report: null, error: null,
       stopper: typeof w.AbortController === "function" ? new w.AbortController() : null };
     try { w.localStorage.removeItem(KEY_ROWS); w.localStorage.removeItem(KEY_REP); } catch (e) { }
-    if (sub) L[KEY] = sub;
-    var done = function () { if (sub) L[KEY] = all; };
+    if (sub) { L[KEY] = sub; if (AD) AD[SET] = []; }
+    var done = function () { if (sub) { L[KEY] = own; if (AD) AD[SET] = more; } };
     L.aiBench.run({ quick: !sub && !!opts.quick, set: setB ? "b" : "a", signal: S.stopper ? S.stopper.signal : undefined, onItem: function (i, total, row) {
       S.done = i; S.total = total; S.rows.push(row);
       if (!row.pass) S.fails.push(row.id);

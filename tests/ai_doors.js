@@ -1,0 +1,514 @@
+// ai_doors.js -- 1.24.44: the doors, the AI's way into what a person already has open in a tile (AI_DOORS,
+// AI_DOOR_READ, AI_DOOR_ACT; AI_DOOR_VIDEO and its commands, AI_DOOR_SHEET, AI_DOOR_PDF; AI_DOOR_BENCH_DATA).
+// Which question is a door's (a change, a look, or neither), with a thing open and with nothing open; the rule
+// that answers when nothing is open; what Lantern tells the model; a model's lines read in the ways models write
+// them; every command's result on a copy, checked as numbers (clips in seconds, cells as Sheets works them out,
+// pages in order); what goes back when a line cannot be done; Apply (once, on the thing as it is now); LOOK; the
+// numbers Lantern showed counted as given; the bench's questions with their ideal replies, and through Chat's own
+// conversation path. Scripted model, stand-in things (tests/doors_boot.js). The real tiles: tests/browser/ai_doors_e2e.py.
+"use strict";
+var B = require("./doors_boot.js");
+var fails = 0, n = 0;
+function ok(name, cond, info) {
+  n++;
+  if (cond) { console.log("PASS  " + name); return; }
+  fails++; console.log("FAIL  " + name + (info === undefined ? "" : "  " + JSON.stringify(info).slice(0, 900)));
+}
+function blk(kind, lines) { return "MAKE " + kind + ": test\n" + lines.join("\n") + "\nEND"; }
+B.boot(process.argv[2]).then(async function (X) {
+  var L = X.L, D = X.D, act = L.aiAct;
+  ok("Lantern starts with no errors, and the three doors are there", X.errs.length === 0 && D && D.list().map(function (d) { return d.id; }).join() === "video,sheet,pdf", X.errs.slice(0, 2));
+  var FILM = { name: "Harvest", fps: 30, clips: [{ name: "street.mp4", len: 8 }, { name: "garden.mp4", len: 6, from: 2 }, { name: "market.mp4", len: 10 }], sounds: [{ name: "song.mp3", at: 0, len: 24 }] };
+  var SHEET = { title: "Shopping", rows: [["Item", "Qty", "Price", "Cost"], ["Bread", 2, 1.5], ["Rice", 5, 0.8], ["Beans", 3, 1.2], ["Oil", 1, 4]] };
+  var PDF = { name: "Pump manual.pdf", pages: ["Contents", "Safety", "Parts", "Warranty terms", "Fitting", "Priming", "Starting", "Daily checks", "Wiring diagram for the motor", "Faults", "Spares", "Notes"], turned: { 7: 90 } };
+  var SPEC = { video: FILM, sheet: SHEET, pdf: PDF };
+  function open(id, spec) { return D.stand(id, D.get(id).fromSpec(spec || SPEC[id])); }
+  ok("the helper's stand-ins and the doors' own are the same things", JSON.stringify(D.get("video").describe(B.film(L, FILM))) === JSON.stringify(D.get("video").describe(D.get("video").fromSpec(FILM))) &&
+    JSON.stringify(B.sheet(SHEET)) === JSON.stringify(D.get("sheet").fromSpec(SHEET)) && JSON.stringify(B.pdf(PDF)) === JSON.stringify(D.get("pdf").fromSpec(PDF)));
+
+  // ---- which question is a door's ---------------------------------------------------------------------------------
+  // [question, door, asked with the thing open, asked with nothing open]
+  var T = [
+    ["Cut the first 10 seconds off my video", "video", "change", "change"],
+    ["Cut the first 10 seconds of the video", "video", "change", ""],
+    ["Please trim the end of this clip by 3 seconds", "video", "change", "change"],
+    ["Can you add a title to my film that says Harvest Day?", "video", "change", "change"],
+    ["Take the garden clip out of my video.", "video", "change", "change"],
+    ["Take the last 5 seconds off my video.", "video", "change", "change"],
+    ["How do I cut a clip in the Video tile?", "video", "", ""],
+    ["How long is my video?", "video", "look", "look"],
+    ["What is the best video format for a phone?", "video", "", ""],
+    ["Should I cut my video into two parts?", "video", "look", "look"],
+    ["Make a video about our farm", "video", "", ""],
+    ["Make my video shorter", "video", "change", "change"],
+    ["Add my video to the slides", "video", "", ""],
+    ["Move my second clip to the start", "video", "change", "change"],
+    ["Make a title for my video", "video", "", ""], ["Put the title Harvest Day on my video", "video", "change", "change"], ["Trim 2 seconds off the end of the film", "video", "change", ""],
+    ["Delete my video game saves", "video", "", ""], ["Remove the clip from the brake pad", "video", "", ""], ["Trim my beard like in the video", "video", "", ""], ["Play my video", "video", "", ""], ["Remove my second clip", "video", "change", "change"],
+    ["Change the sheet on bed 4", "sheet", "", ""], ["Sort this sheet music by composer", "sheet", "", ""], ["Rice now costs 0.95: change its price in my sheet", "sheet", "change", "change"], ["Check my sheet for mistakes and fix them", "sheet", "change", "change"],
+    ["Delete my PDF", "pdf", "", ""], ["Remove the password from my PDF", "pdf", "", ""], ["Remove this PDF reader from my computer", "pdf", "", ""], ["Keep my PDF safe: where should I back it up?", "pdf", "", ""], ["Mark my PDF as a copy", "pdf", "change", "change"],
+    ["Mute the music in my film", "video", "change", "change"],
+    ["What clips are in my video?", "video", "look", "look"],
+    ["Draw a wiring diagram for a doorbell", "video", "", ""],
+    ["Sort my sheet by price", "sheet", "change", "change"],
+    ["Sort the sheet by price, highest first", "sheet", "change", ""],
+    ["Add a total row to the open sheet", "sheet", "change", "change"],
+    ["Take the Beans row out of my sheet.", "sheet", "change", "change"],
+    ["Make a sheet of my shopping", "sheet", "", ""],
+    ["Make me a new sheet for my budget", "sheet", "", ""],
+    ["Create my budget sheet", "sheet", "", ""],
+    ["What is the most expensive item in my sheet?", "sheet", "look", "look"],
+    ["What is the total of column B in my spreadsheet?", "sheet", "look", "look"],
+    ["Is a sheet of plywood strong enough for a shelf?", "sheet", "", ""],
+    ["How much does the sheet of metal weigh if it is 2 mm thick?", "sheet", "", ""],
+    ["Put 12 in B2 of my sheet", "sheet", "change", "change"],
+    ["Save my sheet as an Excel file", "sheet", "", ""],
+    ["How do I add a formula to my sheet?", "sheet", "", ""],
+    ["Delete row 3 from my spreadsheet", "sheet", "change", "change"],
+    ["Add up the Qty column in my sheet and put the total under it", "sheet", "change", "change"],
+    ["Remove pages 2 to 4 from my PDF", "pdf", "change", "change"],
+    ["Take the page about the warranty out of my PDF.", "pdf", "change", "change"],
+    ["Rotate page 3 of the PDF", "pdf", "change", ""],
+    ["What does page 4 of my PDF say?", "pdf", "look", "look"],
+    ["Which page of my PDF mentions the warranty?", "pdf", "look", "look"],
+    ["Turn my PDF into a Word document", "pdf", "", ""],
+    ["Turn my PDF on its side", "pdf", "change", "change"],
+    ["Print my PDF", "pdf", "", ""],
+    ["Number the pages of this PDF", "pdf", "change", "change"],
+    ["What is a PDF?", "pdf", "", ""],
+    ["Make a PDF of my letter", "pdf", "", ""],
+    ["Stamp DRAFT on my pdf file", "pdf", "change", "change"],
+    ["Summarize my PDF", "pdf", "look", "look"],
+    ["Extract pages 5 to 9 from my PDF document", "pdf", "change", "change"]
+  ];
+  var wrong = [], guardWrong = [], offered = [];
+  T.forEach(function (t) {
+    var d = D.get(t[1]), none = D.asked(d, t[0]);
+    var g = (L.aiGuards || []).map(function (f) { return f(t[0]); }).filter(function (x) { return x && /I have changed nothing/.test(x); });
+    // with nothing open the rule answers a plain request to change the person's own thing, and nothing else
+    if ((g.length === 1) !== (t[3] === "change")) guardWrong.push(t[0]);
+    var back = open(t[1]), opened = D.asked(d, t[0]), rel = act.relevant(t[0]).map(function (a) { return a.id; }), kind = L.CHAT.kindOf(t[0]);
+    var g2 = (L.aiGuards || []).map(function (f) { return f(t[0]); }).filter(function (x) { return x && /I have changed nothing/.test(x); });
+    back();
+    if (opened !== t[2] || none !== t[3]) wrong.push([t[0], opened, none]);
+    if (g2.length) guardWrong.push("(open) " + t[0]);
+    // a change: only the door's block is offered; a what or which question about the open thing: no MAKE tool at all
+    if (t[2] === "change" && rel.join() !== "door-" + t[1]) offered.push([t[0], rel]);
+    if (t[2] === "look" && /^(what|which|how long|is)\b/i.test(t[0]) && (rel.length || kind === "make")) offered.push([t[0], rel, kind]);
+  });
+  ok(T.length + " questions: a change, a look, or not the door's, with the thing open and with nothing open", !wrong.length, wrong);
+  ok("nothing open: the rule answers only a plain request to change the person's own thing, and never when it is open", !guardWrong.length, guardWrong);
+  ok("a change is offered the door's block and no other; a what or which question about the thing is offered no MAKE tool", !offered.length, offered);
+  var g0 = L.ai.guard("Cut the first 10 seconds off my video");
+  ok("the rule's answer says nothing was changed and where to open it", g0 && /^ANSWER: No video is open in the Video tile\. I have changed nothing\. Open it in the Video tile/.test(g0.reply) && g0.id === "nothing open to change", g0);
+  ok("other words for the same things do not open a door", ["Clip the coupons and file them", "The film on the pond is oil", "Turn the page of the book", "Sort the laundry"].every(function (q) { var b1 = open("video"), b2 = open("sheet"), b3 = open("pdf"), r = D.forQuestion(q); b1(); b2(); b3(); return !r; }));
+
+  // ---- what the model is told ----------------------------------------------------------------------------------------
+  var back = open("video"), qv = "Cut the first 3 seconds off my video and put the title Harvest Day on it";
+  var pv = act.prompt(qv);
+  ok("Video: the model is told the clips with their numbers and seconds, that numbers stay, and the lines the question calls for",
+    /MAKE VIDEO EDIT: <what you are changing, in a few words>\n<one line for each change>\nEND/.test(pv) && /\n1 street\.mp4 0 to 8\n2 garden\.mp4 8 to 14\n3 market\.mp4 14 to 24\n/.test(pv) && /\ns1 song\.mp3 0 to 24\n/.test(pv) &&
+    /Every clip number and every time in your lines means the film as it is in this list, whatever the lines before did: Lantern follows the changes\./.test(pv) && /\ntrim start <seconds>\n/.test(pv) && /\ntitle "<words>" at <time> for <seconds>\n/.test(pv) && /changes only when they tap Apply/.test(pv), pv);
+  ok("Video: what stands above a line says what it does; nothing stands after a line to copy", pv.split("\n").filter(function (l) { return /^(cut|trim|keep|remove|move|split|speed|title|fade|dissolve|volume|mute) /.test(l); }).every(function (l) { return !/->|:|\(/.test(l.replace(/"<words>"/, "")); }), pv);
+  ok("Video: the lines the question did not call for are there in one line, not as a list to copy", /Lantern can also carry out these here, if the change needs one: [^\n]*speed <clip> <per cent>[^\n]*mute <clip>/.test(pv) && !/\nspeed <clip> <per cent>\n/.test(pv));
+  ok("the prompt has no example values a model could copy", !/\b(cut|trim start|trim end|keep|split|fade in|fade out) \d/.test(pv) && !/title "[A-Za-z]/.test(pv));
+  back();
+
+  // ---- lines as models write them (AI_DOOR_READ) -------------------------------------------------------------------------
+  var R = L.aiDoorRead, dv = D.get("video"), ds = D.get("sheet"), dp = D.get("pdf");
+  function rd(d, s) { var r = R.line(d, s); return r.skip ? "skip" : r.problem ? "problem" : r.cmd.words + " " + JSON.stringify(r.args); }
+  var reads = [
+    [dv, "cut 0 10", 'cut {"from":0,"to":10}'], [dv, "- cut from 0 to 10 seconds", 'cut {"from":0,"to":10}'], [dv, "1. Cut 1:30 2:00", 'cut {"from":90,"to":120}'],
+    [dv, "take out 2.5s to 1 min", 'cut {"from":2.5,"to":60}'], [dv, "cut ten twenty", 'cut {"from":10,"to":20}'], [dv, "trim start 10", 'trim start {"secs":10}'],
+    [dv, "Remove the first 10 seconds", 'trim start {"secs":10}'], [dv, "* trim end 3 sec", 'trim end {"secs":3}'], [dv, "title \"Harvest Day\" at 0 for 4", 'title {"text":"Harvest Day","at":0,"secs":4}'],
+    [dv, "title Harvest Day at 0 for 4 seconds", 'title {"text":"Harvest Day","at":0,"secs":4}'], [dv, "speed 2 2x", 'speed {"clip":"2","pct":200}'], [dv, "speed clip 2 50%", 'speed {"clip":"2","pct":50}'],
+    [dv, "move 3 to 1", 'move {"clip":"3","place":1}'], [dv, "move clip 3 to place 1", 'move {"clip":"3","place":1}'], [dv, "volume s1 -12 dB", 'volume {"clip":"s1","db":-12}'],
+    [dv, "mute 1", 'mute {"clip":"1"}'], [dv, "fade out 2", 'fade out {"secs":2}'], [dv, "dissolve 2 1", 'dissolve {"clip":"2","secs":1}'],
+    [dv, "cut 5", "problem"], [dv, "cut <from> <to>", "skip"], [dv, "cut <from> 10", "problem"], [dv, "fly away", "problem"], [dv, "cut 0 10 20", "problem"], [dv, "to take that many seconds off the start of the film:", "skip"],
+    [ds, "set B7 =SUM(B2:B6)", 'set {"cell":"B7","value":"=SUM(B2:B6)"}'], [ds, "Set D1 to \"Cost each\"", 'set {"cell":"D1","value":"\\"Cost each\\""}'], [ds, "fill D2:D5 =B2*C2", 'fill {"range":"D2:D5","value":"=B2*C2"}'],
+    [ds, "fill D2 to D5 with =B2*C2", 'fill {"range":"D2:D5","value":"=B2*C2"}'], [ds, "total B2:B5 in B6", 'total {"range":"B2:B5","cell":"B6"}'], [ds, "sum b2:b5 in b6", 'total {"range":"B2:B5","cell":"B6"}'],
+    [ds, "sort A2:D5 by C down", 'sort {"range":"A2:D5","col":"C","way":"down"}'], [ds, "sort A2:D5 by Price descending", 'sort {"range":"A2:D5","col":"Price","way":"down"}'], [ds, "insert row 3", 'insert row {"row":3,"value":""}'],
+    [ds, "delete row 4", 'delete rows {"rows":[4]}'], [ds, "delete rows 3 and 4", 'delete rows {"rows":[3,4]}'], [ds, "put 3 in B2", 'set {"cell":"B2","value":"3"}'], [ds, "D6 =SUM(D2:D5)", 'set {"cell":"D6","value":"=SUM(D2:D5)"}'],
+    [ds, "set E1 In stock", 'set {"cell":"E1","value":"In stock"}'], [ds, "set A7 The total", 'set {"cell":"A7","value":"The total"}'], [ds, "set E2 No", 'set {"cell":"E2","value":"No"}'], [ds, "sort A2:D5 by A", 'sort {"range":"A2:D5","col":"A"}'],
+    [ds, "sort A2:D5 by C high to low", 'sort {"range":"A2:D5","col":"C","way":"down"}'], [ds, "total D2-D5 in D6", 'total {"range":"D2:D5","cell":"D6"}'], [ds, "clear B2:B5 except B3", "problem"],
+    [dv, "title The End at 12 for 2", 'title {"text":"The End","at":12,"secs":2}'], [dv, "volume s1 - 6", 'volume {"clip":"s1","db":-6}'], [dv, "volume s1 \u22126", 'volume {"clip":"s1","db":-6}'], [dv, "**trim start 10**", 'trim start {"secs":10}'],
+    [dv, "trim 10 seconds from the start", 'trim start {"secs":10}'], [dv, "delete the second clip", 'remove {"clip":"2"}'], [dv, "fade out over 2 seconds", 'fade out {"secs":2}'], [dv, "move 2 to first", 'move {"clip":"2","place":1}'],
+    [dv, "trim start 10 frames", "problem"], [dv, "remove 2 but keep its sound", "problem"], [dv, "speed 1 200 backwards", "problem"], [dv, "cut 0:05-0:09", 'cut {"from":5,"to":9}'],
+    [dp, "delete pages 10\u201312", 'delete pages {"pages":[[10,12]]}'], [dp, "delete the last 3 pages", 'delete pages {"pages":[{"last":3}]}'], [dp, "keep the first 3 pages", 'keep pages {"pages":[{"first":3}]}'], [dp, "delete pages 10 to the end", 'delete pages {"pages":[{"from":10}]}'],
+    [dp, "delete pages 9 and after", 'delete pages {"pages":[{"from":9}]}'], [dp, "delete page 3 of 12", 'delete pages {"pages":[3],"pagesOf":12}'], [dp, "delete all pages except 1", 'delete pages {"pages":["all",{"except":[1]}]}'], [dp, "delete pages 5-3", "problem"],
+    [dp, "rotate pages 4 90 degrees left", 'rotate pages {"pages":[4],"way":"left"}'], [dp, "rotate pages 4 anti-clockwise", 'rotate pages {"pages":[4],"way":"left"}'], [dp, "rotate pages 4 right twice", 'rotate pages {"pages":[4],"way":"around"}'], [dp, "flip page 6", 'rotate pages {"pages":[6],"way":"around"}'],
+    [dp, "turn page 4 to the left", 'rotate pages {"pages":[4],"way":"left"}'], [dp, "move page 5 to the front", 'move page {"page":5,"place":1}'], [dp, "move page 4 after 6", 'move page {"page":4,"placeRel":"after","place":6}'], [dp, "stamp NO COPYING on pages 1", 'stamp {"text":"NO COPYING","pages":[1]}'],
+    [dp, "stamp For office use only", 'stamp {"text":"For office use only"}'], [dp, "delete pages 3 (the parts list)", 'delete pages {"pages":[3]}'], [dp, "take out page 3", 'delete pages {"pages":[3]}'], [dp, "Delete Page 3.", 'delete pages {"pages":[3]}'], [ds, "clear B2:B5", 'clear {"range":"B2:B5"}'], [ds, "set B2", "problem"],
+    [dp, "delete pages 2-4", 'delete pages {"pages":[[2,4]]}'], [dp, "Remove pages 2 through 4", 'delete pages {"pages":[[2,4]]}'], [dp, "delete page 7", 'delete pages {"pages":[7]}'],
+    [dp, "keep pages 1-3, 9 and last", 'keep pages {"pages":[[1,3],9,"last"]}'], [dp, "rotate pages 7 left", 'rotate pages {"pages":[7],"way":"left"}'], [dp, "rotate page 7 counterclockwise", 'rotate pages {"pages":[7],"way":"left"}'],
+    [dp, "rotate all clockwise", 'rotate pages {"pages":["all"],"way":"right"}'], [dp, "move page 12 to place 1", 'move page {"page":12,"place":1}'], [dp, "stamp \"DRAFT\" on pages 1, 9", 'stamp {"text":"DRAFT","pages":[1,9]}'],
+    [dp, "stamp COPY", 'stamp {"text":"COPY"}'], [dp, "number pages", "number pages {}"], [dp, "rotate page 7", "problem"]
+  ];
+  var misread = reads.filter(function (t) { return rd(t[0], t[1]) !== t[2]; }).map(function (t) { return [t[1], rd(t[0], t[1])]; });
+  ok(reads.length + " lines as models write them: bullets, numbers, units, times, quotes or none, other words for the same line", !misread.length, misread);
+  var prob = R.line(dv, "cut 5");
+  ok("a line that lacks a value says which, and gives the line to write", /cut also needs the time in seconds where the part ends\. The line: cut <from> <to>/.test(prob.problem), prob);
+  prob = R.line(dv, "cut <from> 10");
+  ok("a line with a < > still in it is told to put its own value there; Lantern's own line copied whole is left out", /put your own value where <from> is\. The line: cut <from> <to>/.test(prob.problem) && R.line(dv, "cut <from> <to>").own === true && !R.line(dp, "number pages").skip, prob);
+  prob = R.line(dp, "rotate pages 4 right please and then some");
+  ok("a word of the line that is not understood sends the line back: nothing is done on a guess", /Lantern did not understand \u201cand\u201d in this line, so it did nothing\. The line: rotate pages/.test(prob.problem), prob);
+  prob = R.line(dp, "delete pages 2, 5 and the cover");
+  ok("  and so does a page list that cannot be read to its end", !!prob.problem && /cover/.test(prob.problem), prob);
+
+  // ---- the Video door ----------------------------------------------------------------------------------------------------
+  back = open("video");
+  function vb(lines, q) { return act.build(blk("VIDEO EDIT", lines), q || qv); }
+  function lay(p) { return p.clips.map(function (c) { return [c.name, c.start, c.end]; }); }
+  var m = vb(["trim start 3", "title \"Harvest Day\" at 0 for 4"]);
+  ok("Video: trim start 3 then a title: the first clip starts 3 seconds into its file, everything moves up, the title is on a free track",
+    m.ok && JSON.stringify(lay(m.plan)) === '[["street.mp4",0,5],["garden.mp4",5,11],["market.mp4",11,21]]' && m.plan.clips[0].src === 3 && m.plan.len === 21 && m.plan.sounds[0].end === 21 &&
+    m.plan.titles.length === 1 && m.plan.titles[0].name === "Harvest Day" && m.plan.titles[0].start === 0 && m.plan.titles[0].end === 4 && m.plan.titles[0].track !== "V1", m.plan);
+  ok("Video: each line is said in a sentence with its numbers, and the summary says nothing is changed yet",
+    /^Took the first 3 seconds off; the film is now 21 seconds long\.$/.test(m.plan.said[0]) && /Harvest Day.*from 0 to 4 seconds.*it is t1/.test(m.plan.said[1]) && /2 changes tried on a copy; nothing is changed until you tap Apply/.test(m.summary) && m.openLabel === "Apply to the video", [m.plan.said, m.summary]);
+  var th0 = D.thing(dv);
+  ok("Video: the film itself is untouched by a build", JSON.stringify(lay(dv.plan(th0))) === '[["street.mp4",0,8],["garden.mp4",8,14],["market.mp4",14,24]]' && !L.video.seq.all(th0.seq).some(function (x) { return "lab" in x.c; }));
+  m = vb(["cut 6 10"]);
+  ok("Video: cut 6 10 takes those seconds out of every track and closes the gap (two clips shortened, the music too)",
+    m.ok && JSON.stringify(lay(m.plan)) === '[["street.mp4",0,6],["garden.mp4",6,10],["market.mp4",10,20]]' && m.plan.clips[1].src === 4 && m.plan.len === 20 && m.plan.clips[0].sound[0].end === 6, m.plan);
+  m = vb(["keep 8 14"]);
+  ok("Video: keep 8 14 leaves only that part", m.ok && JSON.stringify(lay(m.plan)) === '[["garden.mp4",0,6]]' && m.plan.len === 6, m.plan);
+  m = vb(["trim end 4"]);
+  ok("Video: trim end 4", m.ok && m.plan.len === 20 && m.plan.clips[2].end === 20, m.plan);
+  m = vb(["remove 2"]);
+  ok("Video: remove 2 takes the clip and its sound out and closes the gap; the music under it stays, and that is said",
+    m.ok && JSON.stringify(lay(m.plan)) === '[["street.mp4",0,8],["market.mp4",8,18]]' && m.plan.sounds[0].start === 0 && m.plan.sounds[0].end === 24 && /its picture ends at 18; sound plays on to the end/.test(m.plan.said[0]), m.plan);
+  m = vb(["move 3 to 1", "fade out 2"]);
+  ok("Video: move 3 to 1 puts the clip first with its own sound; the music stays where it was; the last clip fades out",
+    m.ok && JSON.stringify(lay(m.plan)) === '[["market.mp4",0,10],["street.mp4",10,18],["garden.mp4",18,24]]' && m.plan.clips[0].sound[0].start === 0 && m.plan.clips[0].sound[0].end === 10 &&
+    m.plan.sounds[0].start === 0 && m.plan.sounds[0].end === 24 && m.plan.clips[2].fadeOut === 2 && /the picture now plays in this order: market\.mp4, street\.mp4, garden\.mp4/.test(m.plan.said[0]), m.plan);
+  m = vb(["move 1 to 3"]);
+  ok("Video: move 1 to 3 puts the first clip last", m.ok && JSON.stringify(lay(m.plan)) === '[["garden.mp4",0,6],["market.mp4",6,16],["street.mp4",16,24]]', m.plan);
+  m = vb(["move 3 to 1", "mute 3", "remove 1", "speed 2 50"]);
+  ok("Video: a clip keeps its number through a block (after the move, 3 is still the market clip, 1 the street, 2 the garden)",
+    m.ok && JSON.stringify(lay(m.plan)) === '[["market.mp4",0,10],["garden.mp4",10,22]]' && m.plan.clips[0].sound[0].on === false && m.plan.clips[1].speed === 50 && m.plan.clips[1].sound[0].on === true, m.plan);
+  m = vb(["remove 2", "mute 2"]);
+  ok("Video: a clip an earlier line took out is said to be gone", !m.ok && /clip 2 was taken out by an earlier line of this block/.test(m.problems[0]), m.problems);
+  m = vb(["split 4", "mute 1"]);
+  ok("Video: a clip cut in two is still clip 1, both pieces", m.ok && m.plan.clips.length === 4 && m.plan.clips[0].sound[0].on === false && m.plan.clips[1].sound[0].on === false && m.plan.clips[2].sound[0].on === true, m.plan);
+  m = vb(["split 4", "speed 1 50"]);
+  ok("Video: what cannot be done to two pieces by one line is said", !m.ok && /clip 1 is in 2 pieces now/.test(m.problems[0]), m.problems);
+  m = vb(["speed 2 200"]);
+  ok("Video: speed 2 200 halves the clip and the later clip moves up", m.ok && JSON.stringify(lay(m.plan)) === '[["street.mp4",0,8],["garden.mp4",8,11],["market.mp4",11,21]]' && m.plan.clips[1].speed === 200, m.plan);
+  m = vb(["dissolve 2 1", "fade in 1.5", "volume s1 -12", "volume 2 6", "mute 3"]);
+  ok("Video: dissolve, fade in, volume and mute", m.ok && m.plan.clips[1].dissolve === 1 && m.plan.clips[0].fadeIn === 1.5 && m.plan.sounds[0].vol === -12 && m.plan.clips[1].sound[0].vol === 6 && m.plan.clips[2].sound[0].on === false && m.plan.clips[0].sound[0].on === true, m.plan);
+  m = vb(["dissolve 1 1"]);
+  ok("Video: a blend into the first clip is refused with the clips that have one before them and the line for the start", !m.ok && /clip 1 has no clip right before it to blend from \(the clips that have one: 2, 3\); for the start of the film the line is fade in <seconds>/.test(m.problems[0]), m.problems);
+  var bads = [[["cut 20 30"], /the film is 24 seconds long, so 30 is past its end/], [["remove 7"], /there is no clip 7 in the film: it has 1 street\.mp4, 2 garden\.mp4, 3 market\.mp4, s1 song\.mp3/],
+    [["speed 2 5"], /a speed is 10 to 1000 per cent/], [["move 2 to 9"], /there are 3 picture clips on its track, so a place is 1 to 3/], [["move 2 to 2"], /clip 2 is in place 2 already/], [["trim start 24"], /that would take the whole film out/], [["cut 0 24"], /that would take the whole film out/],
+    [["title \"Hi\" at 0 for 2", "title \"Hi\" at 0 for 2"], /are on the picture at that time already/], [["trim end 30"], /take off fewer seconds/], [["volume s1 40"], /a volume is -60 to 12 decibels/],
+    [["title \"Hi\" at 99 for 2"], /the words must come on inside it/], [["split 24"], /the time must be inside the film \(24 seconds long\)/], [["move s1 to 1"], /only a picture clip has a place/]];
+  var soft = bads.filter(function (b) { var r = vb(b[0]); return r.ok || !b[1].test(r.problems.join(" ")); }).map(function (b) { return [b[0], vb(b[0]).problems]; });
+  ok("Video: " + bads.length + " lines that cannot be done are refused, each with what is there", !soft.length, soft);
+  m = vb(["trim start 2", "cut 6 8", "title \"Market\" at 14 for 3", "split 20"]);
+  ok("Video: every time in a block means the film as it was shown: after trim start 2, cut 6 8 takes out what the list showed at 6 to 8, and the title lands where 14 was",
+    m.ok && JSON.stringify(lay(m.plan)) === '[["street.mp4",0,4],["garden.mp4",4,10],["market.mp4",10,16],["market.mp4",16,20]]' && m.plan.clips[0].src === 2 && m.plan.clips[1].src === 2 && m.plan.titles[0].start === 10 && m.plan.titles[0].end === 13 && m.plan.len === 20, m.plan && [lay(m.plan), m.plan.titles, m.plan.said]);
+  m = vb(["move 3 to 1", "cut 8 14"]);
+  ok("  also after a move: cut 8 14 still takes out the garden clip, wherever it now plays", m.ok && JSON.stringify(lay(m.plan)) === '[["market.mp4",0,10],["street.mp4",10,18]]', m.plan && lay(m.plan));
+  m = vb(["speed 1 200", "cut 8 14"]);
+  ok("  and after a change of speed", m.ok && JSON.stringify(lay(m.plan)) === '[["street.mp4",0,4],["market.mp4",4,14]]', m.plan && lay(m.plan));
+  m = vb(["cut 2 6", "cut 4 8"]);
+  ok("  two cuts that overlap as shown take out 2 to 8 between them", m.ok && JSON.stringify(lay(m.plan)) === '[["street.mp4",0,2],["garden.mp4",2,8],["market.mp4",8,18]]' && m.plan.len === 18, m.plan && [lay(m.plan), m.plan.said]);
+  m = vb(["speed 1 200"]);
+  ok("Video: speed changes the clip and its linked sound together, as the tile's Speed/Duration does (review 1: the sound was left behind)", m.ok && m.plan.clips[0].end === 4 && m.plan.clips[0].sound[0].start === 0 && m.plan.clips[0].sound[0].end === 4 && m.plan.clips[1].sound[0].start === 4 && /its sound with it/.test(m.plan.said[0]), m.plan && [m.plan.clips[0], m.plan.said]);
+  m = vb(["remove 2", "fade out 1"]);
+  ok("Video: a fade out where sound plays on past the picture says where each fades", m.ok && /The picture now fades out over its last 1 second \(it ends at 18\); the sound that plays on fades out at 24\./.test(m.plan.said[1]), m.plan && m.plan.said);
+  m = vb(["title \"The End\" at end for 3"]);
+  ok("Video: a title \u201cat end\u201d is on for the last seconds of the film, not after it", m.ok && m.plan.titles[0].start === 21 && m.plan.titles[0].end === 24, m.plan && m.plan.titles);
+  m = vb(["trim start 3", "remove 9", "fade out 2"]);
+  ok("Video: the lines after one that failed are not tried, and that is said", !m.ok && m.problems.length === 1 && /\(the lines after it were not tried\)/.test(m.problems[0]), m.problems);
+  var fx = act.fixText(vb(["cut 5", "fly away"]), qv);
+  ok("Video: what goes back names each line, why, and the lines Lantern can carry out", /found 2 things to fix/.test(fx) && /\u201ccut 5\u201d: cut also needs/.test(fx) && /\u201cfly away\u201d is not a line Lantern can carry out here: each line is one of the lines listed/.test(fx) && /The lines Lantern can carry out here:\n/.test(fx) && /\nmute <clip>\n/.test(fx) && /MAKE VIDEO EDIT/.test(fx), fx);
+  // a plan made on a stand-in shows no Apply button, and is never carried over to anything else
+  m = vb(["trim start 3"]); var view = act.view(m);
+  ok("a plan tried on a stand-in has no Apply button and says why", !m.open && !m.extra.length && /Tried on a stand-in: there is nothing of yours to apply it to/.test(view.textContent) && !/<button/.test(view.innerHTML), view.textContent);
+  back();
+  var other = open("video", { name: "Other", clips: [{ name: "x.mp4", len: 30 }] }); m.tryApply();
+  ok("  and with another thing in its place, Apply changes nothing", dv.plan(D.thing(dv)).len === 30 && /This plan was tried on a stand-in, not on a video of yours: there is nothing to apply\./.test(view.textContent), view.textContent);
+  other();
+  // Apply as a person meets it: the film is the door's own (not a stand-in), so the result has the button
+  var film = dv.fromSpec(FILM), keepOpen = dv.open;
+  dv.open = function () { return film; };
+  m = vb(["trim start 3", "title \"Harvest Day\" at 0 for 4"]);
+  view = act.view(m);
+  ok("Video: the preview lists what each line did and what the film would then be, with the Apply button", typeof m.open === "function" && view.querySelectorAll("li").length === 2 && /The film would then be 21 seconds long, with 3 picture clips and 1 title\./.test(view.textContent) && /Apply to the video/.test(view.textContent) &&
+    /Lantern made a plan to change the video: test \u2014 2 changes tried on a copy; nothing is changed until you tap Apply/.test(view.textContent), view.textContent);
+  m.open();
+  var after = dv.plan(film);
+  ok("Video: Apply makes the same changes on the film itself, and leaves no labels on its clips", JSON.stringify(lay(after)) === '[["street.mp4",0,5],["garden.mp4",5,11],["market.mp4",11,21]]' && after.titles.length === 1 && !L.video.seq.all(film.seq).some(function (x) { return "lab" in x.c; }) && /Done: 2 changes made to the video/.test(view.textContent), [after, view.textContent]);
+  m.open();
+  ok("Video: a second tap on Apply changes nothing more", dv.plan(film).len === 21 && dv.plan(film).titles.length === 1);
+  // the film changed by the person between the plan and the tap
+  film = dv.fromSpec(FILM);
+  m = vb(["remove 3"]); view = m.preview();
+  L.video.edit.rippleDelete(film.seq, L.video.seq.partners(film.seq, film.seq.v[0].clips[2]).map(function (y) { return y.c.id; }).concat([film.seq.v[0].clips[2].id]));
+  m.open();
+  ok("Video: when the film has changed and a line no longer fits, Apply changes nothing and says so", dv.plan(film).clips.length === 2 && /has changed since this plan was shown, and the lines no longer fit it: there is no clip 3/.test(view.textContent) && /Nothing was changed/.test(view.textContent), view.textContent);
+  film = dv.fromSpec(FILM);
+  m = vb(["remove 2"]); view = m.preview();
+  L.video.edit.rippleDelete(film.seq, L.video.seq.partners(film.seq, film.seq.v[0].clips[0]).map(function (y) { return y.c.id; }).concat([film.seq.v[0].clips[0].id]));
+  m.open();
+  ok("Video: when the lines would now do something else (clip 2 is another clip), the first tap changes nothing and rewrites the list",
+    dv.plan(film).clips.length === 2 && /Took out clip 2 \(market\.mp4\)/.test(view.textContent) && !/garden\.mp4\)/.test(view.querySelector("li").textContent) && /nothing was changed yet\. The list above now says what these lines would do to it as it is: tap Apply again/.test(view.textContent), view.textContent);
+  m.open();
+  ok("  and the second tap makes the change the list now says", dv.plan(film).clips.length === 1 && dv.plan(film).clips[0].name === "garden.mp4" && /Done: 1 change made to the video/.test(view.textContent), [dv.plan(film).clips, view.textContent]);
+  var filmA = dv.fromSpec(FILM); film = filmA;
+  m = vb(["trim start 3"]); view = m.preview();
+  film = dv.fromSpec({ name: "Another film", clips: [{ name: "x.mp4", len: 30 }] });
+  m.open();
+  ok("Video: another film open than the one the plan was made for: nothing is changed", dv.plan(film).len === 30 && dv.plan(filmA).len === 24 && /The video open now is not the one this plan was made for, so nothing was changed/.test(view.textContent), view.textContent);
+  dv.open = keepOpen;
+  ok("the same thing or another: a film by its sequence, a sheet by its id, a PDF by itself", dv.same(filmA, { p: filmA.p, seq: filmA.seq }) && !dv.same(filmA, film) && ds.same({ doc: { id: "a" } }, { doc: { id: "a" } }) && !ds.same({ doc: { id: "a" } }, { doc: { id: "b" } }) && (function () { var x = { pdf: {} }; return dp.same(x, { pdf: x.pdf }) && !dp.same(x, { pdf: {} }); })());
+  back = open("video", { name: "Two tracks", clips: [{ name: "a.mp4", len: 5 }, { name: "b.mp4", len: 5 }, { name: "over.mp4", len: 3, at: 1, track: 2, sound: false }] });
+  m = vb(["move 3 to 1"], "Move the last clip of my video to the start");
+  ok("Video: with a picture laid over on another track, a move is among the clips of the clip's own track, and the one laid over keeps its time",
+    m.ok && JSON.stringify(m.plan.clips.map(function (c) { return [c.name, c.start, c.end, c.track]; })) === '[["b.mp4",0,5,"V1"],["over.mp4",1,4,"V2"],["a.mp4",5,10,"V1"]]', m.plan && m.plan.clips);
+  back();
+  back = open("video", { name: "Titles", fps: 25, clips: [{ name: "a.mp4", len: 10 }], titles: [{ text: "Our farm", at: 1, len: 3 }] });
+  m = vb(["trim start 5", "remove t1"], "Cut the first 5 seconds off my video");
+  ok("Video: a title that a cut took away is said to be gone when a later line names it", !m.ok && /t1 was taken out by an earlier line of this block/.test(m.problems[0]), m.problems);
+  m = vb(["remove t1", "title \"The End\" at 7 for 3"], "Change the title on my video");
+  ok("Video: a title taken out and a new one put on (25 frames a second)", m.ok && m.plan.titles.length === 1 && m.plan.titles[0].name === "The End" && m.plan.titles[0].start === 7 && m.plan.titles[0].end === 10, m.plan);
+  back();
+
+  // ---- the Sheets door -----------------------------------------------------------------------------------------------------
+  back = open("sheet");
+  var qs = "Fill in the Cost column of my sheet as Qty times Price and put the total under it";
+  function sb(lines, q) { return act.build(blk("SHEET EDIT", lines), q || qs); }
+  var ps = act.prompt(qs);
+  ok("Sheets: the model is told each cell with its name, and is offered the change block and no new table", /A1 Item \| B1 Qty \| C1 Price \| D1 Cost\nA2 Bread \| B2 2 \| C2 1\.5\n/.test(ps) && /MAKE SHEET EDIT: </.test(ps) && !/MAKE SHEET: <title>/.test(ps) && /\nfill <cells> <formula for the first cell>\n/.test(ps) && /\ntotal <cells> in <cell>\n/.test(ps), ps);
+  m = sb(["fill D2:D5 =B2*C2", "total D2:D5 in D6", "set A6 Total"]);
+  ok("Sheets: a formula filled down has its cell names moved, and Sheets works every value out",
+    m.ok && m.plan.cells.D3 === "=B3*C3" && m.plan.cells.D5 === "=B5*C5" && m.plan.cells.D6 === "=SUM(D2:D5)" && m.plan.values.D2 === 3 && Math.abs(m.plan.values.D4 - 3.6) < 1e-9 && Math.abs(m.plan.values.D6 - 14.6) < 1e-9 && m.plan.cells.A6 === "Total" &&
+    /Filled 4 cells, D2:D5, from =B2\*C2 \(the last one gives 4\)\./.test(m.plan.said[0]) && /D6 is now =SUM\(D2:D5\), which gives 14\.6\./.test(m.plan.said[1]), m.plan);
+  ok("Sheets: the sheet itself is untouched by a build", !("D2" in D.thing(ds).doc.cells));
+  m = sb(["sort A1:D5 by Price down"]);
+  ok("Sheets: sorted by a heading's own word, largest first, the heading row left on top", m.ok && ["A1", "A2", "A3", "A4", "A5"].map(function (k) { return m.plan.cells[k]; }).join() === "Item,Oil,Bread,Beans,Rice" && m.plan.cells.B2 === "1" && m.plan.cells.C5 === "0.8" && /its first row is headings and stayed on top/.test(m.plan.said[0]), m.plan);
+  m = sb(["sort A2:D5 by B"]);
+  ok("Sheets: sorted by a column letter, smallest first, each row kept together", m.ok && ["A2", "A3", "A4", "A5"].map(function (k) { return m.plan.cells[k]; }).join() === "Oil,Bread,Beans,Rice" && m.plan.cells.C2 === "4", m.plan);
+  m = sb(["set D2 =B2*C2", "set D6 =SUM(D2:D5)", "delete row 4", "insert row 2", "set A2 Salt"]);
+  ok("Sheets: a row taken out and one put in: the cells move, formulas follow, and the row taken out is said with what it held",
+    m.ok && m.plan.cells.A2 === "Salt" && m.plan.cells.A3 === "Bread" && m.plan.cells.A5 === "Oil" && m.plan.cells.D3 === "=B3*C3" && m.plan.cells.D6 === "=SUM(D3:D5)" && /Took out row 4 \(it held: A4 Beans \| B4 3 \| C4 1\.2\)/.test(m.plan.said[2]) && /In the lines after this one, row 2 is the new row/.test(m.plan.said[3]), m.plan);
+  m = sb(["delete rows 3", "delete rows 4", "set B5 9"]);
+  ok("Sheets: every row and cell in a block means the sheet as it was shown: delete rows 3 then 4 takes out Rice and Beans, and B5 is still Oil's",
+    m.ok && ["A1", "A2", "A3"].map(function (k) { return m.plan.cells[k]; }).join() === "Item,Bread,Oil" && m.plan.cells.B3 === "9" && !("A4" in m.plan.cells) && /B5 is now \u201c9\u201d \(it is B3 now\)/.test(m.plan.said[2]), m.plan && [m.plan.cells, m.plan.said]);
+  m = sb(["insert row 2", "set A2 Salt", "set B2 4", "set B3 7"]);
+  ok("  an empty row put in before row 2 is row 2 in the lines after it; the other rows keep the numbers they were shown with", m.ok && m.plan.cells.A2 === "Salt" && m.plan.cells.B2 === "4" && m.plan.cells.A3 === "Bread" && m.plan.cells.B4 === "7" && m.plan.cells.A4 === "Rice", m.plan && m.plan.cells);
+  m = sb(["insert row 2 Salt | 4 | 0.5", "set B2 9"]);
+  ok("  a row put in with its cells in the same line takes no number: B2 is still Bread's", m.ok && m.plan.cells.A2 === "Salt" && m.plan.cells.C2 === "0.5" && m.plan.cells.A3 === "Bread" && m.plan.cells.B3 === "9", m.plan && m.plan.cells);
+  m = sb(["add row Butter | 1 | 3.20"]);
+  ok("  add row puts a row under the last one", m.ok && m.plan.cells.A6 === "Butter" && m.plan.cells.B6 === "1" && m.plan.cells.C6 === "3.20", m.plan && m.plan.cells);
+  m = sb(["sort A2:D5 by C", "set B3 9"]);
+  ok("  a row sorted by an earlier line is not guessed at: the line goes back", !m.ok && /rows 2 to 5 were sorted by an earlier line, so Lantern cannot tell which row was shown as 3: put this line before the sort/.test(m.problems[0]), m.problems);
+  m = sb(["sort A2:D5 by C", "total C2:C5 in C6"]);
+  ok("  but a range of all the sorted rows is still those rows", m.ok && Math.abs(m.plan.values.C6 - 7.5) < 1e-9, m.problems);
+  m = sb(["set E1 In stock", "set A7 The total", "set E2 No", "set D2 B2*C2", "set D6 SUM(D2:D2)", "set B2 3 and C2 1.75"]);
+  ok("Sheets: what is to be typed is typed as written; a formula without its = is given it and two cells in one line are each typed, both said",
+    m.ok && m.plan.cells.E1 === "In stock" && m.plan.cells.A7 === "The total" && m.plan.cells.E2 === "No" && m.plan.cells.D2 === "=B2*C2" && m.plan.cells.D6 === "=SUM(D2:D2)" && m.plan.cells.B2 === "3" && m.plan.cells.C2 === "1.75" &&
+    /Lantern put the = sign before B2\*C2, which is a formula/.test(m.plan.said[3]) && /the line held two cells, and each was typed in its own/.test(m.plan.said[5]), m.plan && [m.plan.cells, m.plan.said]);
+  m = sb(["set D2 =B2*C2", "set B2 two"]);
+  ok("Sheets: a cell typed so that a formula elsewhere gives an error goes back, with which formula", !m.ok && /with B2 as \u201ctwo\u201d, D2 \(=B2\*C2\) gives #VALUE!: B2 has to stay a number/.test(m.problems[0]), m.problems);
+  m = sb(["sort C2:C5 by C"]);
+  ok("Sheets: a column of a wider table sorted alone would leave its rows behind: refused, with the line that keeps each row together", !m.ok && /would sort C2:C5 alone and leave the rest of each row where it is\. To keep each row together the line is: sort A2:C5 by C/.test(m.problems[0]), m.problems);
+  m = sb(["copy C2 to C3:C5"]);
+  ok("Sheets: copy a cell into others", m.ok && m.plan.cells.C3 === "1.5" && m.plan.cells.C5 === "1.5", m.problems);
+  m = sb(["set C3 0.95", "clear B2:B3"]);
+  ok("Sheets: a cell set and a range emptied", m.ok && m.plan.cells.C3 === "0.95" && !("B2" in m.plan.cells) && !("B3" in m.plan.cells) && m.plan.cells.B4 === "3" && /Emptied B2:B3 \(2 cells had something in them\)/.test(m.plan.said[1]), m.plan);
+  var sbad = [[["set D2 =FOO(B2)"], /=FOO\(B2\) in D2 does not work in Sheets \(#NAME\?\): use only functions Sheets has/], [["set E9 =E9+1"], /must not use its own cell/], [["total B2:B6 in B6"], /the total cannot go in B6, one of the cells it adds up/],
+    [["sort A2:D5 by F"], /column F is not one of the range\u2019s own, A to D/], [["insert row 0"], /a row is a whole number from 1 to 2000/], [["set D2 =B2*C2", "set E2 =D7*2", "set D7 =B7", "delete row 7", "set F1 x"], /./]];
+  soft = sbad.slice(0, 5).filter(function (b) { var r = sb(b[0]); return r.ok || !b[1].test(r.problems.join(" ")); }).map(function (b) { return [b[0], sb(b[0]).problems]; });
+  ok("Sheets: lines that cannot be right are refused with why (a function Sheets does not have, a cell using itself, a total inside its own range)", !soft.length, soft);
+  m = sb(["set E2 =B4*2", "delete row 4"]);
+  ok("Sheets: a row a formula elsewhere uses is not taken out", !m.ok && /a formula in E2 uses a cell of row 4, so it cannot be taken out as it stands/.test(m.problems[0]), m.problems);
+  back();
+  // Apply as a person meets it, with a stand-in only for Sheets' own save and redraw
+  var putN = 0, made0 = L.sheetDocs.list().length, thS = ds.fromSpec(SHEET), keepS = ds.open; thS.api = { put: function () { putN++; }, refresh: function () {} };
+  ds.open = function () { return thS; };
+  m = sb(["fill D2:D5 =B2*C2", "total D2:D5 in D6"]); view = m.preview(); m.open();
+  var kept = L.sheetDocs.list().filter(function (d) { return /^Shopping \(before Chat’s change\)$/.test(d.title); });
+  ok("Sheets: Apply puts the cells into the sheet, saves it once, and keeps the sheet as it was beside it", thS.doc.cells.D6 === "=SUM(D2:D5)" && putN === 1 && kept.length === 1 && L.sheetDocs.list().length === made0 + 1 && L.sheetDocs.values(kept[0].id).D2 === undefined &&
+    /Done: 2 changes made to the sheet\. The sheet as it was is kept in Sheets/.test(view.textContent), [thS.doc.cells, putN, view.textContent]);
+  m.open();
+  ok("Sheets: a second tap on Apply does nothing more", putN === 1 && L.sheetDocs.list().length === made0 + 1);
+  m = sb(["set A7 Salt"]); view = m.preview();
+  thS = ds.fromSpec({ title: "Another", rows: [["x"]] }); thS.doc.id = "another"; thS.api = { put: function () { putN++; }, refresh: function () {} };
+  m.open();
+  ok("Sheets: another sheet open than the one the plan was made for: nothing is changed or saved", putN === 1 && !("A7" in thS.doc.cells) && /The sheet open now is not the one this plan was made for/.test(view.textContent), view.textContent);
+  ds.open = keepS;
+  back = open("sheet");
+  back();
+
+  // ---- the PDF door -------------------------------------------------------------------------------------------------------
+  back = open("pdf");
+  var qp = "Remove pages 2 to 4 from my PDF and turn page 7 to the right";
+  function pb(lines, q) { return act.build(blk("PDF EDIT", lines), q || qp); }
+  var pp = act.prompt(qp);
+  ok("PDF: the model is told the name and how many pages, and what Lantern cannot tell about a turned page", /\u201cPump manual\.pdf\u201d, 12 pages, numbered 1 to 12\.\nPage 7 is kept with a quarter turn set \(Lantern cannot tell from that which way up the words are\)\./.test(pp) && /\ndelete pages <page numbers>\n/.test(pp) && /\nrotate pages <page numbers> <left, right or around>\n/.test(pp), pp);
+  m = pb(["delete pages 2-4", "rotate pages 7 right", "rotate pages 12 around"]);
+  ok("PDF: page numbers mean today's pages in every line (page 7 is still page 7 after three pages before it went)", m.ok && m.plan.pages.join() === "1,5,6,7,8,9,10,11,12" && m.plan.turned[7] === 90 && m.plan.turned[12] === 180 && Object.keys(m.plan.turned).length === 2 && /today\u2019s pages 1, 5, 6, 7, 8, 9, 10, 11, 12, in that order/.test(m.plan.after), m.plan);
+  m = pb(["keep pages 1-3, 9 and last", "move page 9 to 1", "stamp \"DRAFT\" on pages 1, 9", "number pages"]);
+  ok("PDF: keep, move, stamp and number", m.ok && m.plan.pages.join() === "9,1,2,3,12" && JSON.stringify(m.plan.stamps) === '[{"text":"DRAFT","pages":[1,9]},{"numbers":true}]' && /Numbered the pages at the foot of each \(Page 1 of N and so on, counted when every line is done\)/.test(m.plan.said[3]), m.plan);
+  m = pb(["delete the last 3 pages", "delete pages 1 to 2", "move page 4 after 6", "move page 9 before 3"]);
+  ok("PDF: the last 3 pages, a range in words, a page put after another and before another", m.ok && m.plan.pages.join() === "9,3,5,6,4,7,8", m.plan && [m.plan.pages, m.plan.said]);
+  m = pb(["move page 1 to 2", "move page 2 to 1"]);
+  ok("PDF: a line that asks for what the lines before already did is said, not refused", m.ok && m.plan.pages.slice(0, 3).join() === "2,1,3" && /is in place 1 already after the lines before; nothing more was moved/.test(m.plan.said[1]), m.plan && m.plan.said);
+  m = pb(["delete page 3 of 9"]);
+  ok("PDF: \u201cpage 3 of 9\u201d in a PDF of 12 pages is asked about, not guessed", !m.ok && /the PDF has 12 pages, not 9/.test(m.problems[0]), m.problems);
+  m = pb(["rotate pages all around", "delete pages odd"]);
+  ok("PDF: all and odd", m.ok && m.plan.pages.join() === "2,4,6,8,10,12" && m.plan.turned[1] === 180 && m.plan.turned[12] === 180, m.plan);
+  var pbad = [[["delete pages 2-4", "rotate pages 3 right"], /page 3 was already taken out by an earlier line/], [["delete pages 14"], /the PDF has 12 pages, numbered 1 to 12/], [["delete pages 1-12"], /that would take out every page: keep at least one/],
+    [["move page 3 to 20"], /there are 12 pages, so a place is 1 to 12/], [["stamp \"" + new Array(50).join("x") + "\""], /1 to 40 letters/], [["number pages", "number pages"], /numbered by an earlier line already/], [["rotate page 7"], /rotate pages also needs left, right or around/]];
+  soft = pbad.filter(function (b) { var r = pb(b[0]); return r.ok || !b[1].test(r.problems.join(" ")); }).map(function (b) { return [b[0], pb(b[0]).problems]; });
+  ok("PDF: " + pbad.length + " lines that cannot be done are refused, each with why", !soft.length, soft);
+  back();
+
+  // ---- blocks as replies come ------------------------------------------------------------------------------------------------
+  back = open("pdf");
+  m = act.build("Sure! Here is the plan.\n\n```\nMAKE PDF EDIT: Tidy up\n1. delete pages 2-4\n2. rotate pages 7 right\nEND\n```\nLet me know.", qp);
+  ok("a block inside a code fence, with numbered lines and words around it", m && m.ok && m.plan.pages.length === 9 && m.plan.turned[7] === 90, m && m.problems);
+  m = act.build("MAKE PDF EDIT: <what you are changing, in a few words>\ndelete pages <page numbers>\nEND", qp);
+  ok("the instructions' own lines copied back change nothing and are questioned", m && !m.ok && /the block has only Lantern\u2019s own lines in it, with the < > still there: write each line with your own values, such as delete pages <page numbers>/.test(m.problems.join(" ")), m && m.problems);
+  m = act.build("MAKE PDF EDIT: Tidy\ndelete pages <page numbers>\nHere are the changes:\ndelete pages 2\nI hope this helps you.\nEND", qp);
+  ok("Lantern's own line and the model's own sentences among the lines are passed over when the block has a line of its own", m && m.ok && m.plan.pages.length === 11 && m.plan.said.length === 1, m && m.problems);
+  m = act.build("MAKE PDF EDIT: one\ndelete pages 2\nEND\nand also\nMAKE PDF EDIT: two\nrotate pages 7 right\nEND", qp);
+  ok("two blocks in one reply are one block's lines", m && m.ok && m.plan.pages.length === 11 && m.plan.turned[7] === 90 && m.plan.said.length === 2, m && [m.problems, m.plan && m.plan.said]);
+  m = act.build("MAKE EDIT: Tidy\ndelete pages 2\nEND", qp);
+  ok("the door's lines under another heading (MAKE EDIT:, MAKE PDF:) are read as the door's block when the question asks it for a change", m && m.ok && m.readAs === "PDF EDIT" && m.plan.pages.length === 11, m && m.problems);
+  m = act.build("MAKE PDF EDIT: Tidy\nEND", qp);
+  ok("a block with no line in it is questioned, with a line it could hold", m && !m.ok && /the block has no change in it: one line for each change, such as delete pages <page numbers>/.test(m.problems.join(" ")), m && m.problems);
+  m = act.build("MAKE PDF EDITS: Tidy\ndelete pages 2\nEND", qp);
+  ok("MAKE PDF EDITS is read as the same block", m && m.ok && m.plan.pages.length === 11, m && m.problems);
+  back();
+  back = open("sheet");
+  m = act.build("MAKE SHEET: Shopping\nItem | Qty\nBread | 2\nEND", qs);
+  var stray = act.wholeFor(qs);
+  var asDoor = act.build("MAKE SHEET: total\ntotal D2:D5 in D6\nEND", qs);
+  ok("the door's own line under MAKE SHEET is the door's (no new table holding the line as its words); a real table stays a table", asDoor && asDoor.readAs === "SHEET EDIT" && asDoor.plan && asDoor.plan.door === "sheet" && asDoor.plan.cells.D6 === "=SUM(D2:D5)" && m && !m.readAs && m.action.id === "sheet", [asDoor && asDoor.problems, m && m.readAs]);
+  ok("a new table written where a change was asked: the change block is asked for once", m && stray && stray.id === "door-sheet" && m.action !== stray && /the question asks for a plan to change the sheet/.test(act.strayText(m, stray, qs)) && /MAKE SHEET EDIT/.test(act.strayText(m, stray, qs)));
+  var sres = await act.solve(qs, (function () { var k = 0; return function () { k++; return Promise.resolve(k === 1 ? "MAKE SHEET: Shopping\nItem | Qty\nBread | 2\nEND" : blk("SHEET EDIT", ["fill D2:D5 =B2*C2", "total D2:D5 in D6"])); }; })());
+  ok("  and the block that comes back is the one kept", sres.made && sres.made.ok && sres.made.plan && sres.made.plan.door === "sheet" && sres.rounds === 2, { rounds: sres.rounds, kind: sres.kind });
+  back();
+
+  // ---- LOOK -----------------------------------------------------------------------------------------------------------------
+  var cmd = (L.chatCommands || []).filter(function (c) { return c.id === "look"; })[0];
+  ok("LOOK: is a Chat command; the instructions' own line copied back is not one", cmd && cmd.test("LOOK: clip 2") === "clip 2" && cmd.test("Let me see.\n**LOOK: A1:D20**") === "A1:D20" && cmd.test("LOOK: <the cells you want to see>") === null && cmd.test("I will look: now") === null);
+  back = open("video");
+  var lk = await L.aiDoorAct.look("clip 2", qv);
+  ok("LOOK: clip 2 says where it plays, where in its file, and its linked sound; then asks for the block", /clip 2: garden\.mp4, on track V1\.\nIn the film it plays from 8 to 14 \(6 seconds\)\.\nIt shows its file from 2 seconds on/.test(lk.prompt) && /Linked to it: its sound on track A1/.test(lk.prompt) && /Now reply with your MAKE VIDEO EDIT block for the QUESTION\./.test(lk.prompt), lk.prompt);
+  lk = await L.aiDoorAct.look("clip 9", "How long is my video?");
+  ok("LOOK: something that is not there: said, with what is there", /Lantern cannot show that: there is no clip 9 in the film: it has 1 street\.mp4, 2 garden\.mp4, 3 market\.mp4, s1 song\.mp3\./.test(lk.prompt) && /answer the QUESTION from this, in plain words/.test(lk.prompt), lk.prompt);
+  lk = await L.aiDoorAct.look("clip <its number>", "How long is my video?");
+  ok("LOOK: the line copied with its < > still there: what is open, and to write a value where the < > are", /1 street\.mp4 0 to 8/.test(lk.prompt) && /In the LOOK line, write what you want to see where the < > are: LOOK: clip <its number>/.test(lk.prompt), lk.prompt);
+  back();
+  back = open("sheet");
+  lk = await L.aiDoorAct.look("A1:B3", "What is in my sheet?");
+  ok("LOOK: cells", /Cells A1:B3 of \u201cShopping\u201d:\nA1 Item \| B1 Qty\nA2 Bread \| B2 2\nA3 Rice \| B3 5/.test(lk.prompt), lk.prompt);
+  lk = await L.aiDoorAct.look("=MAX(C2:C5)", "What is the highest price in my sheet?");
+  ok("LOOK: a formula is worked out by Sheets over the open sheet, and nothing is typed into it", /In this sheet, =MAX\(C2:C5\) gives 4\./.test(lk.prompt) && !("Z2000" in D.thing(ds).doc.cells), lk.prompt);
+  lk = await L.aiDoorAct.look("=NOPE(C2)", "What is the highest price in my sheet?");
+  ok("LOOK: a formula Sheets cannot work out says so", /=NOPE\(C2\) does not work in Sheets \(#NAME\?\)/.test(lk.prompt), lk.prompt);
+  back();
+  back = open("pdf");
+  lk = await L.aiDoorAct.look("find wiring diagram", "Which page of my PDF has the wiring diagram?");
+  ok("LOOK: find words in a PDF", /The words \u201cwiring diagram\u201d are on page 9\./.test(lk.prompt), lk.prompt);
+  lk = await L.aiDoorAct.look("page 4", "What does page 4 of my PDF say?");
+  ok("LOOK: a page's words", /Page 4 of 12 reads:\nWarranty terms/.test(lk.prompt), lk.prompt);
+  lk = await L.aiDoorAct.look("page 40", "What does page 40 of my PDF say?");
+  ok("LOOK: a page that is not there", /The PDF has 12 pages, numbered 1 to 12: a page asked for is not one of them\./.test(lk.prompt), lk.prompt);
+  lk = await L.aiDoorAct.look("pages 9 and 4", "What do pages 4 and 9 of my PDF say?");
+  ok("LOOK: two pages' words; words asked for without \u201cfind\u201d are looked for, the little words left out", /Page 4 of 12 reads:\nWarranty terms\nPage 9 of 12 reads:\nWiring diagram for the motor/.test(lk.prompt) && /is on page 4\./.test((await L.aiDoorAct.look("where is the warranty", "Where is the warranty in my PDF?")).prompt), lk.prompt);
+  back();
+  lk = await L.aiDoorAct.look("page 4", "What does page 4 of my PDF say?");
+  ok("LOOK with nothing open: the model is told to say so", /No PDF is open in the PDF tile\. Tell the person so/.test(lk.prompt), lk.prompt);
+
+  // ---- a question about the thing: what Lantern shows, and whose the numbers are ------------------------------------------------
+  function sys(q) { return (L.chatSystem || []).map(function (f) { return f(q); }).filter(function (x) { return x && /open/.test(x); }).join("\n"); }
+  var ql = "What is the highest price in my sheet?";
+  ok("nothing open: the model is told Lantern cannot see it, and never to guess", /only while it is open in the Sheets tile, and nothing is open there now/.test(sys(ql)) && /never guess what it holds/.test(sys(ql)), sys(ql));
+  back = open("sheet");
+  ok("a sheet open: its cells go with the question, with both LOOK lines", /A5 Oil \| B5 1 \| C5 4\nAnswer from that, in plain words: never guess what is not shown\. To see more of it, reply with only this line:\nLOOK: <the cells you want to see>\n[^\n]*\nLOOK: =<a formula that names the cells>/.test(sys(ql)), sys(ql));
+  var small = L.aiPrompt && L.aiPrompt.setMode ? (L.aiPrompt.setMode("short"), L.CHAT.buildSystem("What do the 4 prices in my sheet add up to?")) : "";
+  ok("  also in a sum's short instructions (the function is marked every)", /A5 Oil \| B5 1 \| C5 4/.test(small) && /STARTS with =/.test(small) && !/MAKE SHEET/.test(small), small.slice(0, 1500));
+  if (L.aiPrompt && L.aiPrompt.setMode) L.aiPrompt.setMode("auto");
+  ok("the full instructions do not list a door among the things Lantern can make from nothing", !/a change to the (video|sheet|PDF) that is open/.test(L.CHAT.buildSystem("What is the capital of Kenya?")) && /Lantern can also MAKE a schematic/.test(L.CHAT.buildSystem("What is the capital of Kenya?")));
+  var given = (L.assistGiven || []).map(function (f) { return f("What do the numbers in the Qty column of my sheet add up to?"); }).join(" ");
+  var vouch = (L.chatVouch || [])[0];
+  ok("the numbers Lantern showed count as given to a sum, and an answer made only of them is not the AI's alone", /B3 5/.test(given) && vouch && vouch(ql, "Oil has the highest price, at 4.") === true && vouch(ql, "Oil has the highest price, at 7.") === false && vouch("What is the capital of Kenya?", "It has 4 million people.") === false);
+  var chk = (L.assistChecks || []).map(function (c) { try { return c("What do the numbers in the Qty column of my sheet add up to?", "=2+5+3+1", { steps: [], value: 11 }, { text: "", parsed: {}, sources: null }); } catch (e) { return null; } }).filter(function (x) { return x; });
+  ok("  so =2+5+3+1, read off the open sheet, is not questioned", !chk.length, chk);
+  back();
+  chk = (L.assistChecks || []).map(function (c) { try { return c("What do the numbers in the Qty column of my sheet add up to?", "=2+5+3+1", { steps: [], value: 11 }, { text: "", parsed: {}, sources: null }); } catch (e) { return null; } }).filter(function (x) { return x; });
+  ok("  and with no sheet open the same sum is questioned as before", chk.length > 0 && /not in the question/.test(chk.join(" ")), chk);
+
+  // ---- a follow-up that names nothing ----------------------------------------------------------------------------------------
+  back = open("video");
+  var keepPrev = L.CHAT.prevQuestion, P1 = "Cut the first 3 seconds off my video";
+  function follow(prev, q) { L.CHAT.prevQuestion = function () { return prev; }; var r = [D.asked(dv, q), act.relevant(q).map(function (a) { return a.id; }).join()]; L.CHAT.prevQuestion = keepPrev; return r.join(" | "); }
+  var F = [[P1, "Now fade it out over the last 2 seconds", "change | door-video"], [P1, "Also make it 5 seconds shorter", "change | door-video"], [P1, "And mute it", "change | door-video"], [P1, "No, cut 5 seconds instead", "change | door-video"],
+    ["How long is my video?", "Cut it down to 10 seconds", "change | door-video"], [P1, "Is it done?", "look | "], [P1, "Thanks!", " | "], [P1, "What about the weather tomorrow?", " | "], [P1, "How do I undo that?", " | "],
+    [P1, "Now draw it as a diagram", " | schematic,drawing"], [P1, "Add it to my slides", " | slides"], [P1, "Now sort my sheet by price", " | sheet"],
+    ["What is the capital of Kenya?", "Now cut it shorter", " | "], ["", "Make it shorter", " | "]];
+  var fw = F.filter(function (t) { return follow(t[0], t[1]) !== t[2]; }).map(function (t) { return [t[1], follow(t[0], t[1])]; });
+  ok("a follow-up is the door's only after a door question, when it leans on it, names nothing else and asks for no other thing to be made (" + F.length + " cases)", !fw.length, fw);
+  back();
+  ok("  and never with nothing open", follow(P1, "Now fade it out over the last 2 seconds") === " | ");
+  back = open("video");
+  var kf = 0, conv = await L.CHAT.converse([P1, "Now fade it out over the last 2 seconds", "And mute the sound of it"], { call: function () { kf++; return Promise.resolve(blk("VIDEO EDIT", [kf === 1 ? "trim start 3" : kf === 2 ? "fade out 2" : "mute 1"])); } });
+  ok("three turns in one conversation: each follow-up's block is read on the open film", conv.turns.length === 3 && conv.turns.every(function (t) { return t.made && t.made.ok && t.made.plan.door === "video"; }) && /fades out over its last 2 seconds/.test(conv.turns[1].made.plan.said[0]) && /silenced/.test(conv.turns[2].made.plan.said[0]),
+    conv.turns.map(function (t) { return t.made ? t.made.problems : t.final; }));
+  back();
+
+  // ---- the bench ---------------------------------------------------------------------------------------------------------------
+  var Q = L.aiBench.questions("a").filter(function (q) { return /^door-/.test(q.id); }), QB = L.aiBench.questions("b").filter(function (q) { return /^door-/.test(q.id); });
+  ok("the bench has 17 door questions in each set, set B kept apart", Q.length === 17 && QB.length === 17 && QB.every(function (q) { return q.set === "b"; }) && !Q.some(function (q) { return QB.some(function (b) { return b.q === q.q; }); }), [Q.length, QB.length]);
+  function setup(item) { var us = (L.aiBenchSetup || []).map(function (f) { return f(item); }).filter(function (u) { return typeof u === "function"; }); return function () { us.forEach(function (u) { u(); }); }; }
+  var notIdeal = [], emptyPass = [], notOffered = [];
+  Q.concat(QB).filter(function (q) { return q.cat === "make"; }).forEach(function (item) {
+    var undo = setup(item), made = act.build(item.ideal, item.q), g = L.aiBench.grade(item, item.ideal, { made: made });
+    if (!g.pass) notIdeal.push([item.id, g.why]);
+    var empty = "MAKE " + item.kind + ": nothing\nEND", ge = L.aiBench.grade(item, empty, { made: act.build(empty, item.q) });
+    if (ge.pass) emptyPass.push(item.id);
+    if (act.relevant(item.q).map(function (a) { return a.id; }).join() !== "door-" + item.open.door) notOffered.push(item.id);
+    undo();
+    if (D.thing(D.get(item.open.door))) notOffered.push(item.id + " (left open)");
+  });
+  ok("bench: every change question's ideal reply passes, an empty block fails, the door's block is the one offered, and the stand-in is taken away after", !notIdeal.length && !emptyPass.length && !notOffered.length, [notIdeal, emptyPass, notOffered]);
+  var it = Q.filter(function (q) { return q.id === "door-video-remove"; })[0], undo = setup(it);
+  var gw = L.aiBench.grade(it, "", { made: act.build(blk("VIDEO EDIT", ["remove 3"]), it.q) });
+  ok("bench: the wrong clip taken out fails, and the reason says what the film would be", !gw.pass && /clip 2 would be garden\.mp4, not market\.mp4/.test(gw.why), gw.why);
+  undo();
+  it = Q.filter(function (q) { return q.id === "door-pdf-find"; })[0];
+  ok("bench: the warranty page is not named in what Lantern shows first (it has to be found with LOOK)", (function () { var u = setup(it), p = act.prompt(it.q); u(); return !/warranty/i.test(p.replace(it.q, "")) && /LOOK: page <its number>/.test(p); })());
+  // the look questions, through Chat's own conversation path
+  async function converse(id, replies) {
+    var item = Q.concat(QB).filter(function (q) { return q.id === id; })[0], u = setup(item), k = 0, calls = [];
+    var res = await L.CHAT.converse(item.turns, { call: function (msgs) { calls.push(msgs); return Promise.resolve(replies[Math.min(k++, replies.length - 1)]); } });
+    var g = L.aiBench.grade(item, res.text, res); u();
+    return { pass: g.pass, why: g.why, calls: calls, turn: res.turns[res.turns.length - 1] };
+  }
+  var c1 = await converse("door-look-video", ["ANSWER: Your video is 24 seconds long and has 3 clips."]);
+  ok("bench, a look: answered from what Lantern showed, in one call, with no warning that the numbers are the AI's alone", c1.pass && c1.calls.length === 1 && !(c1.turn.notes || []).some(function (x) { return /come from the AI alone/.test(x); }), [c1.why, c1.turn.notes]);
+  c1 = await converse("door-look-video", ["ANSWER: Your video is 30 seconds long and has 3 clips."]);
+  ok("  a wrong length fails, and its number is marked as the AI's alone", !c1.pass && (c1.turn.notes || []).some(function (x) { return /come from the AI alone/.test(x); }), [c1.why, c1.turn.notes]);
+  c1 = await converse("door-look-sheet-sum", ["LOOK: =SUM(B2:B5)", "ANSWER: The Qty column adds up to 11."]);
+  ok("bench, a look with LOOK: =SUM(...): Sheets works it out and the answer passes", c1.pass && c1.calls.length === 2 && /In this sheet, =SUM\(B2:B5\) gives 11\./.test(c1.calls[1][c1.calls[1].length - 1].content), [c1.why, c1.turn.notes]);
+  c1 = await converse("door-look-sheet-sum", ["=2+5+3+1", "ANSWER: The Qty column adds up to {result}."]);
+  ok("bench, a look answered with a sum of the cells shown: not questioned, and Lantern's own result is in the sentence", c1.pass && c1.calls.length === 2 && /11/.test(c1.turn.answerText || ""), [c1.why, c1.turn.answerText, c1.turn.notes]);
+  c1 = await converse("door-look-pdf", ["LOOK: find wiring diagram", "The wiring diagram is on page 9."]);
+  ok("bench, a look in a PDF with LOOK: find", c1.pass && c1.calls.length === 2, [c1.why, c1.turn.notes]);
+  // a change through the bench's own path, with a LOOK first and one line sent back
+  it = Q.filter(function (q) { return q.id === "door-pdf-find"; })[0]; undo = setup(it);
+  var seen = [], k2 = 0, res2 = await act.solve(it.q, function (msgs) { seen.push(msgs[msgs.length - 1].content); k2++; return Promise.resolve(k2 === 1 ? "LOOK: find warranty" : k2 === 2 ? blk("PDF EDIT", ["delete the warranty page"]) : blk("PDF EDIT", ["delete pages 4"])); });
+  var g3 = L.aiBench.grade(it, res2.text, res2); undo();
+  ok("bench, a change that needs LOOK first and one line sent back: found on page 4, questioned once, then right", g3.pass && res2.rounds === 3 && /is on page 4\./.test(seen[1]) && /Lantern checked your MAKE PDF EDIT block/.test(seen[2]) && /delete pages <page numbers>/.test(seen[2]), [g3.why, res2.rounds, seen.slice(1)]);
+  ok("no door is left with a stand-in, and Lantern made no errors", !D.list().some(function (d) { return D.thing(d); }) && X.errs.length === 0, X.errs.slice(0, 3));
+
+  console.log(n + " checks, " + fails + " failed");
+  if (fails) process.exit(1);
+  console.log("ALL DOOR TESTS PASS");
+  process.exit(0);
+}).catch(function (e) { console.log("FAIL  crashed: " + (e && e.stack)); process.exit(1); });

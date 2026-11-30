@@ -1,0 +1,132 @@
+# Doors: what the AI can reach in each tile
+
+Started 2026-11-29 (1.24.44). Adam, 2026-11-29: "I do not really see the
+separation between the ai using it or the people besides the ability of each
+and the ways they may access it", and "we need to add what is necessary for
+the ai human and lantern to work together to be successful for and with each
+other". So each tile has one capability and two ways in: a person's hands
+(buttons, keys) and the AI's lines. This file says, tile by tile, which ways
+in the AI has, and what is next. Update it in the same commit as a door.
+
+## The five ways in
+
+| Way in | What the AI writes | What Lantern does | Since |
+|---|---|---|---|
+| Compute | a line starting with `=` | works it out with its functions, puts the result in the answer | 1.9 |
+| Read | `LESSON:`, `LOOKUP:`, `MODULES:`, `OPEN:`, `READ:`, `EXAMPLE:` | sends passages of its lessons, library, catalog, an attached document | 1.9 to 1.24.38 |
+| Make | `MAKE <KIND>: title` ... `END` | checks the block, lays it out, shows it, opens it in its tile | 1.11 |
+| Look | `LOOK: <what>` | says what is in the thing the person has open (a clip, cells, a page's words; a formula worked out over the open sheet) | 1.24.44 |
+| Change | `MAKE <THING> EDIT: title`, one command line per change, `END` | tries the lines on a copy, says what each did, and changes the real thing only when the person taps Apply | 1.24.44 |
+
+A door is a tile's Look and Change. It is data, not new protocol: a door gives
+Lantern its commands (the words of each line, what the line means, how to
+carry it out with the tile's own code), and Lantern shows the model, with the
+question, what is open and the lines that fit. So a tile added later needs no
+new reply shape, and a model trained to the frame should be able to use a
+door it never saw (to be measured: set B has other things and other lines).
+
+Rules every door keeps (CLAUDE.md, "How Lantern and the AI share the work"):
+
+- Lantern says what is open; the model is never asked to guess or retype it.
+- A name in a line is the name Lantern showed: a clip's number, a cell's
+  name, a page's number today. The model chooses from the list.
+- Each line is one change, in words a person would use; its meaning stands
+  above it in the prompt, nothing after it, no example values.
+- Lantern does the arithmetic (frames, formulas, page order) and says what
+  each line did, in a sentence with the numbers.
+- Nothing real changes without the person's tap, and the tile's own Undo
+  takes it back (or, for a sheet, the copy kept beside it).
+- A line that cannot be done goes back once, with why and what is there.
+- With nothing open, Lantern answers by rule; the model is not asked.
+- Where Lantern is not sure the question is about the open thing, the door
+  stays shut: a new thing asked for, the thing sent somewhere else, a
+  how-to, another meaning of the word.
+
+## The 48 tiles (1.24.44)
+
+Read: L = its lessons reach the AI through `LESSON:` (count), G = its help
+guide does. Make: the block kinds that open in it.
+
+| Tile | Compute | Read | Make | Look | Change | Next for this tile |
+|---|---|---|---|---|---|---|
+| Video | | G | | **door** | **door**: 14 lines | effects, captions, export by a line; a clip's picture described (needs a model that sees) |
+| Sheets | 74 functions | G | SHEET | **door** (cells; a formula worked out) | **door**: 7 lines | format, widths, a chart; `=` lines over the open sheet's cells |
+| PDF | | G | (a DOC saved as PDF) | **door** (a page's words, find) | **door**: 6 lines | combine, fill a form, redact, which way up a page's words run |
+| Writer | | G | DOC | | | door: look (headings, a section's words), change (replace a paragraph, add a section, a heading's level) |
+| Slides | | G | SLIDES | | | door: look (slide titles), change (a slide's bullets, order, add, remove) |
+| Flashcards | | G, 23 decks | CARDS | | | door: look (a deck's cards), change (add, correct, remove a card) |
+| Planner | | G | PLAN | | | door: look (what is due), change (add, move, tick a task) |
+| Draw | | G | DRAWING, SCHEMATIC, PIPING, LEVELS, WHEEL, STATION | | | door: look (the parts of a drawing), change (add, move, relabel a part) |
+| Code Lab | | G | CODE | | | door: look (the program, its last error), change (replace a function) |
+| Music | | G, L 6 | MUSIC | (the song so far, given with a question) | (a new block) | door: change (transpose, tempo, a bar) by line |
+| Photo | | G | | | | door: look (size, layers), change (crop, turn, resize, brightness, a filter) |
+| Ledger | | G | | | | door: look (totals by month and kind), change (add an entry); money, so Apply always |
+| Invoice | | G | | | | door: make from a few lines, look (unpaid) |
+| Text Reader | | G; `READ:` an attached document | | | | (it is a way in already: Read) |
+| Chat | | G, 31 commands | | | | |
+| Assist | recipes 44 | G | | | | |
+| Calculator | (through `=`) | G | | | | |
+| Convert | (CONVERT) | G | | | | |
+| Clock | | G | | | | an action: start a timer by a line (asked, then started on a tap) |
+| Search | | G | | | | (`MODULES:` is its way in) |
+| Compose | | G, L 18 | | | | |
+| Physics | functions | G, L 24 | | | | |
+| Chemistry | functions | G, L 6 | | | | |
+| Biology | | G, L 7 | | | | |
+| Farming | functions | G, L 6 | | | | |
+| Health | | G, L 42 | | | | (doses stay Adam's to approve) |
+| Learn to Read | | G, L 16 | | | | |
+| Animals | | G, L 9 | | | | |
+| Engineering | functions | G, L 9 | | | | |
+| Learn Math | | L 65 | | | | |
+| Sky | functions | L 8 | | | | |
+| Earth | DISTKM, PLACE | L 8 | | | | |
+| Community | | L 8 | | | | |
+| Food | | G, L 10 | | | | |
+| Weather | | L 8 | | | | |
+| Clear Thinking | | G, L 8 | | | | |
+| Turtle Code | | G, L 6 | | | | |
+| Connections | | G, L 10 | | | | |
+| Repair | | G, L 8 | | | | |
+| RF Bench | functions | G | | | | look: the values on the bench now |
+| Deckplate | | G | | | | look: the drawing set open |
+| Charter | | G | | | | |
+| Typing | | G | | | | look: progress (a teacher's question) |
+| Math Drill | | G | | | | look: progress |
+| Backup | | G | | | | an action only a person starts |
+| Forge | | G | | | | (module proposals go through its gate already) |
+| AI | | G | | | | |
+| About | | G | | | | |
+
+## Order of the next doors
+
+By how often a person with no one to ask would want it, and how sure a line
+can be made:
+
+1. Writer (look and change): the most used tile; "make this paragraph
+   shorter" needs the paragraph named by Lantern, not retyped whole.
+2. Planner and Flashcards: small things, changed a line at a time.
+3. Ledger: questions about one's own money ("what did I spend on feed in
+   March?") are sums Lantern can do exactly from the entries.
+4. Slides, then Draw (a drawing's parts by name).
+5. Photo: crop, turn, resize, brightness by a line.
+6. Code Lab: the program and its last error shown with the question.
+
+Each door: its commands written with the tile's own code, tried by a
+reviewer who did not write it (right inputs above all), fixtures kept, a
+stand-in from a plain description for the bench (`door.fromSpec`), questions
+in both sets, a section in the tile's guide.
+
+## Before the protocol is frozen
+
+The frame (the two new shapes above) is what a frozen protocol has to hold.
+Still to learn from the small models' runs before freezing it:
+
+- do they write the command lines as shown, or need other words read;
+- do they keep to the names Lantern lists (clip 2, D2:D5, pages 3-5);
+- is one LOOK enough, and do they ask for it when the answer is not shown;
+- does the short prompt with the open thing in it cost too many minutes.
+
+The door questions in Lantern Bench (17 in each set, `door-...`) measure
+these on every push. Set B has other things and other lines (trim end,
+keep, speed, dissolve, an average, a stamp) than the first set.

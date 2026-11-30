@@ -56,7 +56,7 @@ function blk(kind, title, lines) { return "MAKE " + kind + ": " + title + "\n" +
   await sleep(60);
   var L = w.Lantern, act = L.aiAct;
   ok("boot clean", errs.length === 0, errs);
-  ok("thirteen actions registered (1.12: a document, slides, flashcards and a plan; 1.12.7: a wheel chart; 1.13.0: a program; 1.19.0: a song; 1.24.30: a pump station\u2019s piping and its float levels; 1.24.31: a pump station whole)", L.aiActions.map(function (a) { return a.id; }).join(",") === "schematic,drawing,piping,levels,station,wheel,sheet,doc,slides,cards,plan,code,music", L.aiActions.map(function (a) { return a.id; }));
+  ok("sixteen actions registered (1.24.44: a plan to change the video, the sheet or the PDF that is open; 1.12: a document, slides, flashcards and a plan; 1.12.7: a wheel chart; 1.13.0: a program; 1.19.0: a song; 1.24.30: a pump station\u2019s piping and its float levels; 1.24.31: a pump station whole)", L.aiActions.map(function (a) { return a.id; }).join(",") === "schematic,drawing,piping,levels,station,wheel,sheet,door-video,door-sheet,door-pdf,doc,slides,cards,plan,code,music", L.aiActions.map(function (a) { return a.id; }));
 
   // --- finding blocks, and the prompt ---
   var fb = act.find("Here it is:\n```\nMAKE SCHEMATIC: Lamp\npart B1 battery\nwire B1 L1\nEND\n```\nDone.");
@@ -290,8 +290,8 @@ function blk(kind, title, lines) { return "MAKE " + kind + ": " + title + "\n" +
     /Lantern made a drawing: House on a hill at sunset \u2014 3 shapes/.test(t), t.slice(-600));
 
   // --- the bench: make questions ---
-  var Q = L.aiBenchQuestions.filter(function (q) { return q.cat === "make"; });
-  ok("thirty-three make questions (1.12.7: the power wheel; 1.13.0: seven programs; 1.18.0: pneumatics, control, electronics; 1.19.0: two songs; 1.20.0: a waltz for violin and piano; 1.22.0: the Ode for an orchestra; 1.24.7: a shore at sunset, a road to the horizon; 1.24.26: a Word file; 1.24.28: an Excel file; 1.24.30: Adam\u2019s lift station), four quick", Q.length === 33 && Q.filter(function (q) { return q.quick; }).length === 4, Q.length);
+  var Q = L.aiBench.questions("a").filter(function (q) { return q.cat === "make"; });   // (1.24.44) with the questions added since 1.24.43 (Lantern.aiBenchAdded)
+  ok("forty-six make questions (1.24.44: thirteen changes to a film, a sheet or a PDF that is open; 1.12.7: the power wheel; 1.13.0: seven programs; 1.18.0: pneumatics, control, electronics; 1.19.0: two songs; 1.20.0: a waltz for violin and piano; 1.22.0: the Ode for an orchestra; 1.24.7: a shore at sunset, a road to the horizon; 1.24.26: a Word file; 1.24.28: an Excel file; 1.24.30: Adam\u2019s lift station), four quick", Q.length === 46 && Q.filter(function (q) { return /^door-/.test(q.id); }).length === 13 && Q.filter(function (q) { return q.quick; }).length === 4, Q.length);
   function gradeWith(id, reply) {
     var item = Q.filter(function (q) { return q.id === id; })[0];
     return L.aiBench.grade(item, reply, { made: act.build(reply, item.q) });

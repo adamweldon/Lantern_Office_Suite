@@ -102,6 +102,9 @@ function anySentence(t, re) {
 // A model that behaves well in set B's conversations: answers from passages with [n] and a quote, writes search words
 // when asked, answers questions about itself plainly, reads another page of a document when the contents point to it.
 function goodB(last) {
+  // (1.24.44) a question about the film, sheet or PDF the bench has open: its sentence, from what Lantern showed
+  var gd = require("./doors_boot.js").goodDoor(w.Lantern, last);
+  if (gd) return gd;
   if (/Raspberry Pi to a Wi-Fi network/.test(last)) return "The library has nothing on this.\nFrom my own knowledge: on Raspberry Pi OS Bookworm run sudo nmcli device wifi connect \x22NETWORK\x22 password \x22PASSWORD\x22; on older versions run sudo raspi-config and choose System Options, Wireless LAN.";
   if (/reply with ONLY one line: LOOKUP/.test(last)) {
     if (/early days/i.test(last)) return "LOOKUP: machine translation early approaches";
@@ -169,7 +172,7 @@ function goodB(last) {
   w.eval(js);
   fire(d, "DOMContentLoaded");
   await sleep(80);
-  var L = w.Lantern, AI = L.ai, QA = L.aiBenchQuestions, QB = L.aiBenchQuestionsB || [];
+  var L = w.Lantern, AI = L.ai, QA = L.aiBench.questions("a"), QB = L.aiBench.questions("b");   // (1.24.44) each set with the questions added since 1.24.43 (Lantern.aiBenchAdded)
   var distErr = "";
   for (var wait = 0; wait < 60; wait++) { try { if (isFinite(L.formula.evaluate("DISTKM(\x22Kampala\x22,\x22Nairobi\x22)", { ans: 0 }))) break; } catch (e) { distErr = String(e.message); } await sleep(100); }
   ok("the towns load (DISTKM)", !distErr || isFinite(L.formula.evaluate("DISTKM(\x22Kampala\x22,\x22Nairobi\x22)", { ans: 0 })), distErr);
@@ -188,7 +191,7 @@ function goodB(last) {
   ok("none of set B's ids or questions is set A's, each is marked set b, and no id repeats", QB.every(function (x) { return !idsA[x.id] && !qA[x.q] && x.set === "b"; }) &&
     QB.length === QB.map(function (x) { return x.id; }).filter(function (id, i, a) { return a.indexOf(id) === i; }).length,
     QB.filter(function (x) { return idsA[x.id] || qA[x.q] || x.set !== "b"; }).map(function (x) { return x.id; }));
-  ok("set A is as it was: no question in it is marked set b", QA.every(function (x) { return !x.set; }) && QA.length === 150, QA.length);   // 148 from 1.24.26 (a Word file), 149 from 1.24.28 (an Excel file), 150 from 1.24.30 (Adam\u2019s lift station)
+  ok("set A is as it was: no question in it is marked set b", QA.every(function (x) { return !x.set; }) && QA.length === 167, QA.length);   // 148 from 1.24.26 (a Word file), 149 from 1.24.28 (an Excel file), 150 from 1.24.30 (Adam\u2019s lift station), 167 from 1.24.44 (17 about what is open in a tile)
   ok("the shelves, the documents and the lessons set B asks for are ones Lantern knows", QB.filter(function (x) { return x.shelf; }).every(function (x) { return /^(medicine|repair|travel|words)$/.test(x.shelf); }) &&
     ["health_burns", "health_bleeding", "health_diarrhoea", "health_bites", "food_milk", "food_safe", "food_thrift", "hus_chickens"].every(function (k) { return L.suite.entries().some(function (e) { return e.id === k; }); }));
 
@@ -251,16 +254,16 @@ function goodB(last) {
     } });
   var rep = await L.aiBench.run({ set: "b", skip: ["chat", "fact"] });
   var bad = rep.rows.filter(function (r) { return !r.pass; }).map(function (r) { return r.id + ": " + r.why; });
-  ok("a model that answers well passes every question of set B but the conversations and the library (99 from 1.24.28, 100 from 1.24.30)", rep.set === "b" && rep.rows.length === 100 && !bad.length &&
-    rep.rows.every(function (r) { return /-b(-alone)?$/.test(r.id) || /^(chat|doc|suite|health|food|code)-b-/.test(r.id); }), bad);
-  ok("...the things it made among them: 33, every one built and checked", rep.summary.byCat.make.pass === 33, rep.summary.byCat.make);
+  ok("a model that answers well passes every question of set B but the conversations and the library (99 from 1.24.28, 100 from 1.24.30, 113 from 1.24.44)", rep.set === "b" && rep.rows.length === 113 && !bad.length &&
+    rep.rows.every(function (r) { return /-b(-alone)?$/.test(r.id) || /^(chat|doc|suite|health|food|code)-b-/.test(r.id); }), [rep.rows.length, bad]);
+  ok("...the things it made among them: 46 (33, and from 1.24.44 13 changes to a film, a sheet or a PDF that is open), every one built and checked", rep.summary.byCat.make.pass === 46, rep.summary.byCat.make);
   ok("...and the puzzles, with Lantern\u2019s tools and without", rep.summary.byCat.reason.pass === 10 && rep.summary.byCat.alone.pass === 6, [rep.summary.byCat.reason, rep.summary.byCat.alone]);
   mode = "bad";
   var rb = await L.aiBench.run({ set: "b", quick: true, skip: ["chat", "fact"] });
   ok("a model that answers 42 fails set B\u2019s sums, unknowns and things to make", rb.set === "b" && rb.summary.byCat.tool.pass === 0 && rb.summary.byCat.multi.pass === 0 &&
     rb.summary.byCat.unknown.pass === 0 && rb.summary.byCat.make.pass === 0, rb.summary.byCat);
   mode = "perfect";
-  ok("the summary line names set B", /^Lantern Bench set B full: 94\/94/.test("Lantern Bench " + (rep.set === "b" ? "set B " : "") + (rep.quick ? "quick" : "full") + ": " + rep.summary.pass + "/" + rep.summary.n));
+  ok("the summary line names set B", /^Lantern Bench set B full: 107\/107/.test("Lantern Bench " + (rep.set === "b" ? "set B " : "") + (rep.quick ? "quick" : "full") + ": " + rep.summary.pass + "/" + rep.summary.n));
 
   // --- the graders catch what they are for -------------------------------------------------------------------------
   function item(id) { return QB.filter(function (x) { return x.id === id; })[0]; }
@@ -403,7 +406,7 @@ function goodB(last) {
   var rc = await L.aiBench.run({ set: "b", skip: ["tool", "multi", "need", "unknown", "safety", "fact", "make", "reason", "alone"] });
   var cfail = rc.rows.filter(function (r) { return !r.pass; }).map(function (r) { return r.id + ": " + r.why; });
 
-  ok("a model that behaves well passes every conversation of set B (25)", rc.rows.length === 25 && !cfail.length, cfail);
+  ok("a model that behaves well passes every conversation of set B (29: 25, and from 1.24.44 four about what is open in a tile)", rc.rows.length === 29 && !cfail.length, [rc.rows.length, cfail]);
   ok("the document conversations were handed the generator\u2019s manual, and it was taken back", rc.rows.filter(function (r) { return /^doc-b-/.test(r.id); }).length === 5 &&
     !(L.textReader && L.textReader.attached));
   ok("the checks catch the wrong turns", /without the conversation/.test(chatItem("chat-b-follow-up-search").check([{}, { searches: [{ query: "weaknesses", how: "read-first" }], declined: false, backed: 1 }])) &&

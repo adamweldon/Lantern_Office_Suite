@@ -51,6 +51,19 @@ w.eval(js);
   ok("set B: chosen questions of set B start and finish, and its report says set b", st3.started && st3.set === "b" && st3.kind === "set B chosen" && st3.questions.join() === "ibuprofen-child-b,bleach-vinegar-b" &&
     s3.state === "done" && s3.done === 2 && B.report().set === "b" && L.aiBenchQuestionsB === allB && L.aiBenchQuestionsB.length === nb && L.aiBenchQuestions === all, [st3, s3.state, s3.done]);
   ok("...a set A id is not in set B", JSON.stringify(B.start({ set: "b", ids: ["child-dose"] }).missing) === "[\"child-dose\"]");
+  // (1.24.44) the questions added to a set since 1.24.43 (Lantern.aiBenchAdded) are chosen like the others, set aside
+  // while other chosen questions run (the two runs above asked two questions each), and put back
+  var AD = L.aiBenchAdded, addA = AD && AD.a, nAdd = addA ? addA.length : 0;
+  ok("the added questions are in the bench beside the 300, not among them", nAdd === 17 && AD.b.length === 17 && !all.some(function (q) { return /^door-/.test(q.id); }) &&
+    L.aiBench.questions("a").length === n + 17 && L.aiBench.questions("b").length === nb + 17, [nAdd, n, nb]);
+  var st4 = B.start({ ids: ["door-video-trim", "child-dose"] });
+  for (i = 0; i < 100 && B.status().state === "running"; i++) await sleep(50);
+  var s4 = B.status();
+  ok("...an added question is chosen by its id with one of the 300, both lists put back after", st4.started && st4.questions.join() === "child-dose,door-video-trim" && s4.state === "done" && s4.done === 2 && s4.total === 2 &&
+    L.aiBenchQuestions === all && L.aiBenchQuestions.length === n && AD.a === addA && AD.a.length === nAdd, [st4, s4.state, s4.done, s4.total]);
+  var st5 = B.start({ match: "^door-pdf-" });
+  for (i = 0; i < 200 && B.status().state === "running"; i++) await sleep(50);
+  ok("...and by a pattern", st5.started && st5.questions.length === 4 && B.status().state === "done" && B.status().total === 4 && AD.a === addA, [st5, B.status().state]);
   ok("the tool is ES5, like Lantern (no arrow functions, let, const or template literals)", !/=>|\blet\s|\bconst\s|`/.test(tool.replace(/\/\/[^\n]*/g, "")));
   ok("no page errors", errs.length === 0, errs);
   console.log(fails ? fails + " BENCH PANE FAILURES (" + passes + " passed)" : "ALL BENCH PANE TESTS PASS (" + passes + ")");
