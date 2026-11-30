@@ -204,7 +204,12 @@ What a door keeps, each learned from a review:
   Review 4 found 181 of them accepted, most in lists: "the second to last
   page" was pages 2 to the last, "page one" no page, "all pages 5-9" every
   page, "M4 and M6 bolts" two cells. A word the list's reader passes over
-  is a word it has not read: pass over none that could say which.
+  is a word it has not read: pass over none that could say which. A count
+  is not a member ("all 12 pages" was page 12), and nor is the model's
+  aside in brackets ("delete pages 3-4 (2 pages)" took out page 2 too:
+  review 5). Five reviews each found new wordings read otherwise; the rows
+  the small models write are the evidence that ends that, not a sixth
+  guess at them.
 - "Last" and "first" are numbers too: the last as it was shown. And a
   sentence said of one line must still be true when the block's last line
   is done (a title "over what plays there now", two lines before the

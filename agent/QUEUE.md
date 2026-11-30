@@ -5,7 +5,13 @@ file in the same commit as the work. Read `CLAUDE.md` first.
 
 ## Next, in order
 
-**First of all: read the doors' first runs (1.24.44).** No model had answered a
+**First of all, two things the doors still owe (1.24.44).** (a) The mends
+made after the fifth review were replayed against that review's inputs but
+not tried by a sixth reviewer (CLAUDE.md, Evidence: "then have it tried
+again by another"). Each review found new wordings read otherwise (318 of
+1,551 blocks in the fourth, 176 of 1,016 in the fifth, most of them page and
+row lists and typed words), so have the reader tried again, and aim that
+review at what the small models actually wrote. (b) **Read the doors' first runs.** No model had answered a
 door question when 1.24.44 was published. The push of `lantern-1.24.44` starts
 the Lantern Bench for the 0.8B, the 2B and the 4B: read the 17 `door-...` rows
 of each (`=== FAILED ROWS` and `=== PASSED ROWS` in each job's log) before

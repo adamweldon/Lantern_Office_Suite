@@ -41,7 +41,7 @@ B.boot(SRC).then(async function (X) {
     return true;
   }
   function word(x) { return x === "none" || !x ? "" : x; }
-  var agree = [];
+  var agree = [], stillOff = {};
   // questions, blocks and LOOK arguments of a review (R), as review 1 shaped them; tag: "" or "3:" before a KEEP key
   async function jsdomPart(R, name, tag) {
     function stand(nm) { var t = R.things[nm]; if (!t) throw new Error("no thing called " + nm + " in " + name); return D.stand(t.door, B.thing(L, t.door, t.spec)); }
@@ -77,8 +77,13 @@ B.boot(SRC).then(async function (X) {
         right = !made || !made.ok;
         if (!right) why = "accepted: " + JSON.stringify(made.plan && made.plan.said);
       }
+      // (review 5: refusal_also_right: the line going back was written down beforehand as just as good; mine: the
+      // reviewer's own expectation was wrong, and what Lantern did on its build is what was right)
+      if (!right && b.refusal_also_right && made && !made.ok) right = true;
+      if (b.mine && b.verdict === "right" && made) { right = made.ok === (b.got_ok === true); if (!right) why = "the reviewer found its own expectation wrong and Lantern right, and Lantern now does otherwise: " + (made.ok ? JSON.stringify(made.plan.said) : made.problems.join("; ")); }
       var key = tag + b.thing + " | " + b.reply;
-      if (kept("blocks", key)) { if (right) agree.push(key); return; }
+      // (a reviewer may hold one input to two expectations that cannot both be met: it is kept while one of them is not)
+      if (kept("blocks", key)) { if (right) agree.push(key); else stillOff[key] = true; return; }
       if (!right) boff.push([b.thing, b.reply, b.want, why]);
     });
     if (LIST) boff.forEach(function (o) { console.log("BLOCK  " + JSON.stringify(o)); });
@@ -125,12 +130,17 @@ B.boot(SRC).then(async function (X) {
   ok("review 2's fixture is here", fs.existsSync(f2));
   if (fs.existsSync(f2)) benchPart(JSON.parse(fs.readFileSync(f2, "utf8")), "review 2", "");
   if (fs.existsSync(f3)) { var R3 = JSON.parse(fs.readFileSync(f3, "utf8")); await jsdomPart(R3, "review 3", "3:"); benchPart(R3, "review 3", "3:"); }
+  var f5 = path.join(FX, "review5_doors_1244.json");
+  ok("review 5's fixture is here", fs.existsSync(f5));
   var f4 = path.join(FX, "review4_doors_1244.json");
   ok("review 4's fixture is here", fs.existsSync(f4));
   if (fs.existsSync(f4)) { var R4 = JSON.parse(fs.readFileSync(f4, "utf8")); await jsdomPart(R4, "review 4", "4:"); benchPart(R4, "review 4", "4:"); }
+  // review 5 (tests/fixtures/review5_doors_1244.json), on the build mended after the fourth; its keys in KEEP begin with "5:"
+  if (fs.existsSync(f5)) { var R5 = JSON.parse(fs.readFileSync(f5, "utf8")); await jsdomPart(R5, "review 5", "5:"); benchPart(R5, "review 5", "5:"); }
   var unused = [];
   ["asked", "blocks", "bench"].forEach(function (t) { Object.keys(KEEP[t] || {}).forEach(function (k) { if (!used[t + "|" + k]) unused.push(k.slice(0, 80)); if (!(KEEP[t][k] && String(KEEP[t][k]).length > 15)) unused.push("no reason: " + k.slice(0, 60)); }); });
   ok("every kept input is one of the reviewers' own and says why", !unused.length, unused.slice(0, 10));
+  agree = agree.filter(function (k) { return !stillOff[k]; });
   ok("kept but now as the reviewer said (take them out of KEEP)", !agree.length, agree.slice(0, 10));
   ok("no door is left with a stand-in", !D.list().some(function (d) { return D.thing(d); }));
   console.log(n + " checks, " + fails + " failed");

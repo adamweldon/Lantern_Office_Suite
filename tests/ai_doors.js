@@ -788,6 +788,39 @@ B.boot(process.argv[2]).then(async function (X) {
   lk = await L.aiDoorAct.look("the words on page 3", "What does page 3 of my PDF say?");
   ok("review 4, LOOK: \u201cthe words on page 3\u201d and \u201cpage one\u201d are pages, not words to search for", /Page 3 of 12 reads:/.test(lk.prompt) && /Page 1 of 12 reads:/.test((await L.aiDoorAct.look("page one", "What is on page one of my PDF?")).prompt), lk.prompt.slice(0, 200));
   back();
+  // ---- what review 5 found (1.24.44) -----------------------------------------------------------------------
+  back = open("pdf");
+  okAll("review 5, PDF: all 12 pages is every page; an aside in brackets is not in the list; after 3 but before 7; the last but one; the even ones among the pages straight after, not those after \u201cand\u201d; words after the list",
+    [["rotate all 12 pages right\ndelete pages 1", "2,3,4,5,6,7,8,9,10,11,12"], ["delete pages 3-4 (2 pages)", "1,2,5,6,7,8,9,10,11,12"], ["delete pages 3 and 4 (two pages)", "1,2,5,6,7,8,9,10,11,12"], ["delete 2 pages: 5 and 6", "1,2,3,4,7,8,9,10,11,12"],
+      ["delete pages after 3 but before 7", "1,2,3,7,8,9,10,11,12"], ["delete pages before 4 and after 9", "4,5,6,7,8,9"], ["delete the last but one page", "1,2,3,4,5,6,7,8,9,10,12"], ["delete the last page but one", "1,2,3,4,5,6,7,8,9,10,12"], ["delete the second to the last page", "1,2,3,4,5,6,7,8,9,10,12"],
+      ["keep pages 1-3 and the even pages", "1,2,3,4,6,8,10,12"], ["delete the odd pages 1-5 and page 12", "2,4,6,7,8,9,10,11"], ["delete pages 2, 4 and the odd pages from 7", "1,3,5,6,8,10,12"], ["keep pages 9 on", "9,10,11,12"], ["delete pages 4 and under", "5,6,7,8,9,10,11,12"],
+      ["delete the third one", "1,2,4,5,6,7,8,9,10,11,12"], ["delete page 3 of my PDF", "1,2,4,5,6,7,8,9,10,11,12"], ["delete all the even-numbered pages", "1,3,5,7,9,11"], ["delete the 2nd-to-last page", "1,2,3,4,5,6,7,8,9,10,12"]],
+    function (x) { var r = pb(x[0].split("\n")); return r.ok && r.plan.pages.join() === x[1] ? true : r.problems.concat(r.plan ? [r.plan.pages.join()] : []); });
+  okAll("  and what does not say which pages goes back", ["delete all 9 pages", "delete every second page from page 3", "delete all but one page", "delete every 5 pages", "delete pages 4 and below"], function (x) { var r = pb([x]); return !r.ok ? true : r.plan.said; });
+  okAll("review 5, PDF: a stamp does not swallow its line", [["stamp DRAFT on page 2 of my PDF", '[{"text":"DRAFT","pages":[2]}]'], ["stamp the first page with PAID", '[{"text":"PAID","pages":[1]}]'], ["stamp page 5 Approved", '[{"text":"Approved","pages":[5]}]'], ["stamp DRAFT across the whole document", '[{"text":"DRAFT","pages":null}]'],
+      ["stamp \"Hold on the line\"", '[{"text":"Hold on the line","pages":null}]'], ["stamp Over the limit on page 2", '[{"text":"Over the limit","pages":[2]}]']],
+    function (x) { var r = pb([x[0]]); return r.ok && JSON.stringify(r.plan.stamps.map(function (s) { return { text: s.text, pages: s.pages || null }; })) === x[1] ? true : r.problems.concat(r.plan ? [JSON.stringify(r.plan.stamps)] : []); });
+  m = pb(["stamp DRAFT on the cover"]);
+  ok("  words that still hold where to put them go back", !m.ok && /the words to stamp come first, in quotes/.test(m.problems[0]), m.problems.concat(m.plan ? m.plan.said : []));
+  back();
+  back = open("video", { name: "Market", fps: 30, clips: [{ name: "bus.mp4", len: 5 }, { name: "stall.mp4", len: 8 }, { name: "band.mp4", len: 10 }], titles: [{ text: "Market day", at: 0, len: 3 }, { text: "The band", at: 14, len: 4 }] });
+  okAll("review 5, Video: a title named is a title, not the clip of that name; a file\u2019s name in brackets must be the clip\u2019s",
+    [["remove the title \"The band\"", /^Took out t2 \(The band\)/], ["remove the band title", /there is no title called \u201cband\u201d/], ["remove \"The band\"", /^Took out t2 \(The band\)/], ["remove the title Market day from the film", /^Took out t1 \(Market day\)/],
+      ["remove clip 2 (band.mp4)", /the line says band\.mp4 in brackets, and what it names is not that \(Took out clip 2 \(stall\.mp4\)\)/], ["remove clip 3 (band.mp4)", /^Took out clip 3 \(band\.mp4\)/], ["speed up clip 2 by 2", /2 times as fast, or 2 per cent\?/], ["speed clip 2 up by 50%", /now plays at 150%/],
+      ["title \"Closed for lunch\" at 8 for 2", /\u201cClosed for lunch\u201d on the picture from 8 to 10 seconds/], ["move clip 1 after the last clip", /from place 1 to place 3/]],
+    function (x) { var r = vb(x[0].split("\n")), t = r.ok ? r.plan.said.join(" | ") : r.problems.join(" | "); return x[1].test(t) ? true : t; });
+  back();
+  back = open("sheet");
+  okAll("review 5, Sheets: a cell said to hold what it does not hold goes back; a cell and its number straight after another value; =Total; words after a new row\u2019s cells",
+    [["set A7 Total B7 14", "B7", "14"], ["set A7 Bolt M6 B7 100", "A7", "Bolt M6"], ["set B2 5 B3 6", "B3", "6"], ["A7=Total", "A7", "Total"], ["D7 = =SUM(B2:B5)", "D7", "=SUM(B2:B5)"], ["add row Eze, 14, 5 to the sheet", "C6", "5"], ["add row Eze | 14 | 5 please", "C6", "5"], ["put the words Not for sale in E2", "E2", "Not for sale"], ["delete the third row", "A3", "Beans"]],
+    function (x) { var r = sb([x[0]]); return r.ok && r.plan.cells[x[1]] === x[2] ? true : r.problems.concat(r.plan ? [r.plan.cells[x[1]]] : []); });
+  m = sb(["change A3 from Rope to Twine"]);
+  ok("  \u201cfrom Rope to Twine\u201d of a cell that holds Rice", !m.ok && /A3 holds \u201cRice\u201d, not \u201cRope\u201d/.test(m.problems[0]), m.problems.concat(m.plan ? m.plan.said : []));
+  m = sb(["sort A2:C5 by C down", "clear C3"]);
+  ok("review 5, Sheets: a cell emptied after a sort is said with where it is now", m.ok && /Emptied C3 \(1 cell had something in it\) \(it is C5 now\)\./.test(m.plan.said[1]) && m.plan.cells.C5 === undefined && m.plan.cells.A5 === "Rice", m.problems.concat(m.plan ? m.plan.said : []));
+  m = sb(["sort A2:C5 by C ascending (largest first)"]);
+  ok("  a sort that says two ways goes back", !m.ok && /the line says two ways/.test(m.problems[0]), m.problems.concat(m.plan ? m.plan.said : []));
+  back();
   // Chat: a claim with no plan; a rule's answer and an answer about the thing are not "the AI's own knowledge"
   async function turn(q, replies) {
     X.replies.length = 0; replies.forEach(function (r) { X.replies.push(r); });
@@ -820,6 +853,8 @@ B.boot(process.argv[2]).then(async function (X) {
   ok("review 4, Chat: the question\u2019s own number in the answer is not the AI\u2019s", !tr.nodes.some(function (x) { return /is not one Lantern showed/.test(x); }), tr.nodes);
   tr = await turn("How long is my video?", ["Your video is 1:04 long."]);
   ok("  a time written 1:04 is 64 seconds, which Lantern never showed", tr.nodes.some(function (x) { return /^\u26a0 A number in this answer is not one Lantern showed/.test(x); }), tr.nodes);
+  tr = await turn("How long is my video?", ["Your video is 50 seconds long, so you should cut 10 seconds."]);
+  ok("review 5, Chat: a wrong length before a clause of advice is still marked", tr.nodes.some(function (x) { return /^\u26a0 A number in this answer is not one Lantern showed/.test(x); }), tr.nodes);
   back();
   tr = await turn("Cut the first 10 seconds off my video, then tell me all about it in a long sentence", []);
   ok("Chat: with nothing open, the rule's answer is Lantern's own: no model call, and no label that it is the AI's knowledge", tr.calls === 0 && /No video is open in the Video tile\. I have changed nothing\./.test(tr.answer + tr.rec.final) && !tr.notes.some(function (x) { return /From the AI’s own knowledge/.test(x); }), [tr.calls, tr.notes, tr.rec.final]);

@@ -3,7 +3,7 @@
 Only what he alone can answer. Newest first. Remove a question when he has
 answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
 
-1. **The doors (1.24.44): seven calls that are yours.** (The PDF "Lantern's doors", sent on
+1. **The doors (1.24.44): eight calls that are yours.** (The PDF "Lantern's doors", sent on
    2026-11-29, shows each.) (a) Apply on a tap, always: Chat shows what each line would do
    and changes nothing until you tap Apply. Is that right for every change, or should a
    small one (one cell, a title) go straight in with Undo to take it back? (b) Sheets keeps
@@ -22,7 +22,11 @@ answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
    the end of the picture; where music plays on after the last clip, the end of the film is
    later. Which end? (g) A line the model writes twice running is done once, and the plan
    says so (so a page asked to turn right twice is turned once; upside down has its own
-   word, "around"). Is that right, or should a repeat count?
+   word, "around"). Is that right, or should a repeat count? (h) Five reviewers tried the
+   doors, each finding wordings the reader took otherwise (fewer wrong each time, never
+   none); the mends after the fifth went out untried by a sixth. Do you want reviews to go
+   on before the doors count toward protocol v1, or the small models' own rows to steer the
+   reader from here (my choice)?
 2. **The Video tile (1.24.43): how it looks and sounds, and a Premiere to settle three things.**
    How the tile, its pictures and its sound look and sound is yours (screenshots in the PDF
    "Lantern and Premiere Pro"). If you can reach a Premiere Pro: Lumetri's and Ultra Key's
