@@ -200,7 +200,7 @@ B.boot(process.argv[2]).then(async function (X) {
   ok("Video: a blend into the first clip is refused with the clips that have one before them and the line for the start", !m.ok && /clip 1 has no clip right before it to blend from \(the clips that have one: 2, 3\); for the start of the film the line is fade in <seconds>/.test(m.problems[0]), m.problems);
   var bads = [[["cut 20 30"], /the film is 24 seconds long, so 30 is past its end/], [["remove 7"], /there is no clip 7 in the film: it has 1 street\.mp4, 2 garden\.mp4, 3 market\.mp4, s1 song\.mp3/],
     [["speed 2 5"], /a speed is 10 to 1000 per cent/], [["move 2 to 9"], /there are 3 picture clips on its track, so a place is 1 to 3/], [["move 2 to 2"], /clip 2 is in place 2 already/], [["trim start 24"], /that would take the whole film out/], [["cut 0 24"], /that would take the whole film out/],
-    [["title \"Hi\" at 0 for 2", "title \"Hi\" at 0 for 2"], /are on the picture at that time already/], [["trim end 30"], /take off fewer seconds/], [["volume s1 40"], /a volume is -60 to 12 decibels/],
+    [["trim end 30"], /take off fewer seconds/], [["volume s1 40"], /a volume is -60 to 12 decibels/],
     [["title \"Hi\" at 99 for 2"], /the words must come on inside it/], [["split 24"], /the time must be inside the film \(24 seconds long\)/], [["move s1 to 1"], /only a picture clip has a place/]];
   var soft = bads.filter(function (b) { var r = vb(b[0]); return r.ok || !b[1].test(r.problems.join(" ")); }).map(function (b) { return [b[0], vb(b[0]).problems]; });
   ok("Video: " + bads.length + " lines that cannot be done are refused, each with what is there", !soft.length, soft);
@@ -222,7 +222,11 @@ B.boot(process.argv[2]).then(async function (X) {
   m = vb(["trim start 3", "remove 9", "fade out 2"]);
   ok("Video: the lines after one that failed are not tried, and that is said", !m.ok && m.problems.length === 1 && /\(the lines after it were not tried\)/.test(m.problems[0]), m.problems);
   var fx = act.fixText(vb(["cut 5", "fly away"]), qv);
-  ok("Video: what goes back names each line, why, and the lines Lantern can carry out", /found 2 things to fix/.test(fx) && /\u201ccut 5\u201d: cut also needs/.test(fx) && /\u201cfly away\u201d is not a line Lantern can carry out here: each line is one of the lines listed/.test(fx) && /The lines Lantern can carry out here:\n/.test(fx) && /\nmute <clip>\n/.test(fx) && /MAKE VIDEO EDIT/.test(fx), fx);
+  ok("Video: what goes back names each line, why, and the lines Lantern can carry out", /found 2 things to fix/.test(fx) && /\u201ccut 5\u201d: cut also needs/.test(fx) && /\u201cfly away\u201d is not a line Lantern can carry out here: each line is one of the lines listed/.test(fx) && /The lines Lantern can carry out here for this:\ncut <from> <to>\n/.test(fx) && !/\nmute <clip>\n/.test(fx) && /\(its other lines begin: [a-z, ]*\bmute\b/.test(fx) && /MAKE VIDEO EDIT/.test(fx), fx);
+  var fx1 = act.fixText(vb(["trim start"]), qv);
+  ok("  and a line that goes back with its own line has no list after it (design rule 3; review 3: all fourteen lines came back with every refusal)", /The line: trim start <seconds>/.test(fx1) && !/The lines Lantern can carry out here/.test(fx1) && !/cut <from> <to>/.test(fx1), fx1);
+  m = vb(["mute all"]);
+  ok("Video: mute all silences every sound, and says how many", m.ok && /^Every sound of the film is silenced, 4 in all/.test(m.plan.said[0]) && m.plan.sounds[0].on === false && m.plan.clips.every(function (c) { return c.sound[0].on === false; }), m.problems.concat(m.plan ? m.plan.said : []));
   // a plan made on a stand-in shows no Apply button, and is never carried over to anything else
   m = vb(["trim start 3"]); var view = act.view(m);
   ok("a plan tried on a stand-in has no Apply button and says why", !m.open && !m.extra.length && /Tried on a stand-in: there is nothing of yours to apply it to/.test(view.textContent) && !/<button/.test(view.innerHTML), view.textContent);
@@ -276,7 +280,9 @@ B.boot(process.argv[2]).then(async function (X) {
   back();
   back = open("video", { name: "Titles", fps: 25, clips: [{ name: "a.mp4", len: 10 }], titles: [{ text: "Our farm", at: 1, len: 3 }] });
   m = vb(["trim start 5", "remove t1"], "Cut the first 5 seconds off my video");
-  ok("Video: a title that a cut took away is said to be gone when a later line names it", !m.ok && /t1 was taken out by an earlier line of this block/.test(m.problems[0]), m.problems);
+  ok("Video: a title that a cut took away, named by a later line that takes it out, is said to be gone already (the line is not refused)", m.ok && m.plan.titles.length === 0 && /T1 was taken out by an earlier line of this block already, so this line had nothing left to take out/.test(m.plan.said[1]), m.problems.concat(m.plan ? m.plan.said : []));
+  m = vb(["trim start 5", "mute t1"], "Cut the first 5 seconds off my video");
+  ok("  a line that needs it there still goes back", !m.ok && /t1 was taken out by an earlier line of this block/.test(m.problems[0]), m.problems);
   m = vb(["remove t1", "title \"The End\" at 7 for 3"], "Change the title on my video");
   ok("Video: a title taken out and a new one put on (25 frames a second)", m.ok && m.plan.titles.length === 1 && m.plan.titles[0].name === "The End" && m.plan.titles[0].start === 7 && m.plan.titles[0].end === 10, m.plan);
   back();
@@ -309,7 +315,7 @@ B.boot(process.argv[2]).then(async function (X) {
   m = sb(["add row Butter | 1 | 3.20"]);
   ok("  add row puts a row under the last one", m.ok && m.plan.cells.A6 === "Butter" && m.plan.cells.B6 === "1" && m.plan.cells.C6 === "3.20", m.plan && m.plan.cells);
   m = sb(["sort A2:D5 by C", "set B3 9"]);
-  ok("  a row sorted by an earlier line is not guessed at: the line goes back", !m.ok && /rows 2 to 5 were sorted by an earlier line, so Lantern cannot tell which row was shown as 3: put this line before the sort/.test(m.problems[0]), m.problems);
+  ok("  a row sorted by an earlier line is followed to where the sort put it: B3 is still Rice\u2019s", m.ok && m.plan.cells.A2 === "Rice" && m.plan.cells.B2 === "9" && m.plan.cells.B3 === "3" && /B3 changes from \u201c5\u201d to \u201c9\u201d \(it is B2 now\)/.test(m.plan.said[1]), m.plan ? [m.plan.cells, m.plan.said] : m.problems);
   m = sb(["sort A2:D5 by C", "total C2:C5 in C6"]);
   ok("  but a range of all the sorted rows is still those rows", m.ok && Math.abs(m.plan.values.C6 - 7.5) < 1e-9, m.problems);
   m = sb(["set E1 In stock", "set A7 The total", "set E2 No", "set D2 B2*C2", "set D6 SUM(D2:D2)", "set B2 3 and C2 1.75"]);
@@ -367,7 +373,7 @@ B.boot(process.argv[2]).then(async function (X) {
   m = pb(["rotate pages all around", "delete pages odd"]);
   ok("PDF: all and odd", m.ok && m.plan.pages.join() === "2,4,6,8,10,12" && m.plan.turned[1] === 180 && m.plan.turned[12] === 180, m.plan);
   var pbad = [[["delete pages 2-4", "rotate pages 3 right"], /page 3 was already taken out by an earlier line/], [["delete pages 14"], /the PDF has 12 pages, numbered 1 to 12/], [["delete pages 1-12"], /that would take out every page: keep at least one/],
-    [["move page 3 to 20"], /there are 12 pages, so a place is 1 to 12/], [["stamp \"" + new Array(50).join("x") + "\""], /1 to 40 letters/], [["number pages", "number pages"], /numbered by an earlier line already/], [["rotate page 7"], /rotate pages also needs left, right or around/]];
+    [["move page 3 to 20"], /there are 12 pages, so a place is 1 to 12/], [["stamp \"" + new Array(50).join("x") + "\""], /1 to 40 letters/], [["rotate page 7"], /rotate pages also needs left, right or around/]];
   soft = pbad.filter(function (b) { var r = pb(b[0]); return r.ok || !b[1].test(r.problems.join(" ")); }).map(function (b) { return [b[0], pb(b[0]).problems]; });
   ok("PDF: " + pbad.length + " lines that cannot be done are refused, each with why", !soft.length, soft);
   back();
@@ -630,6 +636,84 @@ B.boot(process.argv[2]).then(async function (X) {
   ok("PDF: one opened with a password, whose maker asked that it not be changed: both are said with the plan (the copy carries no lock)",
     m.ok && /Its maker asked that this PDF not be changed: Lantern does as you ask, in a new copy\. The new copy is not locked: it opens without the password \(Protect in the PDF tile locks a copy\)\./.test(m.plan.after), m.plan && m.plan.after);
   back();
+  // ---- what review 3 found in the blocks (1.24.44) ----------------------------------------------------------
+  function names(p) { return p.clips.map(function (c) { return c.name.replace(".mp4", ""); }).join(); }
+  function okAll(name, list, test) { var badl = []; list.forEach(function (ls) { var r = test(ls); if (r !== true) badl.push([ls, r]); }); ok(name, !badl.length, badl); }
+  back = open("video");
+  m = vb(["remove 2", "remove 2"]);
+  ok("review 3: the same line written twice is done once, and its sentence says so", m.ok && names(m.plan) === "street,market" && m.plan.said.length === 1 && /\(This line was written twice; it is done once\.\)$/.test(m.plan.said[0]), m.problems.concat(m.plan ? m.plan.said : []));
+  m = vb(["cut 0 8", "remove 1"]);
+  ok("  a line that takes out what an earlier line took out is said to have nothing left to do, and the block stands", m.ok && names(m.plan) === "garden,market" && /^Clip 1 was taken out by an earlier line of this block already, so this line had nothing left to take out\.$/.test(m.plan.said[1]), m.problems.concat(m.plan ? m.plan.said : []));
+  m = act.build("MAKE VIDEO EDIT: shorter\ntrim start 3", qv);
+  ok("  a block that runs to the end of the reply without END is read when the model ended its reply itself", m && m.ok && m.plan.len === 21, m && m.problems);
+  L.ai.lastFinish = "length"; m = act.build("MAKE VIDEO EDIT: shorter\ntrim start 3", qv); L.ai.lastFinish = null;
+  ok("  and refused when the reply ran out of room", m && !m.ok && /the reply ran out of room before the block\u2019s END/.test(m.problems[0]), m && m.problems);
+  okAll("Video: a clip named where two times were looked for is taken out (remove last clip, cut clip 2, take out 2, remove garden.mp4 please)",
+    [["remove the last clip", "street,garden"], ["delete last clip", "street,garden"], ["remove last", "street,garden"], ["remove the first clip", "garden,market"], ["cut clip 2", "street,market"], ["cut out the garden clip", "street,market"], ["take out 2", "street,market"], ["remove garden.mp4 please", "street,market"]],
+    function (x) { var r = vb([x[0]]); return r.ok && names(r.plan) === x[1] ? true : r.problems.concat(r.plan ? names(r.plan) : []); });
+  m = vb(["remove last 3"]);
+  ok("  and seconds are still seconds: remove last 3 takes three seconds off the end", m.ok && m.plan.len === 21 && names(m.plan) === "street,garden,market", m.problems);
+  m = vb(["fade out 2", "move 3 to 1"]);
+  ok("Video: a fade is the film\u2019s end\u2019s: a clip moved after it does not carry it to the front", m.ok && names(m.plan) === "market,street,garden" && !m.plan.clips[0].fadeOut && m.plan.clips[2].fadeOut === 2, m.problems.concat(m.plan ? [m.plan.clips] : []));
+  m = vb(["fade out 2", "remove 3"]);
+  ok("  nor does it go with a clip that is taken out", m.ok && names(m.plan) === "street,garden" && m.plan.clips[1].fadeOut === 2, m.problems.concat(m.plan ? [m.plan.clips] : []));
+  m = vb(["title \"The End\" from 20 to 24"]);
+  ok("Video: a title \u201cfrom 20 to 24\u201d is on from 20 to 24, not for 24 seconds", m.ok && m.plan.titles[0].start === 20 && m.plan.titles[0].end === 24, m.problems.concat(m.plan ? m.plan.titles : []));
+  m = vb(["title 'Don't stop' at 0 for 2"]);
+  ok("  words in single quotes with an apostrophe in them are the words", m.ok && m.plan.titles[0].name === "Don't stop", m.problems.concat(m.plan ? m.plan.titles : []));
+  m = vb(["title \"Credits\" at 22 for 10"]);
+  ok("  a title that runs past the end is said to, with how far and the film\u2019s new length", m.ok && /The film was 24 seconds long: the words run 8 seconds past its end, over black, and the film is now 32 seconds long\./.test(m.plan.said[0]), m.problems.concat(m.plan ? m.plan.said : []));
+  okAll("Video: +3, x2, \u201cthe last 2 seconds\u201d and \u201cspeed up\u201d are read", [["volume 2 +3", /is now \+3 dB/], ["speed 3 x2", /now plays at 200%/], ["speed up clip 3 to 200", /now plays at 200%/], ["fade out last 2 seconds", /fades out over its last 2 seconds/], ["remove the last title", /there is no|has no title/]],
+    function (x) { var r = vb([x[0]]); return x[1].test(r.ok ? r.plan.said[0] : r.problems[0]) ? true : r.problems.concat(r.plan ? r.plan.said : []); });
+  back();
+  back = open("video", { name: "Trip", fps: 24, clips: [{ name: "a.mp4", len: 5 }, { name: "b.mp4", len: 10 }, { name: "c.mp4", len: 4 }], titles: [{ text: "Day 1", at: 0, len: 2 }, { text: "Day 2", at: 15, len: 3 }] });
+  m = vb(["remove 3"]);
+  ok("Video: a title that was over the clip taken out is named, with where it is now and the line that takes it out", m.ok && /The title t2 \(\u201cDay 2\u201d\) was on the picture only while that clip played\. It is still there, from 15 to 18 seconds, over what plays there now: the line remove t2 takes it out\./.test(m.plan.said[0]), m.problems.concat(m.plan ? m.plan.said : []));
+  m = vb(["remove the last title"]);
+  ok("  \u201cthe last title\u201d is the last title", m.ok && m.plan.titles.length === 1 && m.plan.titles[0].name === "Day 1", m.problems);
+  back();
+  back = open("sheet");
+  okAll("Sheets: what is to be typed is typed as written: To pay, as agreed, 2\u20134 pm; a joining word only when it is one; quotes are not typed; a dash before a number is its minus",
+    [["set A6 To pay", "A6", "To pay"], ["set A6 to Total", "A6", "Total"], ["set E1 as agreed", "E1", "as agreed"], ["set B2 as 5", "B2", "5"], ["set A7 2\u20134 pm", "A7", "2\u20134 pm"], ["set B2 \u20135", "B2", "-5"], ["set A6 'Total'", "A6", "Total"],
+      ["put To order in E1", "E1", "To order"], ["add row To pay | 5", "A6", "To pay"], ["B3 = 52", "B3", "52"], ["set A6 30\u00b0C", "A6", "30\u00b0C"]],
+    function (x) { var r = sb([x[0]]); return r.ok && r.plan.cells[x[1]] === x[2] ? true : r.problems.concat(r.plan ? [r.plan.cells[x[1]]] : []); });
+  m = sb(["set B2 5", "set B2 6", "set B2 5"]);
+  ok("  a line repeated after another line is carried out again (only a line that follows its twin directly is its echo)", m.ok && m.plan.cells.B2 === "5" && m.plan.said.length === 3, m.problems.concat(m.plan ? m.plan.said : []));
+  m = sb(["add row Salt | 1", "add row Salt | 1"]);
+  ok("  and a row added twice is two rows", m.ok && m.plan.cells.A6 === "Salt" && m.plan.cells.A7 === "Salt" && m.plan.said.length === 2, m.problems.concat(m.plan ? m.plan.said : []));
+  okAll("Sheets: which way a sort goes, said in other words", [["sort A2:D5 by C, Z to A", "Oil"], ["sort A2:D5 by A (Z to A)", "Rice"], ["sort A2:D5 by A backwards", "Rice"], ["sort A2:D5 by C high to low", "Oil"], ["sort A2:D5 by A, A to Z", "Beans"], ["sort A2:D5 by C", "Rice"]],
+    function (x) { var r = sb([x[0]]); return r.ok && r.plan.cells.A2 === x[1] ? true : r.problems.concat(r.plan ? [r.plan.cells.A2] : []); });
+  m = sb(["sort A2:D5 by A sideways"]);
+  ok("  and a word that says no way goes back", !m.ok && /did not understand \u201csideways\u201d/.test(m.problems[0]), m.problems);
+  m = sb(["sort A2:D5 by C", "delete rows 2"]);
+  ok("Sheets: after a sort, row 2 is still the row that was shown as 2 (Bread\u2019s)", m.ok && m.plan.cells.A2 === "Rice" && m.plan.cells.A3 === "Beans" && m.plan.cells.A4 === "Oil" && m.plan.cells.A5 === undefined && /row 2 \(it held: A2 Bread/.test(m.plan.said[1]), m.problems.concat(m.plan ? m.plan.said : []));
+  okAll("Sheets: the last row is the last that holds something", [["delete rows last", "Bread,Rice,Beans"], ["delete the last row", "Bread,Rice,Beans"], ["delete rows 4 to the end", "Bread,Rice"], ["delete rows the last 2", "Bread,Rice"]],
+    function (x) { var r = sb([x[0]]), c = r.plan ? r.plan.cells : {}; return r.ok && [c.A2, c.A3, c.A4, c.A5].filter(function (v) { return v; }).join() === x[1] ? true : r.problems.concat([c]); });
+  okAll("  a row below it, and every row at once, go back", [["delete rows 12", /last row with anything in it is row 5/], ["delete rows all", /every row of the sheet/]], function (x) { var r = sb([x[0]]); return !r.ok && x[1].test(r.problems[0]) ? true : r.problems.concat(r.plan ? r.plan.said : []); });
+  m = sb(["delete rows 2-3", "delete rows 3-4"]);
+  ok("  rows an earlier line took out are said, and the others are taken out", m.ok && m.plan.cells.A2 === "Oil" && m.plan.cells.A3 === undefined && /Row 3 was taken out by an earlier line of this block already\./.test(m.plan.said[1]), m.problems.concat(m.plan ? m.plan.said : []));
+  back();
+  back = open("sheet", { title: "Ledger", rows: [["Day", "In", "Balance"], [1, 5, "=B2"], [2, 3, "=C2+B3"], [3, 4, "=C3+B4"]] });
+  m = sb(["sort A2:C4 by A down"]);
+  ok("Sheets: a sort that would leave a formula giving an error goes back (a running balance)", !m.ok && /sorted that way, C2 \(=C1\+B2\) gives #VALUE!: these rows hold formulas that use other rows/.test(m.problems[0]), m.problems.concat(m.plan ? m.plan.said : []));
+  back();
+  back = open("pdf", { name: "nine.pdf", pages: 9 });
+  function turnedIs(p, o) { return JSON.stringify(p.turned) === JSON.stringify(o); }
+  okAll("PDF: \u201call even pages\u201d are the even ones, not every page", [["rotate all even pages right", { 2: 90, 4: 90, 6: 90, 8: 90 }], ["rotate all the odd pages to the right", { 1: 90, 3: 90, 5: 90, 7: 90, 9: 90 }], ["rotate pages all 180", { 1: 180, 2: 180, 3: 180, 4: 180, 5: 180, 6: 180, 7: 180, 8: 180, 9: 180 }],
+      ["rotate pages 4 -90", { 4: 270 }], ["Rotate page 4 to the right by a quarter turn", { 4: 90 }], ["rotate right page 4", { 4: 90 }], ["rotate pages 2-3 clockwise 90 degrees", { 2: 90, 3: 90 }], ["rotate pages 4 left\nrotate pages 4 left", { 4: 270 }]],
+    function (x) { var r = pb(x[0].split("\n")); return r.ok && turnedIs(r.plan, x[1]) ? true : r.problems.concat(r.plan ? [r.plan.turned] : []); });
+  m = pb(["rotate pages 4 left 180"]);
+  ok("  a turn that says two things goes back", !m.ok, m.plan && m.plan.said);
+  okAll("PDF: pages said other ways", [["keep all even pages", "2,4,6,8"], ["delete the second page", "1,3,4,5,6,7,8,9"], ["delete pages 2..4", "1,5,6,7,8,9"], ["delete pages 2;3;4", "1,5,6,7,8,9"], ["delete pages 2 up to 4", "1,5,6,7,8,9"], ["delete pages 1st and 2nd", "3,4,5,6,7,8,9"],
+      ["move the last page to the front", "9,1,2,3,4,5,6,7,8"], ["move last page to first", "9,1,2,3,4,5,6,7,8"], ["move page last to 1", "9,1,2,3,4,5,6,7,8"], ["delete pages 2-4\ndelete pages 3-6", "1,7,8,9"], ["keep pages 1-5\ndelete pages 7", "1,2,3,4,5"], ["number pages 1-9", "1,2,3,4,5,6,7,8,9"]],
+    function (x) { var r = pb(x[0].split("\n")); return r.ok && r.plan.pages.join() === x[1] ? true : r.problems.concat(r.plan ? [r.plan.pages.join()] : []); });
+  okAll("PDF: a stamp\u2019s words are its words", [["stamp page 3 with \"DRAFT\"", '[{"text":"DRAFT","pages":[3]}]'], ["stamp the word COPY on pages 1-2", '[{"text":"COPY","pages":[1,2]}]'], ["stamp \"Page 2 of 3\" on pages 1", '[{"text":"Page 2 of 3","pages":[1]}]'], ["stamp ON HOLD on pages 1", '[{"text":"ON HOLD","pages":[1]}]'], ["stamp \"It\u2019s 30\u00b0C\" on pages 1", '[{"text":"It\'s 30\u00b0C","pages":[1]}]']],
+    function (x) { var r = pb([x[0]]); return r.ok && JSON.stringify(r.plan.stamps.map(function (s) { return { text: s.text, pages: s.pages }; })) === x[1] ? true : r.problems.concat(r.plan ? [JSON.stringify(r.plan.stamps)] : []); });
+  okAll("  and lines that are not one go back", [["stamp on pages 1", /the words to stamp come first, in quotes/], ["number pages 1-3", /numbers every page/]], function (x) { var r = pb([x[0]]); return !r.ok && x[1].test(r.problems[0]) ? true : r.problems.concat(r.plan ? r.plan.said : []); });
+  back();
+  var pq = L.aiBench.questions("b").filter(function (x) { return x.id === "door-look-pdf-b"; })[0];
+  function pqSays(t) { return pq.check([{ final: t, answerText: t, notes: [], searches: [], commands: [] }]) || ""; }
+  ok("bench: \u201cPage 7: Fees.\u201d says page 7 of the fees; \u201cPage 3: Fees.\u201d does not pass", !!pq && pqSays("Page 7: Fees.") === "" && pqSays("Page 3: Rules. Page 7: Fees.") === "" && pqSays("Page 3: Fees.") !== "", pq && [pqSays("Page 7: Fees."), pqSays("Page 3: Rules. Page 7: Fees."), pqSays("Page 3: Fees.")]);
   // Chat: a claim with no plan; a rule's answer and an answer about the thing are not "the AI's own knowledge"
   async function turn(q, replies) {
     X.replies.length = 0; replies.forEach(function (r) { X.replies.push(r); });
@@ -653,9 +737,18 @@ B.boot(process.argv[2]).then(async function (X) {
   ok("  a number Lantern never showed is marked as the AI's alone, and that stands by itself", tr.notes.some(function (x) { return /its numbers come from the AI alone/.test(x); }) && !tr.nodes.some(function (x) { return /answered from what Lantern showed/.test(x); }), [tr.notes, tr.nodes]);
   tr = await turn("How long is clip 9 of my video?", ["LOOK: clip 9", "ANSWER: There is no clip 9 in your video."]);
   ok("Chat: LOOK for a part that is not there is said so (not “Lantern showed the AI clip 9”)", tr.notes.some(function (x) { return /The AI asked to see “clip 9” of the video open in the Video tile; there is no such part, and Lantern told it so\./.test(x); }) && !tr.notes.some(function (x) { return /^Lantern showed the AI/.test(x); }), tr.notes);
+  tr = await turn("How long is my video?", ["Your video is 24 seconds long."]);
+  ok("Chat: an answer in plain words, with no ANSWER: before it, has the same line under it", tr.nodes.some(function (x) { return /^The AI answered from what Lantern showed it of the video open in the Video tile; Lantern has not checked its reading\./.test(x); }), [tr.notes, tr.nodes]);
+  tr = await turn("How long is my video?", ["Your video is 45 seconds long."]);
+  ok("  and a number Lantern never showed is marked under it as the AI\u2019s alone", tr.nodes.some(function (x) { return /^\u26a0 A number in this answer is not one Lantern showed the AI of the video: it is the AI\u2019s alone\./.test(x); }) && !tr.nodes.some(function (x) { return /answered from what Lantern showed/.test(x); }), [tr.notes, tr.nodes]);
+  ok("Chat: \u201cThanks! Now turn that into a poem\u201d after a change is no door\u2019s question", !D.forQuestion("Thanks! Now turn that into a poem"), D.forQuestion("Thanks! Now turn that into a poem"));
   back();
   tr = await turn("Cut the first 10 seconds off my video, then tell me all about it in a long sentence", []);
   ok("Chat: with nothing open, the rule's answer is Lantern's own: no model call, and no label that it is the AI's knowledge", tr.calls === 0 && /No video is open in the Video tile\. I have changed nothing\./.test(tr.answer + tr.rec.final) && !tr.notes.some(function (x) { return /From the AI’s own knowledge/.test(x); }), [tr.calls, tr.notes, tr.rec.final]);
+  back = open("pdf");
+  tr = await turn("What does page 40 of my PDF say?", ["LOOK: page 40", "Your PDF has only 12 pages, so there is no page 40."]);
+  ok("Chat: LOOK for a page that is not there is said so (not \u201cLantern showed the AI page 40\u201d)", tr.notes.some(function (x) { return /The AI asked to see \u201cpage 40\u201d of the PDF open in the PDF tile; there is no such part, and Lantern told it so\./.test(x); }) && !tr.notes.some(function (x) { return /^Lantern showed the AI/.test(x); }), tr.notes);
+  back();
   ok("no door is left with a stand-in, and Lantern made no errors", !D.list().some(function (d) { return D.thing(d); }) && X.errs.length === 0, X.errs.slice(0, 3));
 
   console.log(n + " checks, " + fails + " failed");

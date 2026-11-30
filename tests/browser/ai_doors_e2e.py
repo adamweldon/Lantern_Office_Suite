@@ -179,6 +179,23 @@ with sync_playwright() as pw:
           two == [True, True] and left == 0 and "From before you left Chat: Lantern\u2019s plan to change the sheet: salt" in chat_text() and "The sheet open now is not the one this plan was made for, so it is not applied" in chat_text(), (left, two, chat_text()[-400:]))
     ev("() => Lantern.sheetDocs.open(window.__sid)"); pg.wait_for_timeout(800)
 
+    # (review 3) a plan tapped after a visit to the Sheets tile's own list of sheets: the tile holds no sheet then, its
+    # save failed ("Cannot set properties of null") and a copy of the sheet was left behind with nothing changed
+    replies.append("MAKE SHEET EDIT: beans\nset C4 1.25\nEND")
+    k = ask("Beans now cost 1.25: change their price in my sheet", wait_calls=1)
+    n0 = ev("() => Lantern.sheetDocs.list().length")
+    go("home"); go("sheet"); pg.wait_for_timeout(600)
+    onlist = ev("() => !document.querySelector('table.grid')")
+    go("chat")
+    pg.locator("button", has_text="Apply to the sheet").last.click(); pg.wait_for_timeout(700)
+    t = chat_text()
+    stored = ev("() => Lantern.sheetDocs.values(window.__sid).C4")
+    check("Sheets: a plan tapped after a visit to the tile's list of sheets is applied and kept (review 3: the tap failed and left a copy behind)",
+          onlist and "Lantern could not make the change" not in t and "Done: 1 change made to the sheet" in t and stored is not None and abs(stored - 1.25) < 1e-9 and ev("() => Lantern.sheetDocs.list().length") == n0 + 1, (onlist, t[-300:], stored))
+    check("  and Chat does not promise the tile's Undo for it (the tile had no sheet on its grid), only the copy kept", "Undo in the Sheets tile (Ctrl+Z)" not in t[t.rfind("Done: 1 change"):] and "is kept in Sheets as" in t[t.rfind("Done: 1 change"):], t[-300:])
+    ev("() => Lantern.sheetDocs.open(window.__sid)"); pg.wait_for_timeout(900)
+    grid = ev("() => { var tr = document.querySelectorAll('table.grid tbody tr')[3]; return tr ? tr.textContent : ''; }")
+    check("  and the sheet opened again shows the new price", "1.25" in grid, grid[:200])
     # --- PDF ---------------------------------------------------------------------------------------------------------
     go("pdf")
     pg.wait_for_selector("text=Open a PDF", timeout=30000)

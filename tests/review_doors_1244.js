@@ -9,6 +9,8 @@
 //     that must fail.
 //   review 3 (tests/fixtures/review3_doors_1244.json), on the build mended after the first two: questions, blocks,
 //     LOOK arguments and bench replies of its own in the same shapes, and scenarios in the real tiles.
+//   review 4 (tests/fixtures/review4_doors_1244.json), on the build mended after the third: the same shapes; its
+//     keys in KEEP begin with "4:".
 // Every input is replayed on today's Lantern. It must come out as the reviewer said, or be one of the KEEP entries
 // (tests/fixtures/review_doors_1244_keep.js), each with why Lantern does otherwise; a KEEP that now agrees with the
 // reviewer fails too (take it out). A review 3 input's key in KEEP begins with "3:".
@@ -86,7 +88,7 @@ B.boot(SRC).then(async function (X) {
     }
     ok(name + ": " + looks.length + " LOOK arguments each bring something back that ends with the question, and none throws", !crashed.length && !empty.length, [crashed, empty]);
     // what a review found wrong in LOOK, by what must now come back: [thing, argument, question, what the reply must hold]
-    var LK = (tag ? KEEP.looksNow3 : KEEP.looksNow) || [], lwrong = [];
+    var LK = KEEP["looksNow" + tag.replace(":", "")] || [], lwrong = [];
     for (i = 0; i < LK.length; i++) {
       var t = LK[i], back2 = stand(t[0]), r = await L.aiDoorAct.look(t[1], t[2]); back2();
       if (!new RegExp(t[3]).test(r.prompt)) lwrong.push([t[1], r.prompt.slice(0, 260)]);
@@ -119,6 +121,9 @@ B.boot(SRC).then(async function (X) {
   ok("review 2's fixture is here", fs.existsSync(f2));
   if (fs.existsSync(f2)) benchPart(JSON.parse(fs.readFileSync(f2, "utf8")), "review 2", "");
   if (fs.existsSync(f3)) { var R3 = JSON.parse(fs.readFileSync(f3, "utf8")); await jsdomPart(R3, "review 3", "3:"); benchPart(R3, "review 3", "3:"); }
+  var f4 = path.join(FX, "review4_doors_1244.json");
+  ok("review 4's fixture is here", fs.existsSync(f4));
+  if (fs.existsSync(f4)) { var R4 = JSON.parse(fs.readFileSync(f4, "utf8")); await jsdomPart(R4, "review 4", "4:"); benchPart(R4, "review 4", "4:"); }
   var unused = [];
   ["asked", "blocks", "bench"].forEach(function (t) { Object.keys(KEEP[t] || {}).forEach(function (k) { if (!used[t + "|" + k]) unused.push(k.slice(0, 80)); if (!(KEEP[t][k] && String(KEEP[t][k]).length > 15)) unused.push("no reason: " + k.slice(0, 60)); }); });
   ok("every kept input is one of the reviewers' own and says why", !unused.length, unused.slice(0, 10));
