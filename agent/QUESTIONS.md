@@ -3,7 +3,7 @@
 Only what he alone can answer. Newest first. Remove a question when he has
 answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
 
-1. **Lanes and the hold-out (2026-11-30): four calls.** (a) Three lanes and an
+1. **Lanes and the hold-out (2026-11-30): seven calls.** (a) Three lanes and an
    integrator run as scheduled tasks from tonight (`agent/LANES.md`): each lane once a
    night, the integrator each morning. Is once a night right, or more often, or only when
    you say? Any of them can be paused in the app's scheduled tasks. (b) **A set C.** Set B
@@ -19,6 +19,19 @@ answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
    model for the 35B** (the kit's engine has `-md` and the `--draft-` settings): one quick
    run each way on your laptop would say whether it is faster. It needs Start Lantern
    started with the option; say when you are at the laptop.
+   (e) **One tap for the noise floor.** On GitHub's Actions page, open the Lantern Bench
+   run of `lantern-1.24.44` when it has finished and tap "Re-run all jobs". Two runs of
+   one build say how many rows change by themselves, which nobody has counted; a session
+   cannot start a run. (f) **The 35B's place.** A second outside answer says that
+   holding the 35B at 99% before working on the small models can bend the lines toward
+   what a big model puts up with. The small models now run on every push with nobody
+   needed, so the 35B could be the reference and the teacher: its 12-minute quick run as
+   the routine check, the 70-minute run before a freeze (the measure lane is checking
+   that the quick run stands for the full one). It is your loop: do you want that?
+   (g) **When to freeze.** Proposed: the lines have not changed for two versions; "the
+   right tool used wrongly" is no longer the largest kind of failure on the 4B; and the
+   first reply with one send-back reaches a mark you name, on questions nobody tuned to
+   (set C). What mark?
 2. **The doors (1.24.44): eight calls that are yours.** (The PDF "Lantern's doors", sent on
    2026-11-30, shows each.) (a) Apply on a tap, always: Chat shows what each line would do
    and changes nothing until you tap Apply. Is that right for every change, or should a

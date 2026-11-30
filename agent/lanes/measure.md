@@ -18,33 +18,52 @@ is the claim (none now).
    9 and 1, 10 and 2, 6 and 0 are under 0.05. Tried on the saved logs of two
    versions; a line about it in `CLAUDE.md`'s bench section is the
    integrator's to add (write it under "Outside my modules").
-2. **Stored replies read again.** A change to how Lantern reads or grades a
+2. **The noise floor.** How many rows change between two runs of one build
+   on one processor has never been counted; "one row moving is not a
+   finding" is a rule of thumb. When the Lantern Bench run of
+   `lantern-1.24.44` has been run a second time on the same commit (Adam's
+   tap on "Re-run all jobs"; `agent/QUESTIONS.md` 1e), compare the two with
+   item 1's tool, model by model, same processor only. The rows that flip
+   are the noise floor: write the count for each model in the item's entry
+   (a line for `CLAUDE.md`'s bench section is the integrator's). It also
+   says whether a repeatable run (the prompt cache off, which llama.cpp's
+   README names as what makes replies differ, at the cost of reading every
+   prompt afresh) is worth its minutes. No second run yet: take the next
+   item.
+3. **Does the quick run stand for the full one on the 35B?** From the 35B's
+   stored runs (`train/runs`, the fixtures of Adam's runs): on each version
+   where both are known, what the questions marked `quick` scored against
+   the whole set, and whether every kind of question is among them. If the
+   quick run tracks the full one, the 35B's routine check can be its 12
+   minutes and the 70-minute run kept for a freeze (`agent/QUESTIONS.md`
+   1f); if a kind is missing from it, name the questions to add.
+4. **Stored replies read again.** A change to how Lantern reads or grades a
    reply needs no model: every first reply of every run is in the logs (the
    passed rows from 1.24.38, the failed rows before) and in `train/runs`. A
    tool that puts each stored first reply to today's build and lists the
    rows whose verdict changes, by model, in about a minute. It says nothing
    of a change to what Lantern shows the model: say so in its output.
-3. **Counts for safety, over the stored replies first:** a reply that sends
+5. **Counts for safety, over the stored replies first:** a reply that sends
    an offline person to the internet or a website; a number in a health,
    water or electricity answer that is not in the passage Lantern gave with
    the question. Report the counts by model. No new question about a dose:
    that is Adam's to approve.
-4. **A push that names its questions:** a file like `.github/bench-prompts`
+6. **A push that names its questions:** a file like `.github/bench-prompts`
    (for example `.github/bench-questions` holding a pattern) so that a push
    can run a slice in ten minutes; absent, the whole bench as now. A session
    may be refused a change to a workflow file: if so, write the change out
    under "For Adam".
-5. **The training set's mix** (`train/`): the pilot's 503 examples hold 5
+7. **The training set's mix** (`train/`): the pilot's 503 examples hold 5
    NEED replies and 5 plain answers; nearly all the rest use a tool. Find
    verified right answers that use no tool (the bench's "alone" rows that
    pass, the labelled questions) and right NEED replies, add them to
    `train/build_data.js`'s kinds, and say the mix in the summary. Never set
    B. No reply written by a frontier model.
-6. **A test of tools held out of training:** choose functions and kinds that
+8. **A test of tools held out of training:** choose functions and kinds that
    the training data never shows, so that after training the tuned model can
    be asked to use them from the prompt alone. This is what tells whether
    new things can be added to Lantern after the protocol is frozen.
-7. Waiting on Adam (`agent/QUESTIONS.md`): a set C written by someone who
+9. Waiting on Adam (`agent/QUESTIONS.md`): a set C written by someone who
    has seen neither the bench nor the rules, and set B's rows no longer read
    during the work.
 
