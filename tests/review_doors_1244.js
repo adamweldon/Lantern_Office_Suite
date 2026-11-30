@@ -50,9 +50,10 @@ B.boot(SRC).then(async function (X) {
       var d = D.get(a.door), closed = D.asked(d, a.q);
       var g = (L.aiGuards || []).some(function (f) { var r = f(a.q); return r && /I have changed nothing/.test(r) && r.indexOf(d.none) >= 0; });
       var back = stand(a.thing), opened = D.asked(d, a.q); back();
-      var right = opened === word(a.want_open) && closed === word(a.want_closed);
+      // (a question written for a block, with the thing open: what it is read as with nothing open was not asked)
+      var right = opened === word(a.want_open) && (a.want_closed === undefined || closed === word(a.want_closed));
       // the rule that answers with nothing open: only where the reviewer wanted a change of the person's own thing
-      var gRight = !g || word(a.want_closed) === "change";
+      var gRight = !g || a.want_closed === undefined || word(a.want_closed) === "change";
       if (kept("asked", tag + a.q)) { if (right && gRight) agree.push(a.q); return; }
       if (!right) off.push([a.q, a.door, "open " + opened + " (wanted " + word(a.want_open) + ")", "closed " + closed + " (wanted " + word(a.want_closed) + ")"]);
       else if (!gRight) guardOff.push(a.q);
@@ -63,7 +64,10 @@ B.boot(SRC).then(async function (X) {
     var boff = [];
     blocks.forEach(function (b) {
       var back = stand(b.thing), made = null, right = false, why = "";
+      // (review 4 says how the model's reply ended: "length" is a reply that ran out of room)
+      var fin0 = L.ai ? L.ai.lastFinish : null; if (L.ai && b.finish !== undefined) L.ai.lastFinish = b.finish;
       try { made = act.build(b.reply, b.q); } catch (e) { why = "threw " + (e && e.message); }
+      if (L.ai) L.ai.lastFinish = fin0;
       back();
       if (b.want === "ok") {
         if (!made) why = why || "no block read";
