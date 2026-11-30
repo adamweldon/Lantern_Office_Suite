@@ -3,7 +3,7 @@
 Only what he alone can answer. Newest first. Remove a question when he has
 answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
 
-1. **Lanes and the hold-out (2026-11-30): seven calls.** (a) Three lanes and an
+1. **Lanes and the hold-out (2026-11-30): ten calls.** (a) Three lanes and an
    integrator run as scheduled tasks from tonight (`agent/LANES.md`): each lane once a
    night, the integrator each morning. Is once a night right, or more often, or only when
    you say? Any of them can be paused in the app's scheduled tasks. (b) **Set C: yes** (answered 2026-11-30; the rules are in `CLAUDE.md`, "Set C", and
@@ -29,6 +29,20 @@ answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
    right tool used wrongly" is no longer the largest kind of failure on the 4B; and the
    first reply with one send-back reaches a mark you name, on questions nobody tuned to
    (set C). What mark?
+   (h) **A letter to Hesperian.** The outside review of what Lantern lacks put care
+   where there is no doctor first, and named *Where There Is No Doctor*. Its 2024
+   edition's copyright page allows non-commercial copying but asks for permission "in
+   any digital format" (permissions@hesperian.org). It is the best book of its kind:
+   will you write to them? I can draft the letter. (i) **A shelf that holds doses.**
+   Kiwix publishes US Army medical manuals (62 MB), MedlinePlus (1.8 GB) and the NHS's
+   medicines A to Z (15 MB). Your rule is no medicine in the Health tile unless you say.
+   A shelf that quotes a trusted text, with its source shown, is not Lantern or the AI
+   composing a dose: may the library carry one, and which? (j) **Planner and Clock
+   before Writer?** The review found nothing a person would ask that needs a seventh
+   kind of line, but two things lean on doors not yet made: a job walked through over
+   hours or days (a plan the AI can look at and tick) and a timer or reminder (an
+   action started on a tap). Making those two doors next would show, before the
+   freeze, that Look and Change cover them. My choice: yes, then Writer.
 2. **The doors (1.24.44): eight calls that are yours.** (The PDF "Lantern's doors", sent on
    2026-11-30, shows each.) (a) Apply on a tap, always: Chat shows what each line would do
    and changes nothing until you tap Apply. Is that right for every change, or should a

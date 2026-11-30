@@ -14,6 +14,18 @@ this file, givens beyond motor control, shelves), `agent/lanes/measure.md`
 (tools that read runs). This file stays the whole order; the integrator keeps
 it and the lanes' lists agreeing.
 
+**From an outside review of what Lantern holds (2026-11-30).** Gemini's
+answer to the coverage brief is sorted into the content lane's list (item 3:
+shelves Kiwix already publishes, functions that can be derived, lessons that
+wait for pages, givens, and what the AI must never compose). Its licence
+claims were not taken on trust: Hesperian's book needs permission in any
+digital format (read on its copyright page); a national laboratory's reports
+and a state extension service's bulletins are not the government's own; FAO's
+and WHO's texts are CC BY-NC-SA. On the lines to freeze, it found nothing that
+needs a seventh kind: its four cases (a job over days, a timer, a person who
+cannot read, several people on one computer) need doors on Planner and Clock
+and things Lantern does itself (`agent/QUESTIONS.md` 1j).
+
 **From an outside review of the process (2026-11-30).** Adam put a brief of
 how Lantern is measured to Gemini; each claim in its answer was checked
 against the repository and the engine's source before anything was taken.
