@@ -291,7 +291,8 @@ so it no longer tests the pair cleanly. Set C does, as long as these hold:
 
 - **Written outside.** Eighty questions with worked answers, by an author who
   has seen neither the bench nor the rules for a model's reply (Gemini, from
-  the brief kept in `agent/briefs/2026-11-30-set-c-brief.md`). Its answer
+  the second brief kept in `agent/briefs/2026-11-30-set-c-brief-2.md`, in a
+  conversation that has been shown nothing else of Lantern). Its answer
   comes into the repository through a chat opened for that alone, never
   through a session that is working on Lantern.
 - **Every answer worked out again** by an agent that does nothing else in
@@ -311,6 +312,16 @@ so it no longer tests the pair cleanly. Set C does, as long as these hold:
 
 The seal is a rule, not a lock: the questions sit in a public file. It holds
 because nobody is shown what a model got wrong.
+
+**The pilot is not set C.** The first answer (2026-11-30, 80 questions,
+`agent/briefs/2026-11-30-set-c-pilot.jsonl`) was attached to the chat that
+works on Lantern, and its author had seen the brief of the process. It is
+open: read it, build the graders for the new kinds on it (a question with
+something missing, one with no answer from here, a how-to held to claims, a
+change held to the thing as it ends), and try them. What it showed of an
+author's answers: one of ten changes had an end that did not follow from its
+request, and its lists of words a reply must not hold would fail right
+replies ("do not use ice"). A claim is graded, never a word.
 
 ## The bench on Adam's laptop
 
