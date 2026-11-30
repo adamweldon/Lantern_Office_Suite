@@ -6,13 +6,10 @@ answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
 1. **Lanes and the hold-out (2026-11-30): seven calls.** (a) Three lanes and an
    integrator run as scheduled tasks from tonight (`agent/LANES.md`): each lane once a
    night, the integrator each morning. Is once a night right, or more often, or only when
-   you say? Any of them can be paused in the app's scheduled tasks. (b) **A set C.** Set B
-   is kept out of training, but Lantern itself has been mended against your set B runs
-   (the tests replay them), so it no longer tests the pair cleanly. A set C would be
-   written by someone who has seen neither the bench nor the rules (Gemini, say), its
-   graders tried by another before it is sealed, and only its score printed in a run's
-   log. Do you want it, and should set B's rows no longer be read during the work? (My
-   choice: both, before the freeze.) (c) **Pages for the content lane.** A session with
+   you say? Any of them can be paused in the app's scheduled tasks. (b) **Set C: yes** (answered 2026-11-30; the rules are in `CLAUDE.md`, "Set C", and
+   the brief went to Gemini that day). Still yours: should set B's rows also stop being
+   read during the work from now on (my choice: yes), or stay the everyday second set
+   until set C exists? (c) **Pages for the content lane.** A session with
    nobody at the app could open cdc.gov and nchfp.uga.edu and no other site: lessons on
    farming, animals, building and the rest wait for their sources. Approve the sites when
    a session asks (WHO, FAO, USDA, FDA), or attach the documents to a chat. (d) **A draft

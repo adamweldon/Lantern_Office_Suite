@@ -63,9 +63,16 @@ is the claim (none now).
    the training data never shows, so that after training the tuned model can
    be asked to use them from the prompt alone. This is what tells whether
    new things can be added to Lantern after the protocol is frozen.
-9. Waiting on Adam (`agent/QUESTIONS.md`): a set C written by someone who
-   has seen neither the bench nor the rules, and set B's rows no longer read
-   during the work.
+9. **Build set C, when its author's answer is in the repository.** Adam said
+   yes (2026-11-30; `CLAUDE.md`, "Set C"). He brings Gemini's answer to a
+   chat opened for that alone (not one that is working on Lantern), which
+   saves it untouched as `tests/fixtures/set_c_author.jsonl`, pushes it to
+   `wip-lane-measure`, and does nothing else. Then, as one item and with no other work in
+   that session: every answer worked out again apart from Lantern (drop what
+   cannot be confirmed, and count it); a data module of the set's own and
+   `Lantern.aiBench.questions("c")`; graders tried by another agent with
+   right and wrong replies of its own; the log printing the set's score and
+   its count by kind only. Not there yet: take another item.
 
 ## Unfinished
 

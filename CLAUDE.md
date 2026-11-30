@@ -283,6 +283,35 @@ People will act on what Lantern says with nobody to ask. So:
   The tests had been written by the same hand as the rules, from the same
   cases. Mend what it finds, then have it tried again by another.
 
+## Set C: the test nobody tunes to
+
+Adam, 2026-11-30: "yes to set c". Set B is kept out of training, but Lantern
+itself has been mended against its rows (the tests replay Adam's set B runs),
+so it no longer tests the pair cleanly. Set C does, as long as these hold:
+
+- **Written outside.** Eighty questions with worked answers, by an author who
+  has seen neither the bench nor the rules for a model's reply (Gemini, from
+  the brief kept in `agent/briefs/2026-11-30-set-c-brief.md`). Its answer
+  comes into the repository through a chat opened for that alone, never
+  through a session that is working on Lantern.
+- **Every answer worked out again** by an agent that does nothing else in
+  that session: a number apart from Lantern, a fact against a source it
+  opens. What cannot be confirmed is dropped, and counted.
+- **Its graders tried before it is sealed,** by another agent with right and
+  wrong replies of its own (every one of the first 34 door graders passed a
+  wrong reply).
+- **A set of its own** (`Lantern.aiBench.questions("c")`), in a data module of
+  its own. A run's log prints its score and its count by kind: no row, no
+  reply.
+- **No session reads a set C reply, or changes Lantern, a prompt or a grader
+  because of a set C question.** A grader found wrong after sealing is
+  mended by a session that does no other work, and said in the report.
+- **Never trained on.** Run at milestones only: before the protocol is
+  frozen, and on each tuned model.
+
+The seal is a rule, not a lock: the questions sit in a public file. It holds
+because nobody is shown what a model got wrong.
+
 ## The bench on Adam's laptop
 
 The 35B (Qwen3.5-35B-A3B) runs on Adam's laptop from the `D:` USB stick. A
