@@ -3,7 +3,7 @@
 Only what he alone can answer. Newest first. Remove a question when he has
 answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
 
-1. **The doors (1.24.44): four calls that are yours.** (The PDF "Lantern's doors", sent on
+1. **The doors (1.24.44): seven calls that are yours.** (The PDF "Lantern's doors", sent on
    2026-11-29, shows each.) (a) Apply on a tap, always: Chat shows what each line would do
    and changes nothing until you tap Apply. Is that right for every change, or should a
    small one (one cell, a title) go straight in with Undo to take it back? (b) Sheets keeps
@@ -13,7 +13,15 @@ answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
    and Draw, Photo, Code Lab (`agent/DOORS.md`). (d) How the plan reads to a person: the
    sentences ("C3 changes from "0.8" to "0.95"", "Took out clip 2 (garden.mp4); the film is
    now 18 seconds long"), and a clip called by its number and its file's name. That is by
-   eye, so it is yours.
+   eye, so it is yours. (e) "Take the garden clip out" of a film with music under it:
+   Lantern does what the tile's Delete does (the clips after it move up, the music stays
+   whole and plays on past the picture, and the sentence says so). A reviewer worked it out
+   as the time cut out of every track, music too (the music then ends with the picture, but
+   jumps where the clip was). Which should it be? (f) A title "at the end": Lantern takes
+   the end of the picture; where music plays on after the last clip, the end of the film is
+   later. Which end? (g) A line the model writes twice running is done once, and the plan
+   says so (so a page asked to turn right twice is turned once; upside down has its own
+   word, "around"). Is that right, or should a repeat count?
 2. **The Video tile (1.24.43): how it looks and sounds, and a Premiere to settle three things.**
    How the tile, its pictures and its sound look and sound is yours (screenshots in the PDF
    "Lantern and Premiere Pro"). If you can reach a Premiere Pro: Lumetri's and Ultra Key's

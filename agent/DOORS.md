@@ -33,8 +33,15 @@ Rules every door keeps (CLAUDE.md, "How Lantern and the AI share the work"):
 - **Every name and number in a block means the thing as Lantern showed it,**
   whatever the lines before did (review 1): clip 2 after a move, 10 seconds
   after a cut, row 5 after a row above went, page 7 after a delete. The
-  model works nothing out; Lantern follows the changes. The same part asked
-  for twice is said to be done already.
+  model works nothing out; Lantern follows the changes (a sort too: it
+  knows where each row went). A line that directly repeats the one before
+  is done once, and its sentence says so; a line that takes out what an
+  earlier line took out has nothing left to do, and says that (review 3).
+- What is to be typed (a cell's words, a title, a stamp) is typed as it was
+  written: only what stands around a line is taken off.
+- A fade is the film's, at its start or its end: when a later line moves,
+  cuts or takes out the clip it was on, the fade stays where the film
+  starts or ends.
 - A line is read whole or not at all: words Lantern cannot place make it a
   problem, never a guess.
 - Each line is one change, in words a person would use; its meaning stands

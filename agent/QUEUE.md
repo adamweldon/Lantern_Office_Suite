@@ -36,6 +36,12 @@ report of 1.24.44): bench questions for a cut of a middle part, split, fade
 in, clear, insert row and a LOOK into a film or a sheet; a still picture's
 length by a line; a workbook's other sheets; old page numbers taken off a
 PDF before new ones go on; a per cent or a date said as the grid shows it.
+Lines a model may well write that go back today, each with its reason in
+`tests/fixtures/review_doors_1244_keep.js` (read the small models' rows
+first: mend the ones they write): "remove the last 2 clips" (one clip a
+line), "keep clip 2", "split clip 2 at 11", "volume s1 down 12", "blend
+garden into barn for 2", "sort rows 2-4 by B", "sort ... by column 2",
+"total column B in B5", "set B2 5 (was 2)", "delete pages 2/3/4".
 
 **First: protocol v1, the changes before it is frozen (after the PDF track below; Adam asked for that on 2026-11-25).** From the
 gradebook of 1.24.38's six runs (`agent/reports/2026-11-24-1.24.38.md`, "After

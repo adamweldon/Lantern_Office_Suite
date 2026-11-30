@@ -187,6 +187,19 @@ What a door keeps, each learned from a review:
 - With nothing open Lantern answers by rule. A reply that says "Done" and
   holds no block is asked for the block once, then said to have changed
   nothing.
+- **What is to be typed is typed as written** (a cell's words, a title, a
+  stamp): only what stands around a line is taken off. A reader that tidies
+  a line tidies its values with it: "set A6 To pay" typed "pay", and a
+  stamp's own dash became a hyphen (reviews 2 and 3).
+- **One answer for every door to the same case.** A line written twice, a
+  line naming what an earlier line took out, a block with no END: decide it
+  once in the plan builder, not in each command (review 3 found three
+  doors doing three things with a repeated line). A line that directly
+  repeats the one before is done once, and said; one that takes out what
+  is already out has nothing left to do, and says so; a block without END
+  is read unless the reply ran out of room.
+- What goes back with a refusal is the reason and the line to write, never
+  the door's whole list again (design rule 3).
 - Its bench questions open a stand-in from a plain description
   (`open: {door, spec}`) and are graded on the **whole** result: what was
   asked and nothing beside it; a question about the thing on what the
