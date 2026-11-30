@@ -200,6 +200,15 @@ What a door keeps, each learned from a review:
   is read unless the reply ran out of room.
 - What goes back with a refusal is the reason and the line to write, never
   the door's whole list again (design rule 3).
+- **A list in a line (pages, rows, cells) is where wrong readings hide.**
+  Review 4 found 181 of them accepted, most in lists: "the second to last
+  page" was pages 2 to the last, "page one" no page, "all pages 5-9" every
+  page, "M4 and M6 bolts" two cells. A word the list's reader passes over
+  is a word it has not read: pass over none that could say which.
+- "Last" and "first" are numbers too: the last as it was shown. And a
+  sentence said of one line must still be true when the block's last line
+  is done (a title "over what plays there now", two lines before the
+  picture under it was taken out).
 - Its bench questions open a stand-in from a plain description
   (`open: {door, spec}`) and are graded on the **whole** result: what was
   asked and nothing beside it; a question about the thing on what the

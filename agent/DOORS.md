@@ -41,7 +41,17 @@ Rules every door keeps (CLAUDE.md, "How Lantern and the AI share the work"):
   written: only what stands around a line is taken off.
 - A fade is the film's, at its start or its end: when a later line moves,
   cuts or takes out the clip it was on, the fade stays where the film
-  starts or ends.
+  starts or ends (and must still fit the clip it lands on).
+- A sort moves the cells of its columns and no others. A cell in those
+  columns is followed to where its row went, and a formula typed there
+  names cells as they were shown; a cell beside them did not move, and a
+  formula typed there reads its own row as written (review 4).
+- A line that can do no more the second time (take out, cut, turn as
+  shown, number) is its own echo anywhere in a block; a part an earlier
+  line took out leaves a later line nothing to do, which is said.
+- A title after a clip that is taken out moves up with the clips it stands
+  over; one that stood only over that clip stays, named with the line that
+  takes it out (review 4).
 - A line is read whole or not at all: words Lantern cannot place make it a
   problem, never a guess.
 - Each line is one change, in words a person would use; its meaning stands

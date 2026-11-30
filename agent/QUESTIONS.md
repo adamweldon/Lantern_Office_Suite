@@ -17,7 +17,8 @@ answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
    Lantern does what the tile's Delete does (the clips after it move up, the music stays
    whole and plays on past the picture, and the sentence says so). A reviewer worked it out
    as the time cut out of every track, music too (the music then ends with the picture, but
-   jumps where the clip was). Which should it be? (f) A title "at the end": Lantern takes
+   jumps where the clip was). Either way a title after that clip now moves up with the clips it stands over (said in the
+   plan). Which should it be? (f) A title "at the end": Lantern takes
    the end of the picture; where music plays on after the last clip, the end of the film is
    later. Which end? (g) A line the model writes twice running is done once, and the plan
    says so (so a page asked to turn right twice is turned once; upside down has its own
