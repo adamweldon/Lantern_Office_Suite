@@ -10,14 +10,6 @@ is the claim (none now).
 
 ## Next
 
-1. **Gained and lost between two runs.** A tool (`tools/compare_runs.py
-   <older log> <newer log>`) that pairs the rows of two runs of one model by
-   question and prints: rows gained, rows lost, the exact two-sided binomial
-   p for that split, the processors of both runs (a warning when they
-   differ), and the minutes. 8 gained and 2 lost is p = 0.11, not a finding;
-   9 and 1, 10 and 2, 6 and 0 are under 0.05. Tried on the saved logs of two
-   versions; a line about it in `CLAUDE.md`'s bench section is the
-   integrator's to add (write it under "Outside my modules").
 2. **The noise floor.** How many rows change between two runs of one build
    on one processor has never been counted; "one row moving is not a
    finding" is a rule of thumb. When the Lantern Bench run of
@@ -91,9 +83,150 @@ is the claim (none now).
 
 ## Ready
 
-(nothing: entries here are what the integrator publishes. For each: what a
-person or a small model can do now; tested and not tested; the paragraph for
-the changelog; "Outside my modules"; "For Adam".)
+(Entries here are what the integrator publishes. For each: what a person or a
+small model can do now; tested and not tested; the paragraph for the
+changelog; "Outside my modules"; "For Adam".)
+
+### Gained and lost between two runs: `tools/compare_runs.py` (2026-12-01)
+
+**The gates, said first: the whole `npm test` did not end ALL CHECKS PASS
+in this session.** 189 of its 191 steps passed (this item's own among them;
+the Photo tile's replay passed once `psd-tools` was installed and it was
+run again by itself). Two did not, in the session that made this and on an
+untouched copy of `lantern-1.24.44` alike: the second and the third review
+of the PDF tools (`tests/review2_pdf_1240.py`, `tests/review3_pdf_1240.py`)
+each stop at a `wait_for_function` that runs out of time (90 and 120
+seconds), three times out of three for the second. The session's machine
+had 2 processors and 7 GB. This item changes no file those two read (no
+module, no built file: `git diff origin/lantern-1.24.44 -- src site
+Lantern_Office_Suite.html` is empty). Decided, with nobody to ask: the item
+is written here as Ready, because what is left is not this item's and not
+this lane's to mend, and the integrator runs the whole test before any
+version; if the two replays fail there too, they are the PDF tile's (a
+wait too short for a slow machine, or a fault), not a reason to leave this
+tool out.
+
+**What can be done now.** A session, or Adam, can say of two runs of one
+model whether the difference is more than chance, in one command:
+
+```sh
+python3 tools/compare_runs.py <older log> <newer log>
+```
+
+It pairs the rows by question and prints the questions gained (wrong, then
+right) and lost (right, then wrong), the exact two-sided binomial p for that
+split, both processors with a warning when they differ, both runs' minutes,
+and the questions that are in one run only (counted apart, left out of the
+split). 8 gained and 2 lost is p = 0.11 and "NOT a finding"; 9 and 1, 10
+and 2, 6 and 0 are under 0.05. It reads a job log, the log as `gh run view
+--log` prints it, the AI tile's Save JSON, a file of `train/runs`, what
+`train/log_to_runs.py` writes, a fixture with its passed rows in a list of
+their own, and `bench_headless.py`'s `rows.json`. It marks a row "[same
+first reply]" when the model wrote the same first reply in both runs: such
+a row, gained or lost, moved by what Lantern did with the reply; failed in
+both, it is about the question. It changes nothing in Lantern: no module,
+no prompt, no grader.
+
+**What it refuses or warns of** (each found by a reviewer): two different
+models (refused unless `--other-model`); a log from before 1.24.38, or a
+kept file holding only a run's failed rows (refused: nothing could be lost
+from it; the first draft read two such fixtures of the 35B as "18 gained,
+0 lost, p = 0.0000076"); a file whose every row failed and that has no
+summary (warned); rows that do not add up to the file's own summary; a run
+that did not finish; the newer file given first; a model or a processor
+not named; a quick run against a full one; different prompts or sets.
+
+**Tried on the saved logs** (the three models, both prompt modes, 1.24.42
+to 1.24.43 and 1.24.43 to 1.24.44; 117 questions in both runs each time):
+
+| Model, prompt | 1.24.42 to 1.24.43 | 1.24.43 to 1.24.44 |
+|---|---|---|
+| 0.8B short | 1 gained, 4 lost, p = 0.38 (other processor) | 5 and 1, p = 0.22 (other processor) |
+| 0.8B library | 7 and 8, p = 1.0 (other processor) | 5 and 5, p = 1.0 (other processor) |
+| 2B short | 0 and 1, p = 1.0 (other processor) | 0 and 0 (other processor) |
+| 2B library | 3 and 1, p = 0.62 (same processor) | 9 and 8, p = 1.0 (other processor) |
+| 4B full | 7 and 1, p = 0.07 (same processor) | 1 and 4, p = 0.38 (other processor) |
+| 4B library | 4 and 2, p = 0.69 (other processor) | 2 and 3, p = 1.0 (other processor) |
+
+So none of the twelve is under 0.05: neither 1.24.43 nor 1.24.44 can be
+said, from these runs, to have moved any model on the questions both
+versions ask. Only two of the twelve pairs ran on one processor. The 17
+door questions 1.24.44 added are apart from this (the 4B passed 14 of
+them, the 2B 10, the 0.8B 6 with its usual prompt). Up to 17 questions
+changed sides between two versions of the library runs with the score
+barely moving: a first sight of the noise item 2 is to count.
+
+**Tested.** `tests/compare_runs.py` (in `tests/run_all.js`, after
+`tests/bench_pane.js`), 605 checks: the p against its own exact sum for
+every split up to 40 and 40, and 520 and 510; the saved 4B logs of the three
+versions (`tests/fixtures/compare_runs/`, cut down to the processor lines,
+the summary and the rows); and three reviews replayed. Each reviewer was an
+agent that had not seen the tool written, made its own inputs and worked the
+results out beforehand, and the second and third came after the mends for
+the one before:
+
+| | Cases | Disagreed | After the mends |
+|---|---|---|---|
+| Review 1 | 207 (91 plain right inputs) | 16: a byte order mark hid a whole block of failed rows; the model's name read from the wrong brackets (two models compared as one); no warning for files the wrong way round; UTF-16 logs; an overflow from 1,024 moved questions | 204 agree, 3 kept |
+| Review 2 | 202 (137 right inputs; and all 18 whole logs in 36 pairs, agreeing) | 21: a fixture of failed rows compared as a whole run; three more things taken for model names; "[same first reply]" given to different replies of exactly 700 characters; a false warning for set B; a traceback on deep JSON | 200 agree, 2 kept |
+| Review 3 | 159 (125 right inputs; and 90 pairs of whole logs through `log_to_runs.py`, agreeing) | 15: `failed.json` compared as a whole run; the mark lost on `log_to_runs.py` files; tracebacks on a deep row and a closed pipe | 158 agree, 1 kept |
+
+The six kept, each with its reason in `tests/compare_runs.py` (`KEPT`): a
+`pass` written as the word "true" is not read (review 1 allowed the
+refusal); a second "Processor:" line in a log is warned of, not guessed
+away; `rows.json` is compared (review 1 asked for a refusal, review 2 for
+the comparison); review 2's 1,030 failed rows with no summary now carry
+the warning review 3 asked for (two cases); "AMD EPYC 7763" and "AMD EPYC
+7763 64-Core Processor" are warned of as two processors.
+
+**Not tested.** The mends made after review 3 have not been tried by a
+fourth reviewer (a file whose every row failed is warned of; `"quick":
+false` no longer read as "full"; a bare list with a stray item; passed
+questions kept as names). No 35B run was compared as a finding: Adam's
+runs in `train/runs` are read by the tool (review 3 used them), but they
+name no processor. The p treats questions as independent and says nothing
+of which change moved a question.
+
+**The paragraph for the changelog.** Seen: every version's bench runs were
+read by eye, by score ("the 4B 97%, then 93%"), with "one row moving is not
+a finding" as the only rule. Traced to: no tool paired two runs' rows.
+Changed: `tools/compare_runs.py <older log> <newer log>` pairs the rows of
+two runs of one model by question and prints what was gained and lost, the
+exact two-sided binomial p for that split (8 and 2 is 0.11, no finding; 9
+and 1 is 0.02), both processors with a warning when they differ, and the
+minutes; it refuses or warns where a comparison would mislead (two models,
+a file of failed rows only, a cut log, the files the wrong way round). On
+the saved logs of 1.24.42 to 1.24.44 none of the twelve comparisons is
+under 0.05. Tested: 605 checks, among them 568 cases of three reviewers who
+had not seen it written, all agreeing but six kept with reasons. Not
+tested: the mends after the third review by a fourth; no module of Lantern
+changed.
+
+**Outside my modules.**
+- Nothing in `src/lantern.inner.html`; the built files are unchanged.
+- `tests/run_all.js`: one line, directly after the line that runs
+  `tests/bench_pane.js`.
+- A line for `CLAUDE.md`, "The bench with the small models, on GitHub"
+  (the integrator's to add), for example: "Before reading a change of score
+  as a version's, run `python3 tools/compare_runs.py <older log> <newer
+  log>` for each model: it pairs the rows and gives the exact p for gained
+  against lost (8 and 2 is 0.11: not a finding) and warns when the
+  processors differ. From 1.24.42 to 1.24.44 no model's split was under
+  0.05."
+- Seen and left alone (`train/` is not this item's): `train/log_to_runs.py`
+  writes `"set": "a"` for a set B log that names its set only in the
+  summary line ("set B full run"), and keeps "the model is still loading"
+  as a model's name.
+- This session's machine had no `psd_tools` for Python, which the Photo
+  tile's replay imports: `pip install psd-tools` before `npm test` in a new
+  session (a line for `agent/LANES.md` step 7, the integrator's).
+- The two PDF replays that ran out of time (above): for the doors or the
+  content lane, or the integrator, to look at on a machine of this size.
+- The whole `npm test` took about three hours here, not six minutes.
+
+**For Adam.** Nothing new. Item 2 (the noise floor) still waits for his
+tap on "Re-run all jobs" on the Lantern Bench run of `lantern-1.24.44`
+(`agent/QUESTIONS.md` 1e).
 
 ## Done
 
