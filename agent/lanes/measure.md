@@ -8,6 +8,8 @@ How a session of this lane begins and ends: `agent/LANES.md`, "A lane
 session". The first line under this heading that starts `IN PROGRESS since`
 is the claim (none now).
 
+IN PROGRESS since 2026-12-01T02:42Z
+
 ## Next
 
 1. **Gained and lost between two runs.** A tool (`tools/compare_runs.py
