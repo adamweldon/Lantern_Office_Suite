@@ -28,8 +28,16 @@ it and the lanes' lists agreeing.
   1.24.44 run has been run a second time (QUESTIONS 1e; not yet on
   2026-12-01: its run is still attempt 1), else whether the quick run
   stands for the full one on the 35B.
-- *No lane's, found this night:* the search is sure of too much from a long
-  lesson (QUESTIONS 1n); `train/log_to_runs.py` writes
+- *search* (a lane from 2026-12-01, Adam: "A lane should take each topic"):
+  next, a long lesson is sure of too much (`agent/lanes/search.md`).
+- *Adam, 2026-12-01:* a place's rule says the place, the reference at the
+  end (content, with its next audit); Lantern writes a block's first line
+  where it is sure a change is asked (doors, item 2).
+- *The bench run of 1.24.45:* four jobs of six finished (the 4B library 122
+  of 134, the 2B auto 85, the 0.8B auto 74, the 0.8B library 51); the 4B
+  auto and the 2B library died installing packages (GitHub's network) and
+  wait for Adam's tap on "Re-run failed jobs".
+- *No lane's, found this night:* `train/log_to_runs.py` writes
   `"set": "a"` for a set B log that names its set only in the summary line,
   and keeps "the model is still loading" as a model's name.
 

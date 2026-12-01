@@ -16,13 +16,34 @@ is the claim (none now).
    said; did the 2B and the 0.8B fill D2:D5 once the empty cells were named;
    did "sort C by C down" come back as the handed line; what did the two
    more lines in a PDF's prompt cost in minutes?
-2. **A block with no first line.** The 2B's commonest slip, not mended here:
-   the right lines and END, with no `MAKE ... EDIT:` line over them (the
-   first reply in 9 of its 26 change rows, 8 of them in the "auto" job; 6
-   of the 0.8B's 26). Each costs a round, and "set C3 0.95" alone never
-   got its block. A reading for it has to say which lines of a reply
-   are the block (the 2B also wrote two ways to do one change, one under the
-   other): design it, then a reviewer.
+2. **Lantern writes the block's first line itself** (Adam, 2026-12-01, of
+   the 2B's commonest slip, the right lines and END with no `MAKE ... EDIT:`
+   over them: "Could Lantern just provide a first line for the 2B model if
+   that is the cause of it's slip in such a way as the correct answer
+   becomes the least action path for token generation?"). Yes, where
+   Lantern is sure: it already decides that a question asks for a change to
+   the thing that is open, and which thing. Then the model's reply can
+   begin after a first line Lantern has written (`MAKE SHEET EDIT:`), so
+   the model writes only the lines and END, fewer tokens and no first line
+   to forget. To find out first, in this order:
+   - whether the kit's server lets a reply be begun for the model (a
+     started assistant turn through the chat endpoint, or the plain
+     completion endpoint with the model's own template), and what a
+     thinking model does with it. Read the engine's own documentation; do
+     not write this from memory;
+   - where Lantern is not sure (a question about the thing, which wants an
+     answer or LOOK and no block; a question that is not the door's), no
+     line is begun: a begun block forces a change where none was asked
+     (design rule 7). Count, on the stored door rows, how often Lantern's
+     reading of "a change is asked" was right;
+   - if a reply cannot be begun: the cheaper half, which needs no engine.
+     A reply to a change question that holds only the door's own lines and
+     END is read as the block, and the plan says where it was read from.
+     Which lines of a reply are the block has to be decided (the 2B also
+     wrote two ways to do one change, one under the other);
+   - either way a reviewer who did not write it, with right replies above
+     all, then the bench: the 2B's 9 of 26 and the 0.8B's 6 of 26 first
+     replies are the rows to move, and the 4B's must not get worse.
 3. **Left open by reviews 6 and 7** (each in the two `_keep.js` files with
    its reason, each as on 1.24.44):
    - a clip written as listed whose name begins with a number, has a little

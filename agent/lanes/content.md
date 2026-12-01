@@ -11,6 +11,17 @@ is the claim (none now).
 
 ## Next
 
+0. **With the next audit, in the same item: say whose rule it is** (Adam,
+   2026-12-01; `CLAUDE.md`, "A rule that is one place's rule says the
+   place"). In Farming's manure lesson the 120 and 90 days and the compost
+   temperatures are given as bare figures and the United States is named
+   only in the closing paragraph. Write the place where each figure is
+   given ("In the United States, the rule for organic farms is at least
+   120 days ...") and keep the reference (7 CFR 205.203(c)) at the end.
+   Mind the search: "United States" in a list item must not pull another
+   tile's question (run `tests/farming.js`'s guard and the comparison its
+   header names). From now on every figure that is a place's rule is
+   written so, in every tile audited.
 1. **The next tile audit:** the first tile in `agent/QUEUE.md`'s table
    ("Tiles") that says "no" under Audited (Farming is under Ready below and
    is done: the next is **Repair**), done the way that section

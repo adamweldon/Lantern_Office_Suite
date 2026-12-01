@@ -232,6 +232,15 @@ People will act on what Lantern says with nobody to ask. So:
   give the cautious version, say when to get a trained person, and never
   invent a dose, a time or a temperature. A new dose or drug instruction is
   Adam's to approve: put it in `agent/QUESTIONS.md`, not in the tile.
+- **A rule that is one place's rule says the place** (Adam, 2026-12-01, of
+  Farming's waiting times for manure, which are the United States' rule for
+  organic farms: "should state the area if the rule is for that area such
+  as in the United States ... with the reference at the end for the
+  source"). Where the figure is given: "In the United States, ...". The
+  source's name and section at the end of the passage. A person elsewhere
+  then knows it is a measure to be cautious by, not their own law. Such a
+  figure, read on its page and so named, goes in without waiting for Adam;
+  a medicine dose still waits.
 - **Licences.** Lantern is CC0, or 0BSD as the user prefers (`LICENSE`; Adam,
   2026-11-16). Take text only from the public domain or CC0;
   facts and figures from anywhere, in your own words. No song lyrics, and no
@@ -497,7 +506,9 @@ instruction) and have no laptop and nobody to ask.
 ## Lanes: several sessions at once
 
 Adam, 2026-11-30: he wants Lantern built out "in every direction the fastest",
-with nothing for him to start. So three lanes (doors, content, measure) each
+with nothing for him to start, and (2026-12-01) "a lane should take each
+topic so they can be split and worked on by individual AI's". So the lanes
+(doors, content, measure, and search from 2026-12-01) each
 run as a scheduled session of their own, and one integrator a day makes the
 version. `agent/LANES.md` has the whole of it. In short:
 

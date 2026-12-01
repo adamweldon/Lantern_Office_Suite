@@ -43,22 +43,12 @@ answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
    hours or days (a plan the AI can look at and tick) and a timer or reminder (an
    action started on a tap). Making those two doors next would show, before the
    freeze, that Look and Change cover them. My choice: yes, then Writer.
-   **From the lanes' first night (1.24.45, 2026-12-01): nine more, newest.**
-   (k) **Farming's waiting times.** The manure lesson prints 120 and 90 days between raw
-   manure and harvest, and compost at 131 to 170 F for 3 days or 15 days turned five times.
-   They are the US organic rule (7 CFR 205.203(c)), read word for word by the content lane
-   and read again by the integrator on Cornell's copy of the rule; nothing was invented.
-   They went in. If you would rather such figures waited for your approval as a dose does,
-   say so and the lesson is held. (l) **Soap as a spray.** A person with only the stick may
+   **From the lanes' first night (1.24.45, 2026-12-01), newest.** (Answered that day and taken out: k, a place's rule says the place, `CLAUDE.md`; n, the search is a lane of its own; r, Lantern writes the first line where it is sure, the doors lane's item 2.) **Two taps:** "Re-run failed jobs" on the Lantern Bench run of `lantern-1.24.45` (its 4B auto and 2B library jobs died on GitHub's network in five minutes), and (e) below.
+   (l) **Soap as a spray.** A person with only the stick may
    have only household soap; the pages opened (Colorado State, UConn) say not to use it on
    plants, so the lesson says that and gives no recipe. Leave it so? (m) **Human waste as
    fertiliser** is "never" in Farming. A safe way exists (long composting) but no page
    opened gave it; it belongs with the latrine lesson and needs WHO's or the CDC's pages.
-   (n) **The search is the thing to mend next, and it is no lane's.** A lesson cannot say
-   "dog" without taking the dog-bite lesson from Chat, nor "(3 feet)" without answering
-   unit questions; the Farming lessons were written round it (metric only, "pets", a title
-   "Irrigation"). A rule that weighs a lesson's length, or reads a title's words less
-   greedily, would let lessons be written plainly. Which lane, or a session with you?
    (o) **Inches and feet** are gone from the Farming lessons for that reason (Fahrenheit
    stays beside Celsius). Do people with only inch rules need them back once the search
    allows it? (p) **Bleach for a pruning blade** is given at 1 part to 9 of water (the
@@ -67,10 +57,7 @@ answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
    Add Health's usual caution? (q) **A question that needs LOOK.** The two PDF bench
    questions were there to see whether a model would use LOOK; Lantern now finds the page
    itself, so they no longer test LOOK. Add a question that can only be answered with
-   LOOK, or is LOOK's use not worth one? (r) **A block with no first line** is the 2B's
-   commonest slip (the right lines and END, no `MAKE ... EDIT:` over them). Read such a
-   reply as the block, or go on asking for the block once (a round each time, as now)?
-   (s) **The whole test takes 80 minutes to three hours in a cloud session** (2 processors),
+   LOOK, or is LOOK's use not worth one?   (s) **The whole test takes 80 minutes to three hours in a cloud session** (2 processors),
    not six. Is a night's lane worth that, or should a lane run only the suites its change
    touches and leave the whole test to the integrator, who runs it in any case?
 2. **The doors (1.24.44): eight calls that are yours.** (The PDF "Lantern's doors", sent on

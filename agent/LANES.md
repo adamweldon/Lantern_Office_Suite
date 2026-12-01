@@ -26,6 +26,10 @@ someone who did not write it" and runs the whole `npm test` itself.
 | doors | `wip-lane-doors` | the AI's way into what a person has open: reading the doors' bench rows, then a door for the next tile | `agent/lanes/doors.md` |
 | content | `wip-lane-content` | what a person can learn, build, repair, grow or heal: tile audits, givens, lessons with a source a checker opened, library shelves | `agent/lanes/content.md` |
 | measure | `wip-lane-measure` | knowing what is true of the pair: tools that read runs, stored replies read again, safety counts, the training set's mix | `agent/lanes/measure.md` |
+| search | `wip-lane-search` | Chat finding the lesson that answers, and no other: how sure the search is of a lesson by its length, its title and a rare word, so that lessons can be written plainly | `agent/lanes/search.md` |
+
+Adam, 2026-12-01: "A lane should take each topic so they can be split and
+worked on by individual AI's". A topic that is no lane's gets a lane.
 
 A new lane is a new row here, a list in `agent/lanes/`, and a scheduled task
 with the lane text below.
@@ -81,7 +85,7 @@ with the lane text below.
 - **Its line in `tests/run_all.js`** goes directly after the lane's last one,
   so that two lanes never write at the same place. The first goes after the
   line that runs: doors `tests/browser/ai_doors_e2e.py`; content
-  `tests/code_checks_1236.js`; measure `tests/bench_pane.js`.
+  `tests/code_checks_1236.js`; measure `tests/bench_pane.js`; search `tests/lesson_search.js`.
 - **Bench questions** go in a data module of the lane's own that adds to
   `Lantern.aiBenchAdded.a` or `.b` (as AI_DOOR_BENCH_DATA does), never into
   another module's list.
@@ -167,4 +171,4 @@ message may run to 200 words.
 
 To start them by hand, ask any chat to "start the lanes". To stop them, pause
 the scheduled tasks named "Lantern lane: doors", "Lantern lane: content",
-"Lantern lane: measure" and "Lantern integrator".
+"Lantern lane: measure", "Lantern lane: search" and "Lantern integrator".
