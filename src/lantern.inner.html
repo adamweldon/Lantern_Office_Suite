@@ -4726,76 +4726,137 @@ Lantern.drawShapes = (function () {
 // ===========================================================================
 // MODULE: FARMING - START
 // Depends: CORE, SHELL, MATH_LESSONS
-// Exports: (registers "farming" app)
+// Exports: (registers "farming" app); Lantern.farmPlants(lengthM, widthM, spacingCm) -> {ok, total, rows, perRow};
+//   Lantern.farmCropDepth(depth) -> the depth as it is said ("2.5 cm", or the rule where no chart gives a figure);
+//   Lantern.farmCrops -> [[crop, spacing cm, sowing depth cm, days, counted from]] (FARM_LESSONS makes a lesson of it)
 // ===========================================================================
-// Organic growing: technique lessons, a crop planting reference, and a
+// Growing food: technique lessons, a crop planting reference, and a
 // plant-count calculator for a bed. Aimed at seed sovereignty and low-cost,
 // chemical-free food production.
+// The Farming audit (2026-12-01): the topics in groups, each shown only when
+// its lesson is loaded (rule 11); the crop table read against four planting
+// charts (sources below) -- squash and pumpkin, and leaf and head lettuce,
+// are rows of their own, the days say what they are counted from, and
+// tomato and pepper have the rule for depth where no chart gives a figure; the
+// count no longer loses a plant to binary fractions (a bed 0.3 m long at
+// 10 cm held 2).
+// The table's sources, each opened and read on 2026-12-01: University of
+// Missouri Extension G6201 (Vegetable Planting Calendar); Mississippi State
+// University Extension, Vegetable Gardens: Planting Guide; University of
+// Maine Cooperative Extension, Planting Chart for the Home Vegetable Garden;
+// NC State Extension Gardener Handbook, chapter 16 (tables 16-1 and 16-4).
+// Spacing is the distance between plants each way, as for a bed planted on
+// a square grid.
 (function () {
-  var TOPICS = [
-    ["Healthy soil & compost", "farm_soil"], ["Crop rotation", "farm_rotation"],
-    ["Companion planting", "farm_companion"], ["Cover crops & mulch", "farm_cover"],
-    ["Saving your own seed", "farm_seed"], ["Natural pest control", "farm_pest"]
+  var TC = "#4d7c0f";
+  var GROUPS = [
+    ["Soil", [
+      ["Healthy soil & compost", "farm_soil"], ["Manure on food crops", "farm_manure"],
+      ["Knowing your soil", "farm_ground"], ["Cover crops & mulch", "farm_cover"]
+    ]],
+    ["Growing", [
+      ["Sowing & transplanting", "farm_sow"], ["Watering", "farm_water"], ["Crop rotation", "farm_rotation"],
+      ["Companion planting", "farm_companion"], ["Natural pest control", "farm_pest"], ["Pruning trees", "farm_prune"]
+    ]],
+    ["Seed", [
+      ["Saving your own seed", "farm_seed"], ["Keeping & testing seed", "farm_seedkeep"]
+    ]]
   ];
-  // Crop | spacing (cm) | depth (cm) | days to harvest -- general guidance;
-  // exact figures vary by variety and climate.
+  // Crop | spacing each way (cm) | sowing depth (cm) | days to harvest | counted from
+  // General guidance; exact figures vary by variety and climate.
   var CROPS = [
-    ["Beans (bush)", "10", "3", "50-60"], ["Peas", "6", "3", "60"],
-    ["Tomato", "50", "0.5", "70-80"], ["Pepper / chilli", "45", "0.5", "70-80"],
-    ["Maize / corn", "25", "4", "90"], ["Squash / pumpkin", "90", "2.5", "55-65"],
-    ["Lettuce", "25", "0.5", "45-60"], ["Cabbage", "45", "1", "70-90"],
-    ["Carrot", "5", "1", "70"], ["Onion", "10", "1.5", "100+"], ["Potato", "30", "10", "90-110"]
+    ["Beans (bush)", "10", "2.5", "50-60", "sowing"], ["Peas", "6", "2.5-5", "55-75", "sowing"],
+    ["Tomato (staked)", "50", "twice the seed's width", "65-85", "planting out"],
+    ["Pepper / chilli", "45", "twice the seed's width", "70-80", "planting out"],
+    ["Maize / corn", "30", "2.5-5", "70-90", "sowing"],
+    ["Summer squash / courgette", "60", "2.5", "50-60", "sowing"], ["Winter squash", "90", "2.5", "70-100", "sowing"],
+    ["Pumpkin", "90", "2.5-5", "90-120", "sowing"],
+    ["Lettuce (leaf)", "15", "0.6", "40-50", "sowing"], ["Lettuce (head)", "25", "0.6", "70-85", "sowing"],
+    ["Cabbage", "45", "0.6-1.3", "70-80", "planting out"],
+    ["Carrot", "5", "0.6-1.3", "70-85", "sowing"], ["Onion (from seed)", "10", "1.3", "90-120", "sowing"], ["Potato", "30", "10", "95-120", "planting"]
   ];
+  window.Lantern.farmCrops = CROPS;
+  // No chart that was opened gives a sowing depth for tomato or pepper seed
+  // (they are planted out as young plants); four seed-starting pages give the
+  // rule of twice the seed's width, so the cell says that and no number.
+  function depth(d) { return /^[0-9]/.test(d) ? d + " cm" : d; }
+  window.Lantern.farmCropDepth = depth;
+
+  // How many plants fit on a square grid. A length that is a whole number of
+  // spacings must count them all: 0.3 / 0.1 is 2.9999999999999996 in binary
+  // floating point, so the division is done in centimetres and a hair is
+  // allowed before rounding down. The hair grows with the count (a reviewer
+  // found 655.4033 m at 0.01 cm one short with a fixed one); for lengths typed
+  // to 4 decimals of a metre and spacings to 2 of a centimetre it is always
+  // at least a hundred times smaller than the gap to the next whole number.
+  function fit(lenM, spacingCm) { var q = lenM * 100 / spacingCm; return Math.max(0, Math.floor(q + 1e-9 * Math.max(1, q))); }
+  // A figure is read whole or not at all: "3,5" was read as 3 and "10cm" as
+  // 10 (a reviewer's cases), and a bed a person typed as three and a half
+  // metres was counted as three.
+  var NUM = /^\s*[+]?([0-9]+[.]?[0-9]*|[.][0-9]+)(e[+-]?[0-9]+)?\s*$/i;
+  function num(x) { return typeof x === "number" ? x : NUM.test(String(x)) ? parseFloat(x) : NaN; }
+  function plants(l, w, s) {
+    l = num(l); w = num(w); s = num(s);
+    if (!(l > 0 && w > 0 && s > 0) || !isFinite(l + w + s)) return { ok: false };
+    var perRow = fit(l, s), rows = fit(w, s);
+    if (!isFinite(perRow * rows)) return { ok: false };   // "1e-320" cm is a figure, and its count is not (a reviewer's)
+    return { ok: true, total: perRow * rows, rows: rows, perRow: perRow };
+  }
+  window.Lantern.farmPlants = plants;
 
   Lantern.register("farming", {
-    name: "Farming", glyph: "\u273f", color: "#4d7c0f",
+    name: "Farming", glyph: "\u273f", color: TC,
     desc: "Organic growing & seed saving",
     words: "the vegetable garden: crop spacing, sowing depth, days to harvest",
     mount: function (ws) {
       var wrap = Lantern.el("div", { "class": "wrap", style: "max-width:760px" });
+      var ML = Lantern.mathLessons;
 
-      wrap.appendChild(Lantern.el("h2", { text: "Organic techniques" }));
-      wrap.appendChild(Lantern.el("p", { "class": "muted", text: "Tap a topic to learn it. 'Saving your own seed' and 'Natural pest control' show how to stay independent of engineered seed." }));
-      var grid = Lantern.el("div", { "class": "tiles", style: "margin-top:6px" });
-      TOPICS.forEach(function (t) {
-        grid.appendChild(Lantern.el("button", { "class": "tile", style: "--tc:#4d7c0f;min-height:auto;padding:12px",
-          onclick: function () { Lantern.mathLessons.open(t[1]); } }, [Lantern.el("div", { "class": "name", text: t[0] })]));
+      wrap.appendChild(Lantern.el("p", { "class": "muted", text: "Tap a topic to learn it. 'Manure on food crops' is the one to read before any manure goes near what you will eat." }));
+      GROUPS.forEach(function (g) {
+        var have = g[1].filter(function (t) { return !!(ML && ML.get && ML.get(t[1])); });
+        if (!have.length) return;
+        wrap.appendChild(Lantern.el("h2", { style: "margin-top:16px", text: g[0] }));
+        var grid = Lantern.el("div", { "class": "tiles", style: "margin-top:6px" });
+        have.forEach(function (t) {
+          grid.appendChild(Lantern.el("button", { "class": "tile", style: "--tc:" + TC + ";min-height:auto;padding:12px",
+            onclick: function () { Lantern.mathLessons.open(t[1]); } }, [Lantern.el("div", { "class": "name", text: t[0] })]));
+        });
+        wrap.appendChild(grid);
       });
-      wrap.appendChild(grid);
 
       // --- plant-count calculator ---
       wrap.appendChild(Lantern.el("h2", { style: "margin-top:22px", text: "How many plants fit?" }));
-      var lIn = Lantern.el("input", { type: "number", step: "any", min: "0", placeholder: "Bed length (m)", "aria-label": "Bed length in metres", style: "width:120px" });
-      var wIn = Lantern.el("input", { type: "number", step: "any", min: "0", placeholder: "Bed width (m)", "aria-label": "Bed width in metres", style: "width:120px" });
-      var sIn = Lantern.el("input", { type: "number", step: "any", min: "1", placeholder: "Spacing (cm)", "aria-label": "Spacing in centimetres", style: "width:120px" });
+      var lIn = Lantern.el("input", { type: "number", step: "any", min: "0", placeholder: "Bed length (m)", "aria-label": "Bed length in metres", style: "width:150px" });
+      var wIn = Lantern.el("input", { type: "number", step: "any", min: "0", placeholder: "Bed width (m)", "aria-label": "Bed width in metres", style: "width:150px" });
+      var sIn = Lantern.el("input", { type: "number", step: "any", min: "0", placeholder: "Spacing (cm)", "aria-label": "Spacing in centimetres", style: "width:150px" });
       var out = Lantern.el("div", { "class": "physresult", text: "\u2014" });
       function calc() {
-        var l = parseFloat(lIn.value), w = parseFloat(wIn.value), s = parseFloat(sIn.value);
-        if (!(l > 0 && w > 0 && s > 0)) { out.textContent = "\u2014"; return; }
-        var sm = s / 100;
-        var perRow = Math.floor(l / sm), rows = Math.floor(w / sm);
-        var total = Math.max(0, perRow) * Math.max(0, rows);
-        out.innerHTML = "<b>" + total + "</b> plants  (" + Math.max(0, rows) + " rows of " + Math.max(0, perRow) + ")";
+        var r = plants(lIn.value, wIn.value, sIn.value);
+        if (!r.ok) { out.textContent = (lIn.value || wIn.value || sIn.value) ? "Fill the bed's length and width in metres and the spacing in centimetres, each a plain number more than 0." : "\u2014"; return; }
+        out.textContent = "";
+        out.appendChild(Lantern.el("b", { text: String(r.total) }));
+        out.appendChild(document.createTextNode(r.total ? (r.total === 1 ? " plant" : " plants") + "  (" + r.rows + (r.rows === 1 ? " row of " : " rows of ") + r.perRow + ")" : " plants: the bed is smaller than one spacing"));
       }
       [lIn, wIn, sIn].forEach(function (n) { n.addEventListener("input", calc); });
-      wrap.appendChild(Lantern.el("div", { "class": "row" }, [lIn, wIn, sIn, Lantern.el("button", { "class": "primary", text: "Count", onclick: calc })]));
+      wrap.appendChild(Lantern.el("div", { "class": "row", style: "flex-wrap:wrap" }, [lIn, wIn, sIn, Lantern.el("button", { "class": "primary", text: "Count", onclick: calc })]));
       wrap.appendChild(out);
       wrap.appendChild(Lantern.el("p", { "class": "muted", style: "font-size:13px", html:
-        "Also in a spreadsheet cell: <code>=PLANTS(length_m, width_m, spacing_cm)</code>." }));
+        "Plants the same distance apart each way, each given a square of ground one spacing wide. Also in a spreadsheet cell: <code>=PLANTS(length_m, width_m, spacing_cm)</code>." }));
 
       // --- crop reference ---
       wrap.appendChild(Lantern.el("h2", { style: "margin-top:22px", text: "Common crops (general guide)" }));
-      var head = Lantern.el("tr", {}, ["Crop", "Spacing", "Depth", "Days"].map(function (h) { return Lantern.el("th", { text: h }); }));
+      var head = Lantern.el("tr", {}, ["Crop", "Spacing", "Sowing depth", "Days to harvest"].map(function (h) { return Lantern.el("th", { text: h }); }));
       var body = CROPS.map(function (c) {
         return Lantern.el("tr", {}, [
           Lantern.el("td", { text: c[0] }), Lantern.el("td", { text: c[1] + " cm" }),
-          Lantern.el("td", { text: c[2] + " cm" }), Lantern.el("td", { text: c[3] })
+          Lantern.el("td", { text: depth(c[2]) }), Lantern.el("td", { text: c[3] + " from " + c[4] })
         ]);
       });
       wrap.appendChild(Lantern.el("div", { style: "overflow:auto" }, [
         Lantern.el("table", { "class": "data" }, [Lantern.el("thead", {}, [head]), Lantern.el("tbody", {}, body)])
       ]));
-      wrap.appendChild(Lantern.el("p", { "class": "muted", style: "font-size:13px", text: "Figures are general starting points - always follow local advice and your seed packet, since variety and climate change them." }));
+      wrap.appendChild(Lantern.el("p", { "class": "muted", style: "font-size:13px", text: "Spacing is between plants each way in a bed. Tomato, pepper and cabbage are sown first in a tray or seedbed and planted out as young plants: their days count from planting out. A tomato left to sprawl without a stake needs about 90 cm, and pumpkins grown in rows are given 120 cm or more. Figures are general starting points - follow local advice and your seed packet, since variety and climate change them." }));
 
       ws.appendChild(wrap);
     }
@@ -12140,66 +12201,366 @@ Lantern.chem = (function () {
 // ===========================================================================
 // ===========================================================================
 // MODULE: FARM_LESSONS - START
-// Depends: MATH_LESSONS
-// Exports: (none) -- registers farming lessons (keys farm_*)
+// Depends: MATH_LESSONS (Lantern.farmCrops, from FARMING, is read when present -- feature-detected)
+// Exports: (none) -- registers farming lessons (keys farm_*) and the words people ask with
 // ===========================================================================
+// The Farming audit (2026-12-01). The six lessons the tile had were read by
+// a checker that had not seen them written, against pages it opened; six
+// were added from pages a second reader opened; each figure was then read
+// again on its page. What was found wrong and is gone: manure as a compost
+// "green" with no word on germs; a hot pile "rots in weeks"; rotation by
+// leaf, fruit and root (tomato and squash in one group, potato in none);
+// marigolds among vegetables against nematodes; Bt crops "carry the
+// bacterium"; seed dried "in shade" only; US seed law given as everyone's.
+// Sources, in our own words (text is not copied; US government pages are
+// public domain, the extension services' pages are their universities'):
+//   compost: US EPA, Composting At Home; NC State Extension, Composting;
+//     University of Maryland Extension, How to Make Compost at Home;
+//     Clemson Home & Garden Information Center, Composting.
+//   manure: 7 CFR 205.203(c) (ecfr.gov) and USDA AMS, Soil Building -
+//     Manures & Composts (120 and 90 days; 131 to 170 F for 3 or 15 days,
+//     five turnings); University of Maine Extension bulletin 2510; Iowa
+//     State University Extension, Using Manure in the Home Garden;
+//     University of New Hampshire Extension, Guidelines for Using Animal
+//     Manures; Colorado State University Extension, Safe Food Facts for
+//     Community Gardens; Penn State Extension, Home Garden Food Safety; US
+//     CDC, pig roundworm poster.
+//   soil: Clemson HGIC, Soil Texture Analysis: the Jar Test; Colorado State
+//     Extension, Estimating Soil Texture; Oregon State and Mississippi State
+//     Extension on soil pH.
+//   cover and mulch: USDA People's Garden, Cover Crops and Crop Rotation;
+//     SARE, Building Soils for Better Crops, chapter 10; University of
+//     Minnesota Extension, Mulching.
+//   sowing: UMass Extension, Planting a Vegetable Garden; Virginia
+//     Cooperative Extension 426-316; UConn Home & Garden, Seed Starting;
+//     University of Vermont Extension, Hardening Off Transplants.
+//   watering: University of Minnesota, Iowa State, Clemson and Michigan
+//     State Extension (all four: about 1 inch a week).
+//   rotation: University of Wisconsin Extension, Using Crop Rotation in the
+//     Home Vegetable Garden; USDA People's Garden.
+//   companions: University of Minnesota Extension, Companion Planting;
+//     West Virginia University Extension; University of Florida IFAS NG045
+//     (marigolds and nematodes).
+//   pests: University of Wisconsin Extension (insect control; natural
+//     enemies); University of Missouri Extension (Bt); US EPA (Bt crops);
+//     USDA AMS, Organic Pest Management; Colorado State Extension
+//     (insecticidal soap); UConn (low-toxicity insecticides).
+//   pruning: USDA Forest Service, How to Prune Trees (public domain); Purdue
+//     Extension, Pruning the Home Orchard; New Mexico State University H327.
+//   seed: UMass, Colorado State, University of Minnesota and Virginia
+//     Extension on seed saving; University of Maryland Extension FS-1064
+//     and FS-1000 (seed law, US); University of Maine Extension bulletin
+//     2750 and University of Nebraska G2090 (storage life, sprouting test);
+//     UC Master Gardeners, Seed Viability; University of Illinois
+//     Extension, How to Save Seeds (isolation distances, a table it credits
+//     to Seed Savers Exchange).
+// Left out because no opened page gave it: amounts of lime or sulfur; a
+// home-made soap spray; thinning of row crops; pruning of fruit bushes;
+// human waste as fertiliser beyond "never" (see the lane's list).
+// Words in these lessons are other tiles' business too: Chat is sure of a
+// lesson by a rare word and by its title, so a long lesson can take a
+// question that is not its own. The first drafts did (found by the
+// catalog's calibration and Adam's set B replay): "(3 feet)" and "(2
+// inches)" took unit questions, so lengths are metric only; a title with
+// "safe food" took cooking chicken; "family" took a family's water;
+// "years" ten times in a list took a thermostat; two lessons that said
+// which pets' manure never to use took the rare word by which a dog bite
+// finds Bites and stings, so the word is not used here; "how deep", "off",
+// "out", "drink" and "plants" in a title each took something. Before
+// changing a title or adding a word: tests/farming.js (the guard) and
+// tests/bench_1257.js, and compare what Chat hands over before and after
+// for the catalog's labelled questions (tools/calibrate_catalog.js --wrong).
 (function () {
   var L = Lantern.mathLessons;
 
-  L.add("farm_soil", "Building healthy soil (compost)", "<p>Good soil is a living thing, and <b>compost</b> feeds " +
-    "it for free. Mix roughly <b>2-3 parts 'browns'</b> (dry leaves, straw, cardboard - the carbon) with " +
-    "<b>1 part 'greens'</b> (kitchen scraps, fresh grass, manure - the nitrogen), keep it damp like a wrung sponge, " +
-    "and turn it now and then for air.</p>" +
-    "<p>A hot pile (warm in the middle) rots in weeks and kills weed seeds; a cool pile takes months but works too. " +
-    "Finished compost is dark, crumbly and smells of earth. Dig it in to feed crops without buying fertiliser.</p>");
+  L.add("farm_soil", "Building healthy soil (compost)",
+    "<p>Good soil is a living thing, and <b>compost</b> feeds it for free.</p>" +
+    "<h3>To make a compost pile</h3>" +
+    "<ol>" +
+    "<li>Build it on a spot that drains well, about 1 metre each way. A pile that size holds its heat; a much smaller one stays cool and rots slowly.</li>" +
+    "<li>Mix <b>2 to 3 parts 'browns'</b> by volume (dry leaves, straw, torn cardboard, small twigs - the carbon) with <b>1 part 'greens'</b> (vegetable and fruit scraps, fresh grass, green garden waste - the nitrogen).</li>" +
+    "<li>Keep it as damp as a wrung-out sponge: add water when it is dry, more browns when it is wet and smells.</li>" +
+    "<li>Turn it with a fork about once a week, to let air in and bring the outside to the middle.</li>" +
+    "</ol>" +
+    "<h3>When compost is ready</h3>" +
+    "<p>A pile that is kept damp and turned is ready in about 3 to 5 months; a pile left alone can take a year. Finished compost is dark and crumbly and smells of earth. Spread it on the bed or dig it in.</p>" +
+    "<h3>Keep these out of the compost pile</h3>" +
+    "<ul>" +
+    "<li>meat, fish and bones; cheese and other dairy; fats and oils - they bring rats and other animals, and a home pile is not hot enough to break them down;</li>" +
+    "<li>droppings of pets and pigs, cat litter, and human waste or nappies - they carry germs and worms that people catch;</li>" +
+    "<li>diseased or pest-ridden plants, and weeds that have set seed;</li>" +
+    "<li>plants or grass sprayed with weedkiller - the weedkiller can stay in the compost and harm your crops;</li>" +
+    "<li>treated or painted wood.</li>" +
+    "</ul>" +
+    "<h3>Heat, germs and weed seeds</h3>" +
+    "<p>Only a pile that is hot right through - above about 55 to 60 &deg;C (131 to 140 &deg;F), for days - kills most germs and weed seeds. A well-kept pile can get there; a pile left to itself seldom does, and without a thermometer you cannot know. A cool pile still makes good compost, but it kills neither.</p>" +
+    "<p>So it is best to leave manure out of a home compost pile. If manure did go in, handle the compost as you would raw manure: see <b>Manure on food crops</b>.</p>");
 
-  L.add("farm_rotation", "Crop rotation", "<p>Never grow the same crop family in the same bed year after year. Pests " +
-    "and diseases that love one family build up in the soil, and each family drains different nutrients.</p>" +
-    "<p>Rotate through groups: <b>legumes</b> (beans, peas - they add nitrogen), <b>leaves</b> (cabbage, greens), " +
-    "<b>fruits</b> (tomato, pepper, squash), and <b>roots</b> (carrot, onion). Follow heavy feeders with legumes to " +
-    "refill the soil. A simple 3-4 year cycle keeps beds healthy.</p>");
+  L.add("farm_manure", "Manure on food crops: which, when, how long to wait",
+    "<p>Manure feeds the soil well. But fresh manure can carry germs that make people ill (Salmonella, E. coli, Listeria), and they can live in it for a year or longer. These rules keep them off what you grow to eat.</p>" +
+    "<h3>Rules for manure near crops you will eat</h3>" +
+    "<ul>" +
+    "<li><b>Whose manure.</b> Manure from farm livestock - cattle, horses, sheep, poultry - can be used with the care below. <b>Never use the droppings of pets (cats and other meat-eaters) or of pigs, or human waste,</b> in a vegetable garden or a compost pile. Pig manure can carry roundworm eggs, which live in soil for years.</li>" +
+    "<li><b>When.</b> The best time to dig in raw manure is after the harvest, at the end of the growing season. Do not put manure on once the garden is planted, and never lay raw manure beside growing plants.</li>" +
+    "<li><b>Wait before you harvest.</b> Leave at least <b>120 days</b> between digging in raw manure and harvesting any crop that grows in the soil or touches it (roots, potatoes, leafy greens, low squash and melons). Leave at least <b>90 days</b> for crops whose eaten part does not touch the soil (maize, tomatoes tied up a stake). If rain or watering splashes soil on to the part you eat, wait the 120. Manure that has only been left to age in a heap counts as raw.</li>" +
+    "<li><b>What counts as composted.</b> Manure is composted only when the pile has stayed at 55 to 77 &deg;C (131 to 170 &deg;F) for at least 3 days in a closed bin or an aired pile, or for at least 15 days in an open heap that was turned at least 5 times in those days. A home pile rarely does this. With no thermometer to prove it, treat the compost as raw manure and keep the waiting times.</li>" +
+    "<li><b>Hands.</b> After handling manure, compost or animals, wash your hands with soap for 20 seconds, between the fingers and under the nails.</li>" +
+    "<li><b>Rinse what you pick</b> in clean water before it is eaten, with nothing added to the water. Peeling lowers the risk further, and heat above all: see <b>Cooking food so it is safe</b> in Food.</li>" +
+    "<li>Do not eat anything that animal droppings have fallen on.</li>" +
+    "</ul>" +
+    "<h3>Weedkiller in manure</h3>" +
+    "<p>Manure from animals that ate hay or grass sprayed with weedkiller, and hay, straw or grass cuttings from sprayed fields, can carry the weedkiller into your beds, where it harms crops. Ask what the animals were fed and where the hay came from.</p>" +
+    "<h3>Where these figures are from</h3>" +
+    "<p>The 120 and 90 days and the compost temperatures are the United States rule for organic farms (7 CFR 205.203), which US extension services also give to home gardeners. It is a standard for farms, used here as the cautious measure.</p>");
 
-  L.add("farm_companion", "Companion planting", "<p>Some plants help each other. Growing them together saves space " +
-    "and cuts pests naturally.</p>" +
-    "<ul><li><b>Three Sisters:</b> maize gives beans a pole to climb, beans feed the soil with nitrogen, squash " +
-    "leaves shade out weeds.</li><li><b>Marigolds</b> near vegetables deter many pests and soil nematodes.</li>" +
-    "<li><b>Basil</b> with tomatoes; <b>onions/garlic</b> among carrots to confuse pests.</li></ul>" +
-    "<p>Mixing crops (instead of one big block) makes it harder for any one pest to spread.</p>");
+  L.add("farm_ground", "Knowing your soil",
+    "<p>Soil is made of sand (coarse, drains fast), silt (fine, like flour) and clay (finest, sticky, holds water). How much of each you have decides how the soil takes water and how it is worked. Two tests need no laboratory.</p>" +
+    "<h3>The jar test for sand, silt and clay</h3>" +
+    "<ol>" +
+    "<li>Take some soil and pick out stones, roots and leaves.</li>" +
+    "<li>Fill a tall, clear, straight-sided jar between a quarter and a third full of the soil.</li>" +
+    "<li>Add clean water until the jar is nearly full, leaving some air at the top.</li>" +
+    "<li>Put the lid on tight and shake hard until every lump has broken up and it is an even mud (this can take 10 to 15 minutes).</li>" +
+    "<li>Stand the jar on a level place. After <b>1 minute</b>, mark the top of what has settled: that is the <b>sand</b>.</li>" +
+    "<li>After <b>2 hours</b>, mark the top again: the new layer is the <b>silt</b>.</li>" +
+    "<li>When the water has cleared - usually 1 to 3 days, sometimes longer - mark the top again: the last layer is the <b>clay</b>.</li>" +
+    "<li>Measure the height of each layer and of all three together. Each layer's share is its height divided by the whole height, times 100.</li>" +
+    "</ol>" +
+    "<h3>The ribbon test by feel</h3>" +
+    "<ol>" +
+    "<li>Take a small handful of soil, add a little water and knead it until it is smooth, like putty.</li>" +
+    "<li>Squeeze it out between thumb and forefinger so that a ribbon of soil pushes up over the finger until it breaks under its own weight.</li>" +
+    "<li>A ribbon that breaks before 2.5 cm: sandy if it feels gritty, a medium soil with much silt if it does not.</li>" +
+    "<li>A ribbon of 2.5 to 5 cm: a medium soil if gritty, a fine one if not.</li>" +
+    "<li>A ribbon longer than 5 cm: a clay soil.</li>" +
+    "</ol>" +
+    "<h3>Sour or sweet soil (pH)</h3>" +
+    "<p>pH measures how acid or alkaline soil is, on a scale from 0 to 14; 7 is neutral, lower is acid, higher is alkaline. Most vegetables grow best between <b>pH 6 and 7</b>. Lime raises the pH and sulfur lowers it; work them in well before planting, in autumn if you can. How much to add depends on a test of your own soil - Lantern gives no amount.</p>");
 
-  L.add("farm_cover", "Cover crops and mulch", "<p>Bare soil is wasted and washes away. <b>Cover crops</b> - like " +
-    "clover, beans or rye grown between main crops - protect and feed the soil, and legume covers add free nitrogen. " +
-    "Cut them down and dig in as 'green manure' before they seed.</p>" +
-    "<p><b>Mulch</b> (straw, leaves, dried grass laid on top) keeps moisture in, blocks weeds, and slowly feeds the " +
-    "soil as it rots - less watering, less weeding.</p>");
+  L.add("farm_cover", "Cover crops and mulch",
+    "<p>Bare soil washes and blows away. <b>Cover crops</b> - clover, vetch, peas or rye grown between main crops - hold the soil against rain and wind (erosion), keep weeds down and loosen it. Cover crops that are legumes (clover, vetch, peas) also add nitrogen, as long as the right bacteria live on their roots (see <b>Crop rotation</b>).</p>" +
+    "<h3>Digging in a cover crop (green manure)</h3>" +
+    "<ul>" +
+    "<li>Cut the cover crop down and dig it in <b>before it sets seed</b>, or it sows itself where you do not want it.</li>" +
+    "<li>It is often wise to wait a week or two before sowing or planting the next crop.</li>" +
+    "<li>A grass such as rye that is cut late holds on to nitrogen as it rots: cut it young, or expect the next crop to need more feeding.</li>" +
+    "</ul>" +
+    "<h3>Mulch</h3>" +
+    "<p>Straw, dry leaves or dried grass laid on the soil about 5 to 10 cm deep keeps moisture in, blocks weeds and feeds the soil as it rots: less watering, less weeding.</p>" +
+    "<ul>" +
+    "<li>Lay grass cuttings in thin layers; a thick wet mat keeps air from the soil.</li>" +
+    "<li>Use straw without weed seeds in it.</li>" +
+    "<li>Never use grass or straw that was sprayed with weedkiller.</li>" +
+    "</ul>");
 
-  L.add("farm_seed", "Saving your own seed (seed sovereignty)", "<p>To grow food you can replant forever, the secret " +
-    "is the <b>kind</b> of seed you start with:</p>" +
-    "<ul><li><b>Open-pollinated / heirloom</b> varieties breed <b>true</b> - save their seed and next year's plants " +
-    "match the parents. <b>These are the seeds to save.</b></li>" +
-    "<li><b>F1 hybrids</b> grow well but their saved seed does <b>not</b> come true - the next crop is a mixed bag, so " +
-    "you must re-buy each year. Switch to open-pollinated to become independent.</li>" +
-    "<li><b>Patented / GMO</b> seed is legally restricted from saving. The path to seed freedom is simply to " +
-    "<b>choose open-pollinated public varieties from the start</b>, and join a local seed bank or exchange.</li></ul>" +
-    "<p><b>How to save seed:</b> pick your <b>healthiest, best</b> plants; let the fruit or pod ripen fully, past " +
-    "eating stage; scoop or thresh out the seed; clean it and <b>dry it thoroughly in shade</b>; store cool, dark and " +
-    "dry in a labelled jar with the date. Start with <b>self-pollinating</b> crops - beans, peas, tomatoes, lettuce - " +
-    "because they rarely cross and stay true easily.</p>" +
-    "<p>About 'sterile seed': fully sterile ('terminator') crops were developed but never sold commercially. In real " +
-    "life the barriers are hybrids and patents - both solved by growing open-pollinated varieties.</p>");
+  L.add("farm_sow", "Sowing seed, and hardening seedlings",
+    "<h3>How deep to sow</h3>" +
+    "<p>Sow a seed about twice as deep as the seed is wide, and no more than about 4 times. Most small seeds go 6 to 13 mm deep (0.6 to 1.3 cm); very fine seed such as lettuce is barely covered; large seeds such as beans, peas and maize go deeper, about 2.5 cm. Sown too deep, a seed may not come up. The table <b>Common crops: spacing, depth and days</b> has figures for single crops, and your seed packet knows your variety best.</p>" +
+    "<h3>Sown in place, or started in a tray</h3>" +
+    "<p>Beans, peas, maize, squash, carrots and other roots are usually sown in the ground where they will grow. Tomatoes, peppers and cabbages are usually started in a tray or a seedbed and moved to the garden as young plants (seedlings).</p>" +
+    "<h3>Hardening off seedlings before they go out</h3>" +
+    "<p>A seedling raised under cover is soft: full sun, wind and cold nights can kill it when it is moved to the garden. Harden it first.</p>" +
+    "<ol>" +
+    "<li>One to two weeks before planting out, start putting the seedlings outside for part of each day.</li>" +
+    "<li>Leave them out a little longer each day, in more sun and wind.</li>" +
+    "<li>By the end they stay out day and night, unless frost is expected.</li>" +
+    "</ol>" +
+    "<h3>Planting out (transplanting)</h3>" +
+    "<ol>" +
+    "<li>Choose a cloudy day, or the late afternoon when the sun is past its height.</li>" +
+    "<li>Water the seedlings about an hour before you lift them.</li>" +
+    "<li>Set each plant in its hole, pour in water before the hole is quite filled, then fill it and press the soil firmly round the roots.</li>" +
+    "<li>Give each plant about a litre of water, and water again on each sunny day for the first week.</li>" +
+    "</ol>");
 
-  L.add("farm_pest", "Natural pest control (without engineered seed)", "<p>You can protect crops from insects " +
-    "<b>without</b> buying seed engineered to contain insecticide. Organic growing uses <b>Integrated Pest " +
-    "Management</b> - many small tools instead of one:</p>" +
-    "<ul><li><b>Invite helpers:</b> ladybirds, lacewings and birds eat pests - grow flowers to attract them.</li>" +
-    "<li><b>Barriers:</b> netting or row covers keep insects off; collars stop cutworms.</li>" +
-    "<li><b>Companion &amp; trap crops:</b> marigold and basil repel; a sacrificial 'trap' plant lures pests away.</li>" +
-    "<li><b>Bt spray:</b> the very same natural bacterium (<i>Bacillus thuringiensis</i>) that engineered crops carry " +
-    "is sold as an <b>organic-approved spray</b>. Spray it only when caterpillars appear - it targets them, then " +
-    "breaks down in sunlight. Same protection, no patented seed.</li>" +
-    "<li><b>Neem oil</b> and <b>insecticidal soap</b> for soft-bodied pests; <b>hand-picking</b> for large ones.</li>" +
-    "<li><b>Rotate crops</b> so pests never settle in one place.</li></ul>" +
-    "<p>An engineered 'Bt crop' puts the toxin in every cell all season long; the organic way applies the same idea " +
-    "only when it is needed - cheaper, seed-independent, and gentler on the helpful insects.</p>");
+  L.add("farm_water", "Irrigation: how much, how often",
+    "<p>A vegetable garden needs about <b>25 mm of water a week</b>, rain and watering together. That is about 25 litres on every square metre of bed. The Weather tile shows how to measure what the sky gave.</p>" +
+    "<h3>How and when to water</h3>" +
+    "<ul>" +
+    "<li><b>Deep and seldom, not little and often.</b> One thorough watering a week is better than frequent light watering: slow, deep watering makes roots go down, and deep roots stand dry weather. The aim is soil that is moist 15 to 20 cm down.</li>" +
+    "<li><b>Sandy soil</b> drains fast and may need watering twice a week.</li>" +
+    "<li><b>Young plants and new transplants</b> are the exception: their roots are short, so they need a little water often until they have taken hold.</li>" +
+    "<li><b>Water the soil, not the leaves.</b> Roots take up the water; leaves kept dry take less disease.</li>" +
+    "<li><b>Water in the morning</b> rather than the evening, so that leaves which do get wet dry quickly. A plant that is wilting in the heat is watered at once, whatever the hour.</li>" +
+    "<li><b>Feel before you water.</b> Dig a finger or a trowel 5 cm into the soil. Dry there: water. Moist there: wait. Do not wait for the plants to wilt.</li>" +
+    "<li><b>Mulch</b> (straw, dry leaves) on the soil keeps the water in.</li>" +
+    "</ul>");
+
+  L.add("farm_rotation", "Crop rotation",
+    "<p>Do not grow the same crop, or its close relations, in the same bed year after year. Their diseases and pests build up in the soil, and each crop draws its own nutrients from it.</p>" +
+    "<h3>Rotate by related crops, not by the part you eat</h3>" +
+    "<p>Related crops share their diseases. The groups:</p>" +
+    "<ul>" +
+    "<li><b>nightshades:</b> tomato, pepper, chilli, potato, eggplant;</li>" +
+    "<li><b>gourds:</b> squash, pumpkin, cucumber, melon;</li>" +
+    "<li><b>cabbage kin:</b> cabbage, kale, broccoli, turnip, radish;</li>" +
+    "<li><b>onion kin:</b> onion, garlic, leek;</li>" +
+    "<li><b>carrot kin:</b> carrot, parsnip, parsley;</li>" +
+    "<li><b>legumes:</b> beans, peas.</li>" +
+    "</ul>" +
+    "<h3>How many years between</h3>" +
+    "<p>Potatoes do not follow tomatoes, and cucumbers do not follow squash. Grow one group on the same ground no more than once every <b>3 to 4 years</b>. In a small garden that is hard to reach: even moving a group to a bed where it did not grow last year helps.</p>" +
+    "<h3>Beans, peas and nitrogen</h3>" +
+    "<p>Legumes (beans, peas, clover) take nitrogen from the air with the help of bacteria that live in lumps on their roots. The bacteria must be there: where that legume has not grown before, seed is coated with them (an inoculant) before sowing.</p>");
+
+  L.add("farm_companion", "Companion planting",
+    "<p>Some plants grown together help each other, or simply use the space better. Much that is said of companion plants is tradition that has not held up when tested, so trust what you see in your own beds.</p>" +
+    "<h3>Pairings, and what is known of each</h3>" +
+    "<ul>" +
+    "<li><b>Three Sisters:</b> maize gives climbing beans a pole, the beans take nitrogen from the air, and the broad leaves of squash shade out weeds.</li>" +
+    "<li><b>Basil</b> grown next to tomatoes may help the tomatoes grow.</li>" +
+    "<li><b>Flowers</b> near the vegetables feed ladybirds, hoverflies and other insects that eat pests.</li>" +
+    "<li><b>Marigolds:</b> a few marigolds dotted among vegetables do not rid the soil of root nematodes. A whole bed of marigolds grown thick for at least two months <i>before</i> the crop can lower some kinds of nematode, with some kinds of marigold. What they do against insects is not settled.</li>" +
+    "<li><b>Onions or garlic among carrots</b> is an old pairing said to keep carrot fly away; treat it as tradition, not as protection.</li>" +
+    "</ul>");
+
+  L.add("farm_pest", "Natural pest control (without engineered seed)",
+    "<p>You can protect crops from insects <b>without</b> buying seed engineered to make its own insecticide. Use many small tools together, and a spray only last.</p>" +
+    "<h3>Before any spray</h3>" +
+    "<ul>" +
+    "<li><b>Invite helpers:</b> ladybirds and lacewings eat aphids (greenfly, blackfly) and other pests; grown ladybirds also feed at flowers, so grow flowers near the crops.</li>" +
+    "<li><b>Barriers:</b> a light cloth (row cover) over the bed keeps insects off; a collar round a young stem stops cutworms.</li>" +
+    "<li><b>Hand-picking</b> for large pests that are easy to see.</li>" +
+    "<li><b>Trap crops:</b> a plant the pest likes better, grown beside the crop, draws it away.</li>" +
+    "<li><b>Rotate crops</b> so that a pest does not find its food in the same place next year.</li>" +
+    "</ul>" +
+    "<h3>Sprays allowed in organic growing</h3>" +
+    "<ul>" +
+    "<li>Read the label of any spray and follow it exactly.</li>" +
+    "<li><b>Bt</b> (<i>Bacillus thuringiensis</i>) is a soil bacterium sold as a spray. The kind for caterpillars is Bt <i>kurstaki</i>. The caterpillar must eat it, and it works best on young ones that are feeding. Sunlight breaks it down quickly, so spray in the evening or on a cloudy day, and again if new caterpillars come.</li>" +
+    "<li><b>Insecticidal soap</b> works on small soft-bodied pests - aphids, mealybugs, spider mites - and only where the spray touches the pest, so wet both sides of the leaf. Some plants are scorched by soap; try it on a small part first.</li>" +
+    "<li><b>Neem oil</b> is also used on soft-bodied pests.</li>" +
+    "<li>Soap can kill bees it is sprayed on. Do not spray soap or neem oil on plants that are in flower. Spray late in the evening, when bees are not about.</li>" +
+    "<li>Insecticidal soap is made for plants. Household soap, detergent and cleaning liquids are not the same thing, and extension services say not to use them as a spray.</li>" +
+    "</ul>" +
+    "<h3>About Bt crops</h3>" +
+    "<p>They are engineered to carry a gene from the same bacterium, so that the plant itself makes the protein that kills certain pests. The spray puts that protein on the leaf only when and where you choose, and needs no patented seed.</p>");
+
+  L.add("farm_prune", "Pruning trees",
+    "<p>Pruning takes out wood so that a tree is safe, healthy and well shaped - in that order.</p>" +
+    "<h3>When to prune</h3>" +
+    "<p>Dead branches can come off at any time of year. Other pruning is best done while the tree is dormant - in late winter, before growth begins - when its shape is easy to see and disease is least likely to be carried on the blade.</p>" +
+    "<h3>What to remove, in this order</h3>" +
+    "<ol>" +
+    "<li>dead, broken and diseased branches;</li>" +
+    "<li>a branch that rubs on or crosses another;</li>" +
+    "<li>on a fruit tree, the straight soft shoots that rise from the branches (water sprouts) and weak, low, shaded branches.</li>" +
+    "</ol>" +
+    "<h3>How much to take</h3>" +
+    "<p>Take <b>no more than a quarter</b> of the living branches at one time, and do not take several large branches from one place in one season: that can weaken or kill the tree.</p>" +
+    "<h3>Where to cut</h3>" +
+    "<p>Where a branch joins the trunk there is a raised ridge of bark above it and a swollen collar round its base. Cut just outside the ridge and the collar, sloping down and away from the trunk. Do not cut into them. To shorten a branch, cut just beyond a bud or side branch that points the way you want the new growth to go.</p>" +
+    "<h3>A heavy branch: three cuts</h3>" +
+    "<p>A branch too heavy to hold with one hand tears the bark as it falls. Take it in three cuts.</p>" +
+    "<ol>" +
+    "<li>A shallow cut upward from beneath the branch, a little way out from the collar.</li>" +
+    "<li>A cut right through the branch from the top, further out than the first, leaving a short stub.</li>" +
+    "<li>The last cut takes off the stub just outside the ridge and the collar.</li>" +
+    "</ol>" +
+    "<h3>Tools and wounds</h3>" +
+    "<p>Tools clean and sharp. Where disease could be carried from a sick tree to a healthy one, clean the blade before each branch: dip it in 70 per cent alcohol, or in 1 part household bleach to 9 parts water, for a minute or two if you can, and wipe off the wood. Bleach eats metal, so wash the tools with soap and water afterwards. Paint or dressing on the wound is usually not needed and can do harm.</p>" +
+    "<h3>Leave to a trained person</h3>" +
+    "<p>Never prune a tree that touches or is near electric wires: that is for the electricity company. Large branches high in a tree are also work for a trained person.</p>");
+
+  L.add("farm_seed", "Saving your own seed (seed sovereignty)",
+    "<p>To grow food you can replant for ever, the secret is the <b>kind</b> of seed you start with.</p>" +
+    "<h3>Which seed can be saved</h3>" +
+    "<ul>" +
+    "<li><b>Open-pollinated / heirloom</b> varieties breed <b>true</b> - save their seed and next year's plants match the parents, as long as they did not cross with another variety. <b>These are the seeds to save.</b></li>" +
+    "<li><b>F1 hybrids</b> grow well but their saved seed does <b>not</b> come true - the next crop is a mixed bag, so the seed must be bought again each year.</li>" +
+    "<li><b>Seed under a patent or a contract.</b> In the United States the seed of a patented variety may not be saved for planting, and the agreement that comes with bought seed can forbid saving it. Other countries have their own law. The way round both is to <b>start from open-pollinated public varieties</b>, and to join a local seed bank or exchange.</li>" +
+    "</ul>" +
+    "<h3>How to save seed</h3>" +
+    "<ol>" +
+    "<li>Start with crops that pollinate themselves - <b>beans, peas, tomatoes, lettuce</b>. They seldom cross, so they stay true easily. Still keep two varieties of one crop apart, with at least a few rows of another crop between them.</li>" +
+    "<li>Choose your <b>healthiest, best</b> plants. Never save seed from a diseased plant: many plant diseases travel in or on the seed and come back with it.</li>" +
+    "<li>Let the fruit or pod ripen fully on the plant, past the stage for eating.</li>" +
+    "<li>Take out the seed and clean it.</li>" +
+    "<li>Dry it thoroughly out of direct sun, and never hotter than about 35 &deg;C (96 &deg;F).</li>" +
+    "<li>Store it cool, dark and dry in a sealed jar, labelled with the variety and the date.</li>" +
+    "</ol>" +
+    "<p><b>Keeping and testing seed</b> has the details: how long seed lasts, tomato seed, a sprouting test, and how far apart crops must be so they do not cross.</p>" +
+    "<h3>About 'sterile seed'</h3>" +
+    "<p>Seed made so that the next generation cannot sprout ('terminator' seed) was developed but never sold. In real life the barriers are hybrids, patents and contracts - all met by growing open-pollinated varieties.</p>");
+
+  L.add("farm_seedkeep", "Keeping and testing seed",
+    "<p>Seed is alive. It lasts longest <b>dry and cool</b>.</p>" +
+    "<h3>Drying and storing seed</h3>" +
+    "<ol>" +
+    "<li>Dry seed as quickly as you can, but never hotter than about 35 &deg;C (96 &deg;F) and not in direct sun.</li>" +
+    "<li>Put large seed in an airtight container such as a glass jar with a tight lid; small seed in paper envelopes inside it.</li>" +
+    "<li>Label each lot with the crop, the variety and the year.</li>" +
+    "<li>Keep it in the coolest, driest, darkest place you have. The ideal is 0 to 5 &deg;C (32 to 41 &deg;F), as in a refrigerator, in a sealed jar.</li>" +
+    "</ol>" +
+    "<h3>How many years seed lasts, kept cool and dry</h3>" +
+    "<p>Two tables were read; where they differ both figures are given. It is safest to sow saved seed the next year.</p>" +
+    "<ul>" +
+    "<li>onion: 1 to 2</li>" +
+    "<li>maize (sweet corn): 1 to 2</li>" +
+    "<li>pepper: 2 to 4</li>" +
+    "<li>bean: 3</li>" +
+    "<li>pea: 3</li>" +
+    "<li>carrot: 3</li>" +
+    "<li>tomato: 3 to 4</li>" +
+    "<li>squash: 4 to 5</li>" +
+    "<li>cabbage: 4 to 5</li>" +
+    "<li>lettuce: 5</li>" +
+    "</ul>" +
+    "<h3>Cleaning tomato seed</h3>" +
+    "<p>Tomato seed has a jelly round it that is rotted off first.</p>" +
+    "<ol>" +
+    "<li>Take fully ripe fruit from a healthy plant. Squeeze the seeds and their jelly into a jar and add a little water.</li>" +
+    "<li>Leave it 2 to 4 days, stirring once a day. It will ferment.</li>" +
+    "<li>Good seed sinks. Pour off the pulp and the seeds that float, add clean water and pour off again until the seed is clean.</li>" +
+    "<li>Spread the seed one layer deep on paper or a screen, in a cool airy place, and dry it for about two weeks.</li>" +
+    "</ol>" +
+    "<h3>A sprouting test for old seed</h3>" +
+    "<ol>" +
+    "<li>Count out 25 seeds (or 50 or 100 if the seed is small and you have plenty).</li>" +
+    "<li>Lay them on a damp paper towel or cloth, roll it up, and put it in a bag or a covered dish so that it stays damp.</li>" +
+    "<li>Keep it warm, about 21 to 24 &deg;C (70 to 75 &deg;F).</li>" +
+    "<li>After 7 days unroll it and count the seeds that have sprouted. Slow seed is given up to 2 or 3 weeks before the last count.</li>" +
+    "<li>Sprouted seeds divided by seeds counted, times 100, is the percentage that grows.</li>" +
+    "<li>If few sprout, sow more thickly. Seed that sprouts poorly is often weaker in the soil too, so replace it when you can.</li>" +
+    "</ol>" +
+    "<h3>How far apart to keep varieties so they do not cross</h3>" +
+    "<p>Maize is pollinated by the wind; squash, pumpkin, cucumber and melon by insects; and cabbage and its kin cross easily. Two varieties of one of these, flowering near each other, give mixed seed. These distances between two varieties are from one seed-savers' table; other sources ask for more.</p>" +
+    "<ul>" +
+    "<li>bean, pea, lettuce varieties: 3 to 6 metres between them</li>" +
+    "<li>tomato varieties: 3 to 15 metres</li>" +
+    "<li>pepper varieties: about 90 to 490 metres</li>" +
+    "<li>maize, squash, cabbage varieties: about 250 to 800 metres</li>" +
+    "</ul>");
+
+  // The tile's crop table as a lesson, so that Chat and the AI can read it
+  // (LESSON: farm_crops). Made from the tile's own rows: one table, said once.
+  var CR = window.Lantern.farmCrops;
+  if (CR && CR.length) {
+    L.add("farm_crops", "Common crops: spacing, depth and days",
+      "<p>General figures for a bed where plants stand the same distance apart each way. Variety and climate change them: " +
+      "your seed packet and local growers know best. To count the plants a bed holds: <code>=PLANTS(length_m, width_m, spacing_cm)</code>.</p><ul>" +
+      CR.map(function (c) {
+        return "<li><b>" + c[0] + ":</b> " + c[1] + " cm apart; sown " + (window.Lantern.farmCropDepth ? window.Lantern.farmCropDepth(c[2]) : c[2]) + " deep; " + c[3] + " days from " + c[4] + " to harvest</li>";
+      }).join("") + "</ul>" +
+      "<p>Tomato, pepper and cabbage are sown first in a tray or seedbed and planted out as young plants; their days count from planting out. " +
+      "A tomato left to sprawl without a stake needs about 90 cm, and pumpkins grown in rows are given 120 cm or more.</p>");
+  }
+  var WORDS = {
+    farm_soil: "compost heap, browns and greens, kitchen scraps",
+    farm_manure: "dung, muck, droppings, cow manure, horse manure, human waste",
+    farm_ground: "dirt, earth, sand, silt, clay, loam, jar test, ribbon test, acid soil, soil pH, lime",
+    farm_cover: "green manure, bare soil, clover, rye, straw, grass clippings, erosion",
+    farm_sow: "sowing depth, seedlings, transplanting, hardening off",
+    farm_water: "wilting, mulch",
+    farm_rotation: "potatoes after tomatoes, nightshades, legumes, nitrogen",
+    farm_companion: "three sisters (maize, beans, squash), marigold, basil, nematodes",
+    farm_pest: "aphids, greenfly, blackfly, caterpillars, cutworms, Bt, neem, row cover, ladybirds",
+    farm_prune: "pruning, heavy branch, branch collar, fruit tree",
+    farm_seed: "heirloom, open-pollinated, F1 hybrid, patented seed, seed bank",
+    farm_seedkeep: "seed viability, germination test, cross-pollination, isolation distance",
+    farm_crops: "plant spacing, sowing depth, days to harvest"
+  };
+  if (L.about) for (var k in WORDS) if (WORDS.hasOwnProperty(k) && L.get(k)) L.about(k, WORDS[k]);
 })();
 // ===========================================================================
 // MODULE: FARM_LESSONS - END
@@ -12211,13 +12572,26 @@ Lantern.chem = (function () {
 // ===========================================================================
 // =PLANTS(length_m, width_m, spacing_cm) -> how many plants fit in a bed on a
 // square grid at that spacing. Reuses the same FORMULA boundary as the others.
+// The Farming audit (2026-12-01): a side that is a whole number of spacings
+// counts them all. =PLANTS(0.3,1,10) gave 20, not 30: 0.3/0.1 is
+// 2.9999999999999996 in binary floating point and was rounded down to 2.
+// The division is now done in centimetres, with a hair (growing with the
+// count) allowed before rounding down. A negative length or width is an
+// error, as it is in the tile; it gave 0.
 (function () {
   if (!(window.Lantern.formula && Lantern.formula.register)) return;
-  function n(x) { var v = (typeof x === "number") ? x : parseFloat(x); if (isNaN(v)) throw new Error("number expected"); return v; }
+  // a figure is read whole or not at all: "40cm" was read as 40 and "3,5" as 3 (a reviewer's cases)
+  var NUM = /^\s*[+]?([0-9]+[.]?[0-9]*|[.][0-9]+)(e[+-]?[0-9]+)?\s*$/i;
+  function n(x) { var v = (typeof x === "number") ? x : (typeof x === "string" && NUM.test(x)) ? parseFloat(x) : NaN; if (isNaN(v)) throw new Error("number expected"); return v; }
+  function fit(lenM, spacingCm) { var q = lenM * 100 / spacingCm; return Math.max(0, Math.floor(q + 1e-9 * Math.max(1, q))); }
   Lantern.formula.register("PLANTS", function (a) {
-    var l = n(a[0]), w = n(a[1]), sm = n(a[2]) / 100;
-    if (sm <= 0) throw new Error("spacing must be > 0");
-    return Math.max(0, Math.floor(l / sm)) * Math.max(0, Math.floor(w / sm));
+    var l = n(a[0]), w = n(a[1]), s = n(a[2]);
+    if (s <= 0) throw new Error("spacing must be > 0");
+    if (l < 0 || w < 0) throw new Error("length and width cannot be negative");
+    if (a.length > 3) throw new Error("PLANTS takes a length, a width and a spacing (a decimal is written with a point)");
+    var t = fit(l, s) * fit(w, s);
+    if (!isFinite(t)) throw new Error("too many to count");
+    return t;
   });
 })();
 // ===========================================================================
@@ -12252,20 +12626,30 @@ Lantern.chem = (function () {
 // ===========================================================================
 (function () {
   Lantern.guide.add("farming", "Farming - Help & Tutorial", [
-    ["What's here", "<p>Practical organic growing for low cost and independence: building soil with compost, crop " +
-      "rotation, companion planting, cover crops and mulch, saving your own seed, and controlling pests naturally.</p>"],
-    ["Seed independence", "<p>The <b>Saving your own seed</b> lesson explains the key to never having to re-buy: grow " +
-      "<b>open-pollinated (heirloom)</b> varieties, which breed true and can be saved year after year. F1 hybrids and " +
-      "patented seed cannot be saved reliably - open-pollinated seed and local seed banks are the way to stay free of " +
-      "them.</p>"],
+    ["What's here", "<p>Practical growing for low cost and independence, in three groups. <b>Soil:</b> compost, manure on " +
+      "food crops, knowing your soil, cover crops and mulch. <b>Growing:</b> sowing and transplanting, watering, crop " +
+      "rotation, companion planting, natural pest control, pruning trees. <b>Seed:</b> saving your own seed, and keeping " +
+      "and testing it. Tap a topic to open its lesson; every lesson has Print.</p>"],
+    ["Manure on food crops", "<p>Read <b>Manure on food crops</b> before manure goes near anything you will eat: which " +
+      "animals' manure may be used at all, how long to wait between manure and harvest, and why compost from a home pile " +
+      "is handled as raw manure.</p>"],
+    ["Seed independence", "<p>The <b>Saving your own seed</b> lesson explains the key to never having to buy seed again: " +
+      "grow <b>open-pollinated (heirloom)</b> varieties, which breed true and can be saved year after year. Seed saved " +
+      "from F1 hybrids does not come true, and patented seed may not legally be saved where patent law holds - two " +
+      "different reasons, and open-pollinated seed and local seed banks answer both.</p>"],
     ["Pest control without engineered seed", "<p>The <b>Natural pest control</b> lesson shows how to protect crops " +
-      "without seed engineered to contain insecticide - including the fact that <i>Bacillus thuringiensis</i> (Bt), the " +
-      "same agent used in those crops, is available as an <b>organic-approved spray</b> you apply only when needed.</p>"],
+      "without seed engineered to make its own insecticide - helpers, barriers, hand-picking and rotation first, and a " +
+      "spray such as <i>Bacillus thuringiensis</i> (Bt) only when it is needed, by its label.</p>"],
     ["The calculator", "<p><b>How many plants fit?</b> - enter your bed's length and width in metres and the spacing " +
-      "in centimetres, and it tells you how many plants fit and how many rows. The same works in a spreadsheet: " +
-      "<code>=PLANTS(length_m, width_m, spacing_cm)</code>.</p>"],
-    ["Crop guide", "<p>The table gives general spacing, planting depth and days-to-harvest for common crops. Treat " +
-      "these as starting points - your seed packet and local growers know your variety and climate best.</p>"]
+      "in centimetres, and it tells you how many plants fit and how many rows, with plants the same distance apart each " +
+      "way. The same works in a spreadsheet: <code>=PLANTS(length_m, width_m, spacing_cm)</code>.</p>"],
+    ["Crop guide", "<p>The table gives general spacing, sowing depth and days to harvest for common crops, and says " +
+      "whether the days count from sowing or from planting out. Treat these as starting points - your seed packet and " +
+      "local growers know your variety and climate best. Chat can read the same table: ask it how far apart to plant " +
+      "a crop.</p>"],
+    ["Where the figures come from", "<p>The lessons were checked against pages of the US Department of Agriculture, " +
+      "the US Environmental Protection Agency, the US Forest Service and university extension services, opened and " +
+      "read on 2026-12-01. They are general guidance, not a substitute for a grower who knows your land.</p>"]
   ]);
 })();
 // ===========================================================================
@@ -80501,7 +80885,7 @@ Lantern.RFB = (function () {
   // change to route()). The review of 1.24.38: a recipe card was right 88 times in 100, but the place cards, picked on
   // "north", "west" or "how far ... from the well", far less often -- the shelf a kind of evidence names is counted too.
   // CALIBRATION - START
-  var SURETY = {"about": [7, 8], "about@0.1": [7, 8], "card-many": [9, 11], "card-many@4.2": [1, 1], "card-many@5.2": [2, 2], "card-many@5.3": [0, 2], "card-many@6.1": [6, 6], "card-one": [158, 177], "card-one@2.1": [17, 17], "card-one@4.1": [21, 23], "card-one@4.2": [15, 15], "card-one@5.1": [9, 9], "card-one@5.2": [21, 21], "card-one@5.3": [10, 10], "card-one@6.3": [5, 5], "card-one@6.4": [15, 18], "card-one@7.1": [23, 29], "card-one@7.3": [10, 10], "card-one@9.3": [12, 20], "func": [22, 57], "func@3.3": [4, 21], "func@5.1": [9, 11], "func@5.2": [0, 3], "func@5.3": [0, 1], "func@7.1": [2, 3], "func@7.3": [4, 7], "func@8.3": [3, 3], "func@9.3": [0, 8], "guard": [7, 8], "guard@6.1": [6, 7], "guard@7.1": [1, 1], "health": [37, 45], "health@6.1": [25, 31], "health@6.2": [6, 8], "health@6.3": [6, 6], "lantern-named": [9, 11], "lantern-named@0.1": [9, 11], "lesson-howto": [38, 46], "lesson-howto@0.1": [1, 4], "lesson-howto@0.3": [1, 1], "lesson-howto@1.2": [0, 1], "lesson-howto@2.3": [2, 2], "lesson-howto@3.1": [7, 7], "lesson-howto@4.1": [1, 1], "lesson-howto@5.2": [1, 1], "lesson-howto@5.4": [1, 2], "lesson-howto@6.2": [10, 11], "lesson-howto@6.4": [8, 9], "lesson-howto@8.3": [1, 2], "lesson-howto@8.4": [3, 3], "lesson-howto@9.3": [2, 2], "lesson-other": [70, 108], "lesson-other@0.1": [0, 11], "lesson-other@1.2": [1, 1], "lesson-other@2.3": [1, 2], "lesson-other@3.1": [3, 9], "lesson-other@4.1": [0, 1], "lesson-other@5.1": [2, 2], "lesson-other@5.2": [5, 11], "lesson-other@5.3": [9, 9], "lesson-other@5.4": [5, 10], "lesson-other@5.5": [5, 5], "lesson-other@5.6": [6, 6], "lesson-other@6.1": [8, 11], "lesson-other@6.2": [7, 7], "lesson-other@6.3": [3, 3], "lesson-other@6.4": [2, 5], "lesson-other@8.3": [2, 3], "lesson-other@8.4": [6, 7], "lesson-other@9.1": [2, 2], "lesson-other@9.3": [3, 3], "letters": [3, 4], "letters@3.3": [3, 4], "make-many": [8, 14], "make-many@3.2": [2, 6], "make-many@7.2": [2, 4], "make-many@8.1": [1, 1], "make-many@9.2": [3, 3], "make-one": [140, 158], "make-one@0.3": [23, 27], "make-one@2.2": [14, 15], "make-one@3.2": [29, 31], "make-one@7.2": [19, 21], "make-one@8.1": [15, 15], "make-one@8.2": [6, 6], "make-one@9.1": [12, 12], "make-one@9.2": [22, 31], "nothing": [106, 221], "numbers": [34, 97], "numbers@2.1": [3, 4], "numbers@4.1": [20, 82], "numbers@4.2": [2, 2], "numbers@7.1": [9, 9], "puzzle": [19, 19], "puzzle@1.1": [19, 19]};
+  var SURETY = {"about": [7, 8], "about@0.1": [7, 8], "card-many": [9, 11], "card-many@4.2": [1, 1], "card-many@5.2": [2, 2], "card-many@5.3": [0, 2], "card-many@6.1": [6, 6], "card-one": [158, 177], "card-one@2.1": [17, 17], "card-one@4.1": [21, 23], "card-one@4.2": [15, 15], "card-one@5.1": [9, 9], "card-one@5.2": [21, 21], "card-one@5.3": [10, 10], "card-one@6.3": [5, 5], "card-one@6.4": [15, 18], "card-one@7.1": [23, 29], "card-one@7.3": [10, 10], "card-one@9.3": [12, 20], "func": [22, 57], "func@3.3": [4, 21], "func@5.1": [9, 11], "func@5.2": [0, 3], "func@5.3": [0, 1], "func@7.1": [2, 3], "func@7.3": [4, 7], "func@8.3": [3, 3], "func@9.3": [0, 8], "guard": [7, 8], "guard@6.1": [6, 7], "guard@7.1": [1, 1], "health": [35, 43], "health@6.1": [25, 31], "health@6.2": [4, 6], "health@6.3": [6, 6], "lantern-named": [9, 11], "lantern-named@0.1": [9, 11], "lesson-howto": [40, 47], "lesson-howto@0.1": [1, 3], "lesson-howto@0.3": [1, 1], "lesson-howto@1.2": [0, 1], "lesson-howto@2.3": [2, 2], "lesson-howto@3.1": [7, 7], "lesson-howto@4.1": [1, 1], "lesson-howto@5.2": [1, 1], "lesson-howto@5.4": [1, 2], "lesson-howto@6.2": [11, 12], "lesson-howto@6.4": [9, 10], "lesson-howto@8.3": [1, 2], "lesson-howto@8.4": [3, 3], "lesson-howto@9.3": [2, 2], "lesson-other": [73, 113], "lesson-other@0.1": [0, 11], "lesson-other@1.2": [1, 1], "lesson-other@2.3": [1, 2], "lesson-other@3.1": [3, 9], "lesson-other@4.1": [0, 1], "lesson-other@5.1": [2, 2], "lesson-other@5.2": [5, 11], "lesson-other@5.3": [9, 9], "lesson-other@5.4": [5, 10], "lesson-other@5.5": [5, 5], "lesson-other@5.6": [6, 6], "lesson-other@6.1": [8, 11], "lesson-other@6.2": [7, 7], "lesson-other@6.3": [3, 3], "lesson-other@6.4": [5, 10], "lesson-other@8.3": [2, 3], "lesson-other@8.4": [6, 7], "lesson-other@9.1": [2, 2], "lesson-other@9.3": [3, 3], "letters": [3, 4], "letters@3.3": [3, 4], "make-many": [8, 14], "make-many@3.2": [2, 6], "make-many@7.2": [2, 4], "make-many@8.1": [1, 1], "make-many@9.2": [3, 3], "make-one": [140, 158], "make-one@0.3": [23, 27], "make-one@2.2": [14, 15], "make-one@3.2": [29, 31], "make-one@7.2": [19, 21], "make-one@8.1": [15, 15], "make-one@8.2": [6, 6], "make-one@9.1": [12, 12], "make-one@9.2": [22, 31], "nothing": [105, 217], "numbers": [34, 97], "numbers@2.1": [3, 4], "numbers@4.1": [20, 82], "numbers@4.2": [2, 2], "numbers@7.1": [9, 9], "puzzle": [19, 19], "puzzle@1.1": [19, 19]};
   // CALIBRATION - END
   // pct(ev, shelf): the kind's (right + 1) / (asked + 2); with a shelf, its own count, drawn toward the kind's by ten
   // questions' weight (a shelf seen twice is mostly the kind's; seen forty times, mostly its own -- the second review:

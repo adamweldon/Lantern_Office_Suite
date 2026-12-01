@@ -307,8 +307,14 @@ function all(root, sel) { return Array.prototype.slice.call(root.querySelectorAl
   S.entries().filter(function (e) { return e.kind === "lesson"; }).forEach(function (e) {
     var p = S.passages("how do I " + e.title, e.title, { detail: true, max: 1 })[0];
     if (!p || p.key !== e.id) return;
-    var allItems = e.text.filter(function (u) { return /^\u2022 /.test(u.t); }).length, gotItems = (p.text.match(/^\u2022 /gm) || []).length;
-    if (gotItems > 0 && gotItems < allItems) partly.push(e.id + " " + gotItems + "/" + allItems);
+    // (the Farming audit, 2026-12-01) a lesson can hold several lists, each under its own heading: each list is
+    // whole or absent. Counting every item of the lesson as one list called a lesson cut when one whole list of
+    // its two was given.
+    var runs = [], run = null;
+    e.text.forEach(function (u) { if (/^\u2022 /.test(u.t)) { if (!run) { run = []; runs.push(run); } run.push(u.t); } else run = null; });
+    var lines = {};
+    p.text.split("\n").forEach(function (ln) { lines[ln] = 1; });
+    runs.forEach(function (r, n) { var got = r.filter(function (t) { return lines[t]; }).length; if (got > 0 && got < r.length) partly.push(e.id + " list " + (n + 1) + ": " + got + "/" + r.length); });
   });
   ok("no lesson of any tile is handed to the AI with part of a list (17 were: the recovery position as steps 1, 2 and 6)", partly.length === 0, partly);
   var viaLesson = S.passages("How do I put someone in the recovery position?", "recovery position", { detail: true, max: 3 })[0];
