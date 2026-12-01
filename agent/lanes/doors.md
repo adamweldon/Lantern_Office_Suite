@@ -7,6 +7,8 @@ How a session of this lane begins and ends: `agent/LANES.md`, "A lane
 session". The first line under this heading that starts `IN PROGRESS since`
 is the claim (none now).
 
+IN PROGRESS since 2026-12-01 03:16 UTC
+
 ## Next
 
 1. **Read the doors' first runs.** No model had answered a door question when
