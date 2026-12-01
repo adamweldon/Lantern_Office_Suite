@@ -2,6 +2,7 @@
 // tests/review_doors_1244.js replays the reviews and reads this.
 "use strict";
 var AS_SHOWN = "every time, clip, row and page in a block means the thing as Lantern showed it, so the same line written twice asks for the same part twice: it is done once, and its sentence says that it was written twice (the reviewer worked the block out as if the second line meant what was left)";
+var IN_TITLE = "the small models\u2019 first runs (lantern-1.24.44, tests/fixtures/door_rows_1284_*.json) wrote the change on the block\u2019s first line, with no line under it, in eight rows; each was refused, as the reviewer wanted, and the row lost. Such a first line is now read as the block\u2019s lines when all of it reads, and the plan says where the change was read from (review 1 wanted a refusal)";
 var NO_COLON = "MAKE SHEET EDIT without its colon is no block to AI_ACTIONS (its reader is not the doors\u2019): Chat\u2019s own turn for a reply with no block asks for the block once (Lantern.chatNoBlock), as for every MAKE kind";
 module.exports = {
   asked: {
@@ -9,6 +10,10 @@ module.exports = {
     "4:Start my sheet": "no change is named (start it with what?): Chat answers it as any other question",
   },
   blocks: {
+    // after the first runs of the small models (the doors lane, 2026-12-01)
+    "groceries | MAKE SHEET EDIT: total D2:D5 in D6\nEND": IN_TITLE,
+    "manual | MAKE PDF EDIT: remove page 3\ndelete pages <page numbers>\nEND": IN_TITLE,
+    "manual | MAKE PDF EDIT: delete pages 3\nEND": IN_TITLE,
     // after review 5 (its inputs have 5: before them)
     "5:p12 | MAKE PDF EDIT: the change\nrotate page 6 a half turn to the left\nEND": "a half turn is upside down whichever way; the words after it are not read: the line goes back once with the line to write, and nothing is done",
     "5:p12 | MAKE PDF EDIT: the change\nstamp \"DRAFT\" on pages 1-6\nstamp \"DRAFT\" on pages 4-8\nEND": "two stamps on pages that overlap are two lines asking for two things: both are done and each is said (the reviewer marked it debatable)",

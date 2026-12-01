@@ -75,6 +75,37 @@ Rules every door keeps (CLAUDE.md, "How Lantern and the AI share the work"):
   block once; if none comes, Lantern says under it that nothing changed.
 - A line that cannot be done goes back once, with why and what is there.
 - With nothing open, Lantern answers by rule; the model is not asked.
+
+What the small models' first runs added (lantern-1.24.44, six jobs, read
+2026-12-01; `tests/bench_1284.js`, and two reviews, `tests/review6_doors_1284.js`):
+
+- **Lantern looks up what the question's own words can find** (`door.about`):
+  with a PDF open, the pages that hold the words that say which page ("the
+  page about the warranty", "the timetable page") are said with the question.
+  Only a fact, found as a whole word; never a word of what to do, a word to
+  be stamped, or a word on more than three pages. No model found a page by
+  LOOK in six jobs: `LOOK: find` had never been shown. It is shown now.
+- **A thing written as the list shows it is that thing**: "mute 1 street.mp4"
+  is clip 1, and the name is held to the number (they disagree: back it goes).
+- **A block whose only line stands where its name should be is read there**
+  ("MAKE VIDEO EDIT: trim start 3" and END), and the plan says so. Only when
+  that first line is written as a line: the command's own words, then values
+  and nothing else. The reader that forgives what a model puts round a
+  line's values forgives a name too ("Delete 1 page" took out page 1,
+  "Split in two" split at 2 seconds: review 7), so the first line is held to
+  more than a line under it.
+- **The model's own value left inside the guide's < > loses the marks** when
+  it has a number in it and the marks stand alone ("delete rows <4>",
+  "<fade out 2>"). Words to type keep theirs.
+- **A line handed back is this thing's own line, or none.** "sort C by C
+  down" goes back with "sort A2:D5 by C down" only where the sheet is one
+  plain table and nothing else; anywhere Lantern is not sure (a second
+  table, a title row, a total, words among the numbers) the line goes back
+  as before. Review 6 found the first draft's handed line pulling a table
+  apart on six kinds of sheet, and review 7 a Count row sorted in.
+- **What a row does not show is said**: a heading with nothing under it has
+  its empty cells named ("under the heading Cost (D1) ... D2:D5 are empty"),
+  in a plain table only.
 - Where Lantern is not sure the question is about the open thing, the door
   stays shut: a new thing asked for, the thing sent somewhere else, a
   how-to, another meaning of the word.
@@ -88,7 +119,7 @@ guide does. Make: the block kinds that open in it.
 |---|---|---|---|---|---|---|
 | Video | | G | | **door** | **door**: 14 lines | effects, captions, export by a line; a still's length; a clip's picture described (needs a model that sees) |
 | Sheets | 74 functions | G | SHEET | **door** (cells; a formula worked out) | **door**: 9 lines | format, widths, a chart; a workbook's other sheets; `=` lines over the open sheet's cells |
-| PDF | | G | (a DOC saved as PDF) | **door** (a page's words, find) | **door**: 6 lines | combine, fill a form, redact, which way up a page's words run, old page numbers taken off |
+| PDF | | G | (a DOC saved as PDF) | **door** (a page's words, find; the pages of the question's words said with it) | **door**: 6 lines | combine, fill a form, redact, which way up a page's words run, old page numbers taken off |
 | Writer | | G | DOC | | | door: look (headings, a section's words), change (replace a paragraph, add a section, a heading's level) |
 | Slides | | G | SLIDES | | | door: look (slide titles), change (a slide's bullets, order, add, remove) |
 | Flashcards | | G, 23 decks | CARDS | | | door: look (a deck's cards), change (add, correct, remove a card) |

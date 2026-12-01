@@ -206,6 +206,10 @@ with sync_playwright() as pw:
     s1 = system(0 - k) if k else ""; s2 = last(-1) if k else ""
     check("PDF: the model is told the PDF's name and pages; LOOK: find ... says which page has the words",
           k == 2 and "manual.pdf" in s1 and "6 pages" in s1 and "delete pages <page numbers>" in s1 and "is on page 4" in s2, (k, s1[-900:], s2[-400:]))
+    # (the doors lane, 2026-12-01: the pages of a real PDF are read when Chat is opened, and the page that holds the
+    # question's word is said with the question; the second LOOK line is shown)
+    check("PDF: with the question Lantern says which page holds its word (read from the real PDF's pages), and shows LOOK: find",
+          k == 2 and "Lantern looked in the pages for the words of the question: \u201cwarranty\u201d is on page 4." in s1 and "LOOK: find <the word>" in s1, s1[-1400:])
     t = chat_text()
     check("PDF: Chat shows the plan and nothing has changed yet", "Took out page 4; 5 pages left." in t and "Turned page 1 a quarter turn to the right." in t and ev("() => Lantern.pdfView.api.pdf.count || Lantern.pdfView.api.pdf.pages.length") == 6, t[-700:])
     pg.locator("button", has_text="Apply to the PDF").last.click()

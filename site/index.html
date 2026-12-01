@@ -67942,9 +67942,13 @@ Lantern.RFB = (function () {
     return null;
   };
   // what Lantern tells the model about the thing open: its own short description, and how to ask for more
-  D.seen = function (door, thing) {
+  // (door.about(thing, question) -> lines: what Lantern can find out of the thing for THIS question before the model
+  // is asked -- the pages a PDF has the question\u2019s words on. The first runs of the small models, lantern-1.24.44: in
+  // six runs no model found a page by its words; each looked at page 1, guessed the last page, or said it could not)
+  D.seen = function (door, thing, question) {
     var out = ["What the person has open in the " + door.tile + " tile now (Lantern read it; the person cannot be asked to describe it):"];
     try { out = out.concat(door.describe(thing) || []); } catch (e) { out.push("(Lantern could not read it)"); }
+    if (door.about && question) { try { out = out.concat(door.about(thing, String(question)) || []); } catch (e2) { /* only what describe gave */ } }
     return out;
   };
   // --- nothing open: Lantern says so itself ------------------------------------
@@ -67983,7 +67987,7 @@ Lantern.RFB = (function () {
     if (!f || f.how !== "look") return "";
     var th = D.thing(f.door), d = f.door;
     if (!th) return "Lantern can show you the person\u2019s " + d.thing + " only while it is open in the " + d.tile + " tile, and nothing is open there now. If the question needs what is in it, say so, and that they should open it there first: never guess what it holds.";
-    var out = D.seen(d, th).concat(["Answer from that, in plain words: never guess what is not shown. To see more of it, reply with only this line:", "LOOK: " + (d.lookLine || "<what you want to see>")]);
+    var out = D.seen(d, th, question).concat(["Answer from that, in plain words: never guess what is not shown. To see more of it, reply with only this line:", "LOOK: " + (d.lookLine || "<what you want to see>")]);
     if (d.lookAlso) out = out.concat(d.lookAlso);
     return out.join("\n");
   }
@@ -68017,6 +68021,8 @@ Lantern.RFB = (function () {
       var th = D.thing(d);
       if (!th || !d.names.test(t)) return;
       try { out = out.concat(d.describe(th) || []); } catch (e) { /* nothing shown */ }
+      // (and what Lantern found of the question\u2019s words in it: a page number it gave is not the AI\u2019s alone)
+      if (d.about) { try { out = out.concat(d.about(th, String(text)) || []); } catch (e2) { /* nothing more shown */ } }
       // (what LOOK brought of this thing: review 4 found a number looked up in one sheet vouched for in another)
       LOOKED.forEach(function (k) { if (k.door === d.id && k.th === th && k.q && String(text).indexOf(k.q) >= 0) out.push(k.text); });
     });
@@ -68360,6 +68366,16 @@ Lantern.RFB = (function () {
     var t = toks[i], w = lw(t), n, clipSaid = false;
     while (t && (/^(the|clip|number|no|a|an)$/.test(w) || (t.k === "sym" && t.v === "#")) && toks[i + 1] && (toks[i + 1].k !== "sym" || toks[i + 1].v === "#")) { if (/^(a|an)$/.test(w) && !/^(first|second|third|last|clip|title|sound)$/.test(lw(toks[i + 1])) && int(toks[i + 1]) == null) break; if (w === "clip") clipSaid = true; i++; t = toks[i]; w = lw(t); }
     if (!t) return null;
+    // A thing written as Lantern listed it, its number and then its name: "1 street.mp4", "s1 song.mp3", t1 "The End"
+    // (the 4B, in both of its first runs on lantern-1.24.44, wrote "volume s1 song.mp3 -12" and "mute 1 street.mp4"
+    // from the list "1 street.mp4 0 to 8", and both went back). Handed on as "1 = street.mp4": the door looks the
+    // number up and holds the name to it, so a number and a name that do not agree go back and are never guessed at.
+    var lb = t.k === "num" && !t.unit && !t.ord && t.v === Math.floor(t.v) && t.v >= 0 ? String(t.v) : (t.k === "word" && /^[ts]\d+$/i.test(t.v) ? t.v.toLowerCase() : "");
+    if (lb && toks[i + 1]) {
+      if (toks[i + 1].k === "text" && /^[ts]/.test(lb)) return { v: lb + " = " + toks[i + 1].v, i: i + 2 };
+      var jn = i + 1, pn = [];
+      while (toks[jn] && toks[jn].k === "word" && pn.length < 4 && !BETWEEN.test(toks[jn].v)) { pn.push(toks[jn].v); if (/[A-Za-z0-9_\x29-]\.[A-Za-z][A-Za-z0-9]{1,3}$/.test(toks[jn].v) && !/^x?\d/i.test(toks[jn].v)) return { v: lb + " = " + pn.join(" "), i: jn + 1 }; jn++; }
+    }
     // "the title Dancing", "sound drums": the name after the word that says what it is
     // (the kind goes with the name: review 5 found "remove the title "The band"" taking out the clip band.mp4)
     if (/^(title|caption|sound)$/.test(w) && toks[i + 1] && (toks[i + 1].k === "text" || (toks[i + 1].k === "word" && int(toks[i + 1]) == null && !has(ORD, lw(toks[i + 1])) && lw(toks[i + 1]) !== "last" && !/^(at|for|from|to|by)$/.test(lw(toks[i + 1]))))) {
@@ -68600,10 +68616,100 @@ Lantern.RFB = (function () {
   }
   // What is to be typed is taken as it was written: a line whose command types words (a cell\u2019s, a row\u2019s) is read a
   // second time with only its wrapping taken off, and that reading stands when it is the same command
+  // The model\u2019s own value, or its whole line, written inside the guide\u2019s < > ("delete rows <4>", "<fade out 2>",
+  // "<move page 12 to the front>": the 2B and the 0.8B, first runs on lantern-1.24.44). The marks are taken off when
+  // what stands in them has a number in it and is not one of the door\u2019s own < > (none of those has one), and they
+  // stand by themselves (a space or the line\u2019s edge on both sides: the < of a formula never does). Never inside
+  // quotes. In a line that types words (light) only a bare number or a cell\u2019s name is taken out of its marks: the
+  // rest of what is typed stays as written.
+  function unwrap(door, raw, light) {
+    var own = {}, t = trim(String(raw == null ? "" : raw)).replace(/^(?:[-*\u2022]|\d{1,2}[.\x29])\s+/, ""), whole, parts, i, em;
+    for (em = /^(\*\*|\*|__|_|\x60+)(.+)\1$/.exec(t); em; em = /^(\*\*|\*|__|_|\x60+)(.+)\1$/.exec(t)) t = trim(em[2]);
+    (door.commands || []).forEach(function (c) { (String(c.line).match(/<[^<>]*>/g) || []).forEach(function (h) { own[h.toLowerCase().replace(/\s+/g, " ")] = 1; }); });
+    function mine(inner) { return /\d/.test(inner) && !own["<" + trim(inner).toLowerCase().replace(/\s+/g, " ") + ">"] && !own["<" + inner.toLowerCase().replace(/\s+/g, " ") + ">"]; }
+    whole = /^<([^<>\n]{1,120})>$/.exec(t);
+    if (whole && mine(whole[1]) && /^[A-Za-z]/.test(trim(whole[1]))) return trim(whole[1]);
+    // (light, review 6: "set A7 under <5> items" was typed without its marks. Only a value that is all there is to
+    // type: the line\u2019s last thing, with no more than the command\u2019s word and a cell before it)
+    if (light) { whole = /^(\S+(?:\s+\S+)?\s+)<\s*(-?\d+(?:\.\d+)?|\$?[A-Za-z]\$?\d{1,4}(?::\$?[A-Za-z]\$?\d{1,4})?)\s*>$/.exec(t); if (whole && !/[\x22\u201c<>]/.test(whole[1])) return whole[1] + whole[2]; return /\|/.test(t) ? t.replace(/(\|\s*)<\s*(-?\d+(?:\.\d+)?)\s*>(?=\s*(?:\||$))/g, "$1$2") : t; }
+    parts = t.split(/([\x22\u201c][^\x22\u201d]*[\x22\u201d]?)/);
+    for (i = 0; i < parts.length; i += 2) parts[i] = parts[i].replace(/(^|\s)<([^<>\n]{1,60})>(?=$|[\s.,;:])/g, function (x, pre, inner) {
+      var v = trim(inner);
+      if (!mine(inner)) return x;
+      return pre + v;
+    });
+    return parts.join("");
+  }
   function line(door, raw) {
-    var r = read(door, clean(raw)), r2;
-    if (r.cmd && (r.cmd.args || []).some(function (a) { return a.t === "rest"; })) { r2 = read(door, clean(raw, true)); if (r2.cmd === r.cmd && r2.args) return r2; }
+    var r = read(door, clean(unwrap(door, raw, false))), r2;
+    if (r.cmd && (r.cmd.args || []).some(function (a) { return a.t === "rest"; })) { r2 = read(door, clean(unwrap(door, raw, true), true)); if (r2.cmd === r.cmd && r2.args) return r2; }
+    // (words put on a picture or a page, a title\u2019s or a stamp\u2019s, are typed with their marks too: review 6)
+    else if (r.cmd && (r.cmd.args || []).some(function (a) { return a.t === "text"; }) && /</.test(String(raw))) { r2 = read(door, clean(unwrap(door, raw, true))); if (r2.cmd === r.cmd) return r2; }
     return r;
+  }
+  // titled(door, title) -> the lines a block\u2019s first line holds where its name should be, or null. For a block with
+  // no line under it: "MAKE VIDEO EDIT: trim start 3" and END, "MAKE PDF EDIT: Move page 12 to 1. Number pages." (the
+  // 2B and the 0.8B wrote the change there in eight rows of their first runs, and each was answered "the block has
+  // no change in it"). Read as lines only when ALL of it reads, as one line or as lines split at ; (or at a full
+  // stop): what is left over makes it a name again, and the block is refused as before. A line that adds something
+  // new each time it is written (a row) is taken only with its cells split by | or a comma, as its line is written:
+  // "Add row for the new pupil" is a name.
+  // asLine(cmd, piece) -> the piece is written as the command\u2019s own line: its words, then values and nothing else.
+  // (Review 7: the reader, made to forgive what a model writes round a line\u2019s values, forgave a name too. "Delete 1
+  // page" took out page 1, "Split in two" split at 2 seconds, "Delete page 3 and number pages" dropped the numbering,
+  // "Mark pages 1 to 3 as Draft" stamped "as Draft"; each had been refused before.) So on a first line: only the
+  // command\u2019s own words, the little words of its line, numbers, cells, names of files, s1 and t1, words in quotes
+  // and a unit; never a number before the thing it would count ("1 page", "2 clips"). A line that types words is
+  // taken after its own words and a cell or a number; words put on a film or on pages only in quotes, or as
+  // stamp <words> on pages <numbers>.
+  function asLine(c, piece) {
+    var t = clean(String(piece)).replace(/^<\s*|\s*>$/g, "").replace(/[.!]+$/, ""), forms = [c.words].concat(c.also || []).map(function (w) { return String(w && w.w ? w.w : w).toLowerCase(); }), own = {}, low = t.toLowerCase(), k, hit = "", rest, toks, i, w;
+    forms.sort(function (a, b) { return b.length - a.length; });
+    for (k = 0; k < forms.length && !hit; k++) if (low === forms[k] || low.indexOf(forms[k] + " ") === 0 || low.indexOf(forms[k] + ":") === 0) hit = forms[k];
+    if (!hit) return false;
+    // (a colon after the command\u2019s words, the 2B\u2019s "DELETE ROWS: 4"; "and" between two numbers of a list)
+    rest = t.slice(hit.length).replace(/^\s*:/, " ").replace(/(\d)\s+and\s+(?=\d)/gi, "$1, ");
+    if (/(?:^|\s)\d+\s+(?:pages?|clips?|rows?|cells?|titles?|sounds?|columns?)\s*$/i.test(rest) && !/\bto\b|-|,/.test(rest)) return false;
+    if ((c.args || []).some(function (a) { return a.t === "rest"; })) return /^\s+(?:\$?[A-Za-z]\$?\d{1,4}(?::\$?[A-Za-z]\$?\d{1,4})?|\d+|[^|]+\|)/.test(rest) || (!!c.again && /,/.test(rest));
+    if ((c.args || []).some(function (a) { return a.t === "text"; })) return /[\x22\u201c]/.test(rest) || (/^\s+(?!(?:(?:all|every|each|the|on|as)\s+)*(?:pages?\b|pp?\b|\d))\S.*?\s+on\s+(?:all\s+pages|every\s+page|each\s+page|pages?\s+\d[\d\s,-]*(?:to\s+\d+)?)$/i.test(rest) && /^(?:stamp|watermark)$/.test(hit));
+    forms.concat([String(c.line).replace(/<[^<>]*>/g, " ").toLowerCase()]).forEach(function (f0) { f0.split(/[^a-z]+/).forEach(function (x) { if (x) own[x] = 1; }); });
+    (c.args || []).forEach(function (a) { var o; if (a.of) for (o in a.of) { own[o] = 1; (a.of[o] || []).forEach(function (x) { own[String(x).toLowerCase()] = 1; }); } });
+    toks = tokens(rest);
+    for (i = 0; i < toks.length; i++) {
+      if (toks[i].k !== "word") continue;
+      w = toks[i].v.toLowerCase();
+      if (own[w] || /^(?:the|to|at|by|in|on|of|from|for|front|end|start|first|last|place|all|clips?|pages?|rows?|cells?|columns?|seconds?|secs?|s|db|decibels?|percent|degrees?|[ts]\d+|\$?[a-z]\$?\d{1,4}(?::\$?[a-z]\$?\d{1,4})?|[a-z])$/.test(w) || /[a-z0-9_\x29-]\.[a-z][a-z0-9]{1,3}$/.test(w)) continue;
+      return false;
+    }
+    return true;
+  }
+  function titled(door, title) {
+    var t = trim(String(title || "")), m = /^<([^<>]*)>$/.exec(t), tries, k, out, ok;
+    if (m) t = trim(m[1]);
+    if (!t || /^what you are changing\b/i.test(t)) return null;
+    // (the finest split that reads is taken: review 6 found "Stamp Draft on every page; number pages" read whole as
+    // one stamp, its numbering dropped. And a line that types words is taken only where those words are marked off:
+    // a title\u2019s or a stamp\u2019s in quotes, a row\u2019s cells by | -- "Stamp pages" and "Add a row for milk, eggs and butter"
+    // are names)
+    tries = [t.split(/\s*;\s*|\.\s+(?=[A-Za-z])/), t.split(/\s*;\s*/), [t]];
+    for (k = 0; k < tries.length; k++) {
+      if (k && tries[k].length === tries[k - 1].length) continue;
+      out = []; ok = true;
+      tries[k].forEach(function (piece) {
+        if (!ok || !trim(piece)) return;
+        var r = line(door, piece);
+        if (r.skip) return;
+        if (r.problem || !r.cmd || !asLine(r.cmd, piece)) { ok = false; return; }
+        // a row: its cells split by |, or by commas with a number among them ("Add row Milk, 2, 1.1")
+        if (r.cmd.again && !/\|/.test(piece) && !(/,/.test(piece) && piece.split(",").some(function (x) { return /^\s*-?\d+(?:\.\d+)?\s*$/.test(x); }))) { ok = false; return; }
+        // words put on the film or the pages: in quotes, or with the pages they go on said after them and no word of
+        // a page list among them ("Stamp Paid on page 1"; "Stamp pages" and "Stamp page 1" are names)
+        if ((r.cmd.args || []).some(function (a) { return a.t === "text"; }) && !/[\x22\u201c]/.test(piece) && !(r.args && r.args.pages && !/^\s*(?:(?:all|every|each|the|on|as)\s+)*(?:pages?\b|pp?\b|\d)/i.test(String(r.args.text || "")))) { ok = false; return; }
+        out.push(r);
+      });
+      if (ok && out.length) return out;
+    }
+    return null;
   }
   function read(door, t) {
     var lead;
@@ -68670,7 +68776,7 @@ Lantern.RFB = (function () {
   function rest(door, question) { var fit = lines(door, question); return (door.commands || []).filter(function (c) { return !c.hidden && fit.indexOf(c) < 0; }); }
   // pageList("pages 3-4", "the last two pages", "page four") -> a list for pages(), or null when the words are not one
   function pageList(text) { var ts = tokens(clean(text)), r = readPages(ts, 0); return r.list && r.list.length && r.i >= ts.length ? r.list : null; }
-  window.Lantern.aiDoorRead = { line: line, tokens: tokens, pages: pages, pageList: pageList, lines: lines, rest: rest, say: say, clean: clean, typed: typedAs };
+  window.Lantern.aiDoorRead = { line: line, titled: titled, tokens: tokens, pages: pages, pageList: pageList, lines: lines, rest: rest, say: say, clean: clean, typed: typedAs };
 })();
 // MODULE: AI_DOOR_READ - END
 // ===========================================================================
@@ -68714,7 +68820,7 @@ Lantern.RFB = (function () {
     out.push("MAKE " + d.kind + ": <what you are changing, in a few words>");
     out.push("<one line for each change>");
     out.push("END");
-    if (th) out = out.concat(D.seen(d, th));
+    if (th) out = out.concat(D.seen(d, th, question));
     if (th && d.keeps) out.push(d.keeps);
     out.push("Each change is one of these lines. Write its words as they stand and your own values where the < > are:");
     R.lines(d, question).forEach(function (c) { out.push(c.means + ":"); out.push(c.line); });
@@ -68722,6 +68828,8 @@ Lantern.RFB = (function () {
     var more = R.rest(d, question);
     if (more.length) out.push("Lantern can also carry out these here, if the change needs one: " + more.map(function (c) { return c.line; }).join("; "));
     if (d.look && th) { out.push("To see more of it before you answer, reply with only this line:"); out.push("LOOK: " + (d.lookLine || "<what you want to see>")); }
+    // (a door\u2019s second way to look, where a change may need it: which pages hold a word)
+    if (d.look && th && d.lookAlso && d.lookAlsoForChange) out = out.concat(d.lookAlso);
     out.push("Lantern tries your lines on a copy and shows the person what would change; the " + d.thing + " itself changes only when they tap Apply. So say what the block will do, never that it is done.");
     return out;
   }
@@ -68747,6 +68855,14 @@ Lantern.RFB = (function () {
       var own = 0, read = [];
       (block.lines || []).forEach(function (raw) { var r = R.line(d, raw); if (r.skip) { if (r.own) own++; return; } read.push(r); });
       if (read.some(function (r) { return !r.problem; })) read = read.filter(function (r) { return !(r.problem && r.prose); });
+      // no line under the block\u2019s first line, and that line is itself the change ("MAKE VIDEO EDIT: trim start 3"):
+      // read there, and said (AI_DOOR_READ, titled)
+      var fromTitle = false;
+      // (a first line written inside < > reaches here with no name at all -- AI_ACTIONS takes a name in < > for the
+      // guide\u2019s own -- so it is read again from the reply: the 0.8B\u2019s "MAKE PDF EDIT: <move page 12 to the front>")
+      var ttl = block.title, hl = null;
+      if (!ttl && ctx && ctx.text && typeof block.from === "number") { hl = /^\**\s*MAKE\s+[A-Za-z][A-Za-z ]{1,20}?\s*:\s*(.*?)\**\s*$/i.exec(String(ctx.text).split("\n")[block.from] || ""); if (hl) ttl = hl[1]; }
+      if (!read.length && R.titled) { var tl = R.titled(d, ttl); if (tl) { read = tl; fromTitle = true; } }
       // The same line written twice asks for the same part twice (every number means the thing as it was shown), so it
       // is done once and that is said: a small model that repeats itself, or a line that is its own echo. A command
       // that adds something new each time (a row) is the exception. (Review 3 found the three doors doing three things:
@@ -68780,6 +68896,7 @@ Lantern.RFB = (function () {
           catch (e2) { problems.push(q(steps[i].raw) + ": " + ((e2 && e2.message) || e2) + (i < steps.length - 1 ? " (the lines after it were not tried)" : "")); break; }
         }
       }
+      if (fromTitle && said.length && !problems.length) said[0] += " (The block had no line under its first one: Lantern read " + (said.length === 1 ? "this change" : "these changes") + " from that first line, after MAKE " + d.kind + ":.)";
       // a block with no END: when the reply ran out of room its last lines may be missing, and nothing is made of it;
       // when the model ended its reply itself, the block ends where the reply does (review 3: a whole block of one
       // right line was refused for its missing END)
@@ -69088,6 +69205,13 @@ Lantern.RFB = (function () {
         throw new Error("there is no " + kq + " called \u201c" + qk[2] + "\u201d in the film: it has " + (listed(w) || "nothing yet"));
       }
       word = lq[0];
+    }
+    // "1 = street.mp4" (the reader\u2019s, for a thing written as the list shows it): its number, and the name must be its own
+    var asl = /^(\d+|[ts]\d+) = (.+)$/i.exec(String(word));
+    if (asl) {
+      var byNo = find(w, asl[1]), nmNo = name(w, byNo.c), want = asl[2].replace(/^\s+|\s+$/g, "").toLowerCase();
+      if (nmNo.toLowerCase() !== want && nmNo.toLowerCase().replace(/\.[a-z0-9]{2,4}$/, "") !== want) throw new Error((/^[ts]/i.test(asl[1]) ? "" : "clip ") + asl[1].toLowerCase() + " is " + nmNo + ", not " + asl[2] + ": write the one you mean, by its number alone");
+      return byNo;
     }
     var all = labelled(w), s = String(word).replace(/^\s+|\s+$/g, "").replace(/^the\s+/i, ""), m, lab = null;
     var pics = all.filter(function (a) { return a.kind === "clip"; });
@@ -69743,6 +69867,27 @@ Lantern.RFB = (function () {
     var R = { c0: U.c0, c1: Math.min(U.c1, U.c0 + MAXC - 1), r0: U.r0, r1: Math.min(U.r1, U.r0 + MAXR - 1) };
     out.push("\u201c" + (doc.title || "Untitled sheet") + "\u201d. Cells " + name(U) + " are in use. Each cell with its name, what is typed in it, and what a formula gives:");
     out = out.concat(rows(doc, R, values(doc)));
+    // A heading with nothing under it yet: its empty cells are named, since a row is shown without them. (First runs
+    // on lantern-1.24.44: asked to fill in the Cost column, D2 to D5, which stood in no line shown, the 2B and the
+    // 0.8B wrote fill A1:A5 or fill A1:D5 in four runs of six.) Only for the sheet\u2019s top row, a word over cells that
+    // are all empty, beside a column that is not.
+    // (review 6: a title in A1 over a table lower down, a note in D1 and a form\u2019s label were each called a heading.
+    // So only in a plain table: its top row filled from the first used column to the last, three columns or more, all
+    // words, and a number somewhere under one of them)
+    var ec, er, hv, any, gaps = [], plainTop = U.c1 - U.c0 >= 2, numUnder = false, tv;
+    for (ec = U.c0; ec <= U.c1; ec++) {
+      tv = doc.cells[col(ec) + (U.r0 + 1)];
+      if (tv == null || tv === "" || typeof tv === "number" || String(tv).charAt(0) === "=" || /^\s*-?\d[\d.,]*\s*%?\s*$/.test(String(tv))) plainTop = false;
+      tv = doc.cells[col(ec) + (U.r0 + 2)];
+      if (tv != null && tv !== "" && (typeof tv === "number" || /^\s*-?\d[\d.,]*\s*%?\s*$/.test(String(tv)))) numUnder = true;
+    }
+    for (ec = R.c0; ec <= R.c1 && U.r1 > U.r0 && plainTop && numUnder; ec++) {
+      hv = doc.cells[col(ec) + (U.r0 + 1)];
+      if (hv == null || hv === "" || typeof hv === "number" || String(hv).charAt(0) === "=" || /^\s*-?\d[\d.,]*\s*%?\s*$/.test(String(hv))) continue;
+      for (any = false, er = U.r0 + 1; er <= U.r1 && !any; er++) if (doc.cells[col(ec) + (er + 1)] != null && doc.cells[col(ec) + (er + 1)] !== "") any = true;
+      if (!any) gaps.push("nder the heading \u201c" + hv + "\u201d (" + col(ec) + (U.r0 + 1) + ") nothing is typed yet: " + (U.r1 > U.r0 + 1 ? "the cells " + col(ec) + (U.r0 + 2) + ":" + col(ec) + (U.r1 + 1) + " are empty" : "the cell " + col(ec) + (U.r0 + 2) + " is empty"));
+    }
+    if (gaps.length && gaps.length < R.c1 - R.c0 + 1) out.push("U" + gaps.join("; u") + ".");
     if (R.r1 < U.r1 || R.c1 < U.c1) out.push("(there is more, to " + col(U.c1) + (U.r1 + 1) + ": LOOK: with a range shows it)");
     return out;
   }
@@ -69983,6 +70128,16 @@ Lantern.RFB = (function () {
       // two ways at once ("ascending (oldest first)" of a column of ages)
       var ways = {}, kw; String(r).toLowerCase().replace(/[a-z-]+/g, function (x) { for (kw in WAY) if (kw === x || WAY[kw].indexOf(x) >= 0) ways[kw] = 1; return x; });
       if (Object.keys(ways).length > 1) return "the line says two ways (" + Object.keys(ways).map(function (x) { return x === "old" ? "oldest first" : x === "young" ? "youngest first" : x; }).join(" and ") + "): write one";
+      // a column where the rows to sort go ("sort C by C down", "sort C", "sort by C": the 4B and the 2B, first runs on
+      // lantern-1.24.44; they were sent "such as A2:D9", another sheet\u2019s cells). It goes back with the line for THIS
+      // sheet (design rule 3): the rows of the table that column stands in, each kept whole. Only where Lantern is
+      // sure which rows those are (tableOf); else the line goes back as before.
+      var mc = /^\s*(?:(?:column\s+|col\s+)?([A-Za-z])\s*)?(?:by\s+(?:column\s+|col\s+)?([A-Za-z])\s*)?(down|up)?\s*$/i.exec(r), th0 = null, T0 = null;
+      if (mc && (mc[1] || mc[2])) {
+        var cl = (mc[2] || mc[1]).toUpperCase();
+        try { th0 = L.aiDoors.thing(door); T0 = th0 ? tableOf(th0.doc, cl.charCodeAt(0) - 65) : null; } catch (e0) { T0 = null; }
+        if (T0) return "\u201c" + (mc[1] || mc[2]).toUpperCase() + "\u201d is a column, and the line needs the rows to sort as well. " + (mc[3] ? "" : "The word down after the line puts the largest first. ") + "For the rows of the table, each kept whole, the line is: sort " + name(T0) + " by " + cl + (mc[3] && mc[3].toLowerCase() === "down" ? " down" : "");
+      }
       var m = /^\s*(\S+)\s+by\s+(?:column\s+)?([A-Za-z])\b\s*(?:,\s*(?:and\s+)?(?:then\s+)?|\s+then\s+|\s+and\s+(?:then\s+)?)(?:by\s+)?(?:column\s+)?([A-Za-z])\s*$/i.exec(r);
       return m ? "this line sorts by one column. For " + m[2].toUpperCase() + " and then " + m[3].toUpperCase() + " within it, write two lines, the second column first: sort " + m[1].toUpperCase() + " by " + m[3].toUpperCase() + " and, under it, sort " + m[1].toUpperCase() + " by " + m[2].toUpperCase() : "";
     },
@@ -70062,6 +70217,49 @@ Lantern.RFB = (function () {
     } });
   // "add row Eze, 14, 5 to the sheet": the last words are not the last cell\u2019s
   function TOSHEET(r) { return r.replace(/\s+please\s*$/i, "").replace(/\s+(?:to|in|into|on|at the (?:end|bottom) of)\s+(?:the|my)\s+(?:sheet|table|list|spreadsheet)\s*$/i, "").replace(/\s+at\s+the\s+(?:bottom|end)\s*$/i, ""); }
+  // tableOf(doc, column) -> the rows of the table that column stands in, without its headings, as wide as the rows
+  // have cells; or null where Lantern is not sure: a gap in the column, fewer than two rows, a top row that may or
+  // may not be headings (all words over all words), or a last row that is a total (a SUM, or the word total)
+  function tableOf(doc, ci) {
+    var U = used(doc), vals, r, f = -1, l = -1, v, head = false, c, R;
+    if (!U || ci < U.c0 || ci > U.c1) return null;
+    function cell(c2, r2) { var x = doc.cells[col(c2) + (r2 + 1)]; return x == null ? "" : x; }
+    function isNum(c2, r2) { var x = cell(c2, r2); return x !== "" && (String(x).charAt(0) === "=" || (typeof x === "number") || /^\s*-?\d[\d.,]*\s*%?\s*$/.test(String(x))); }
+    for (r = U.r0; r <= U.r1; r++) if (cell(ci, r) !== "") { if (f < 0) f = r; l = r; }
+    if (f < 0) return null;
+    for (r = f; r <= l; r++) if (cell(ci, r) === "") return null;
+    // (review 6, each a line handed over that pulled a table apart or sorted a total in: a column with only its
+    // heading inside the table, a blank column, a total with no word or another language\u2019s, a second table under
+    // the first, a first row that was no heading. So: the sheet is this one table and nothing else -- it begins at
+    // the sheet\u2019s first used row; its top row is all words, and over a number somewhere; every row under it has a
+    // cell in the table\u2019s first column and the same kind of thing, number or words, in each column as the row
+    // above; no row holds a formula over the others, the word total, or the sum of the numbers above it)
+    if (f !== U.r0 || l !== U.r1) return null;
+    for (c = U.c0; c <= U.c1; c++) { if (isNum(c, f)) return null; if (cell(c, f) !== "" && f + 1 <= l && isNum(c, f + 1)) head = true; }
+    if (!head) return null;
+    // the table is as wide as its headings: every used column has one (a column with only its heading is sorted with
+    // the rest, which moves nothing in it; a column with no heading is not surely the table\u2019s)
+    R = { c0: U.c0, c1: U.c1, r0: f + 1, r1: l };
+    if (R.r1 - R.r0 < 1) return null;
+    vals = values(doc);
+    for (c = U.c0; c <= U.c1; c++) {
+      if (cell(c, f) === "") return null;
+      var sum = 0, nums = 0;
+      for (r = R.r0; r <= R.r1; r++) {
+        v = String(cell(c, r));
+        if (c === R.c0 && v === "") return null;
+        // (review 7: Count, Highest, Max, Lowest, Median, Items and Subtotal rows were each sorted in with the rows)
+        if (/\b(?:sub)?totale?s?\b|\bsum\b|\baverage\b|\bavg\b|\bmean\b|\bmedian\b|\bcount\b|\bnumber of\b|\bno\.? of\b|\bhighest\b|\blowest\b|\bmax(?:imum)?\b|\bmin(?:imum)?\b|\blargest\b|\bsmallest\b|\bbest\b|\bworst\b|\ball\b|\bitems\b|\boverall\b|\bbalance\b|\baltogether\b|\brange\b|\bgesamt|\bsumme\b|\bsomme\b|\bsuma\b/i.test(v)) return null;
+        if (v.charAt(0) === "=" && /[A-Za-z]\$?\d+\s*:|\bSUM|\bMAX|\bMIN|\bAVERAGE|\bCOUNT/i.test(v)) return null;
+        if (v.charAt(0) === "=" && new RegExp("[A-Za-z]\\$?(?!" + (r + 1) + "(?!\\d))\\d").test(v)) return null;
+        if (r > R.r0 && v !== "" && cell(c, r - 1) !== "" && isNum(c, r) !== isNum(c, r - 1)) return null;
+        if (typeof vals[col(c) + (r + 1)] === "number") { sum += vals[col(c) + (r + 1)]; nums++; }
+      }
+      // a row that is the sum of the others in a column, wherever it stands (first under the headings, or in the middle)
+      for (r = R.r0; r <= R.r1 && nums >= 3 && sum !== 0; r++) if (typeof vals[col(c) + (r + 1)] === "number" && Math.abs(2 * vals[col(c) + (r + 1)] - sum) < 1e-9) return null;
+    }
+    return R;
+  }
   function rowsHave(doc, c, R) { for (var r = R.r0; r <= R.r1; r++) { var v = doc.cells[col(c) + (r + 1)]; if (v != null && v !== "") return true; } return false; }
   // the cells of a new row: split by | ; else by a comma or a semicolon with a space after it; else, where there are
   // three or more or words among them, by commas alone ("Sugar,2,1.10"). Never inside quotes ("Smith, John"). A row
@@ -70277,12 +70475,12 @@ Lantern.RFB = (function () {
     // "find" with nothing after it
     if (/^(?:find|search(?: for)?|look for|where is|where are)$/i.test(w)) { var nf = ["Write the words to look for after it: LOOK: find <the words>"]; nf.none = true; return nf; }
     // anything else is looked for in the pages' words ("find wiring diagram", "where is the parts list", "warranty")
-    var said = w.replace(/^(?:find|search(?: for)?|look for|where is|where are|which pages? (?:has|have|mentions?|says?|is about|are about))\s+/i, "").replace(/[\x22\u201c\u201d\x27?.,]/g, " ").toLowerCase().split(/\s+/).filter(function (x) { return x; });
+    var said = w.replace(/^(?:find|search(?: for)?|look for|where is|where are|which pages? (?:has|have|mentions?|says?|is about|are about))\s*:?\s+/i, "").replace(/[\x22\u201c\u201d\x27?.,]/g, " ").toLowerCase().split(/\s+/).filter(function (x) { return x; });
     var words = said.filter(function (x) { return !LITTLE.test(x); });
     if (!words.length) words = said;
     if (!words.length) return describe(th);
     var hits = [], lim = Math.min(n, 300), chain = Promise.resolve();
-    for (var i = 0; i < lim; i++) (function (i2) { chain = chain.then(function () { return textOf(th, i2); }).then(function (t) { var lt = t.toLowerCase(); if (words.every(function (x) { return new RegExp("(^|[^a-z0-9])" + x.replace(/[^a-z0-9]/g, function (ch) { return "\\u" + ("0000" + ch.charCodeAt(0).toString(16)).slice(-4); })).test(lt); })) hits.push(i2 + 1); }); })(i);
+    for (var i = 0; i < lim; i++) (function (i2) { chain = chain.then(function () { return textOf(th, i2); }).then(function (t) { var lt = t.toLowerCase(); if (words.every(function (x) { return wordRe(x).test(lt); })) hits.push(i2 + 1); }); })(i);
     var wq = (words.length === 1 ? "The word \u201c" : "The words \u201c") + words.join(" ") + "\u201d";
     return chain.then(function () { return [hits.length ? wq + (words.length === 1 ? " is" : " are") + " on page" + (hits.length === 1 ? " " : "s ") + list(hits) + "." : "No page has " + (words.length === 1 ? "the word \u201c" : "the words \u201c") + words.join(" ") + "\u201d (a page that is a picture cannot be searched; for a page\u2019s own words the line is LOOK: page <its number>)."].concat(lim < n ? ["(only the first " + lim + " pages were read)"] : []); });
   }
@@ -70400,14 +70598,66 @@ Lantern.RFB = (function () {
     } });
   // numbered(thing) -> "page 1 reads \u201cPage 1 of 6\u201d" when at least half of the first pages read hold such
   // a number, else "". A real PDF's words are read when the door first sees it (scan), since a line must be said at once.
-  var NUM = { pdf: null, n: 0, of: 0, sample: "" }, PAGEOF = /\bPage\s+\d+\s+of\s+\d+\b/i;
+  // (and, from the small models\u2019 first runs, every page\u2019s words up to the 300th, kept for about(): words is whole
+  // only when each of those pages was read, and until then about() says nothing)
+  var NUM = { pdf: null, n: 0, of: 0, sample: "", words: [], whole: false }, PAGEOF = /\bPage\s+\d+\s+of\s+\d+\b/i;
   function scan(th) {
     if (!th || NUM.pdf === th.pdf) return;
-    var cur = NUM = { pdf: th.pdf, n: 0, of: 0, sample: "" }, n = Math.min(count(th), 12), chain = Promise.resolve();
+    var cur = NUM = { pdf: th.pdf, n: 0, of: 0, sample: "", words: [], whole: false }, n = Math.min(count(th), 300), chain = Promise.resolve();
     for (var i = 0; i < n; i++) (function (i2) {
-      chain = chain.then(function () { return textOf(th, i2); }).then(function (t) { var m = PAGEOF.exec(t); cur.of++; if (m) { cur.n++; if (!cur.sample) cur.sample = "page " + (i2 + 1) + " reads \u201c" + m[0] + "\u201d"; } });
+      chain = chain.then(function () { return textOf(th, i2); }).then(function (t) {
+        cur.words[i2] = String(t || "").toLowerCase();
+        if (i2 >= 12) return;
+        var m = PAGEOF.exec(t); cur.of++; if (m) { cur.n++; if (!cur.sample) cur.sample = "page " + (i2 + 1) + " reads \u201c" + m[0] + "\u201d"; }
+      });
     })(i);
-    chain.then(null, function () { /* a page that cannot be read is not counted */ });
+    chain.then(function () { cur.whole = true; }, function () { /* a page that cannot be read is not counted, and about() stays silent */ });
+  }
+  // about(thing, question) -> what Lantern found of the question\u2019s own words in the pages, said with the question
+  // (design rule 4: Lantern supplies what it knows). The first runs of the small models on lantern-1.24.44 (six runs,
+  // three models): asked for "the page about the warranty" or "which page has the wiring diagram", none wrote LOOK:
+  // find, which the instructions never showed; they looked at page 1, took out the last page, or asked the person.
+  // Only a fact is said: the word, and the pages whose words hold it (as a whole word, or with s, es or \u2019s after it).
+  // A word of the question that names the PDF, a page or what to do with it is not looked for; a word on more than
+  // three pages, or on none, is not said (it tells no page from another). Nothing is said of a PDF whose words are
+  // not all read yet, or of pages past the 300th.
+  var ASKW = /^(the|and|but|for|nor|not|with|without|from|that|this|these|those|what|whats|which|whose|where|when|who|why|how|does|did|has|have|had|having|are|was|were|been|being|will|would|can|could|should|shall|may|might|must|please|kindly|page|pages|pdf|pdfs|file|files|document|documents|doc|manual|about|into|onto|out|off|over|under|after|before|between|take|takes|taken|taking|put|puts|move|moves|moved|remove|removed|delete|deleted|drop|keep|kept|only|just|turn|turned|rotate|rotated|flip|stamp|stamped|watermark|mark|number|numbers|numbered|front|back|start|end|beginning|first|last|next|all|every|each|any|some|its|his|her|our|your|their|mine|there|here|say|says|said|mention|mentions|mentioned|talks?|covers?|shows?|shown|holds?|contains?|section|part|parts|chapter|find|tell|give|make|get|want|need|like|also|then|them|they|you|one|two|three|four|five|six|seven|eight|nine|ten|left|right|around|upside|down|side|sideways|quarter|half|copy|copies|rest|other|others|same|whole|entire|new|old|order|place|word|words|text|called|named|titled|read|reads|open|opened|look|looks|see|change|changed|cut|extract|swap|split|reverse|reorder|rearrange|renumber|lantern|chat|wrong|correct|title|odd|even|landscape|portrait|upright|name|big|small|large|little|long|short|blank|empty|cover|extra|single|double|second|third|fourth|fifth|previous|current|bad|good|missing|duplicate|duplicated|repeated|scanned|rotated|crooked|final|middle|inside|outside|main|only|another|different|certain|specific|particular)$/;
+  // wordRe(word) -> finds the word whole in a page\u2019s words made small: itself, or with s or \u2019s after it (never es:
+  // "tap" is not in "tapes"), and no letter, number or accented letter on either side
+  function wordRe(w) { return new RegExp("(?:^|[^a-z0-9\\u00c0-\\u024f])" + String(w).replace(/[^a-z0-9]/g, function (ch) { return "\\u" + ("0000" + ch.charCodeAt(0).toString(16)).slice(-4); }) + "(?:s|[\\x27\\u2019]s)?(?![a-z0-9\\u00c0-\\u024f])"); }
+  function about(th, question) {
+    var n = count(th), texts = th.texts ? th.texts.map(function (t) { return String(t || "").toLowerCase(); }) : (NUM.pdf === th.pdf && NUM.whole ? NUM.words : null), seen = {}, found = [];
+    if (!texts || !n || n > 300) return [];
+    // (review 6: a stoplist is not surer than the model -- "use", "check", "clean" and "return" were each looked for and
+    // found; "tap" was said of a page that says tapes, "news" of one that says new, and "caf" for caf\u00e9. So only the
+    // words that SAY WHICH PAGE are looked for: those right before the word page ("the timetable page"), those after
+    // page and a word such as about, has, with, mentions ("the page about the warranty", "which page of my PDF has
+    // the wiring diagram"), and those after where is. Each is found whole, or with s or \u2019s after it, and no other
+    // way. And where the question puts words ON the pages (a stamp, a watermark, something written across), nothing
+    // is looked for at all.)
+    var asked = String(question || "").replace(/[\x22\u201c][^\x22\u201d]*[\x22\u201d]/g, " ").toLowerCase(), cand = [], mm, re1, WORD = "[a-z\\u00c0-\\u024f][a-z\\u00c0-\\u024f\\x27\\u2019-]*";
+    var PREPW = /^(?:to|on|in|of|from|at|across|onto|over|for|with|as|by|into|and|or)$/, puts = /\b(?:stamp|watermark|mark|write|print|across)(?:ed|ing|s)?\b|\bwords?\b/.test(asked);
+    // the words right before "page", after the last little word among them ("a Warranty watermark to page 1" has none)
+    re1 = new RegExp("\\b(?:the|my|a|an|that|this|its|each|every)\\s+((?:" + WORD + "\\s+){1,3})pages?(?![a-z\\u00c0-\\u024f])", "g");
+    while ((mm = re1.exec(asked))) { var before = mm[1].split(/\s+/), cutb = -1; before.forEach(function (x, bi) { if (PREPW.test(x)) cutb = bi; }); cand = cand.concat(before.slice(cutb + 1)); }
+    if (!puts) {
+      re1 = new RegExp("\\bpages?\\s+(?:(?:of|in|from)\\s+(?:my|our|this|the|that)\\s+(?:pdf|document|file)\\s+)?(?:that\\s+|which\\s+)?(?:is\\s+|are\\s+)?(?:not\\s+)?(?:about|on|with|for|has|have|having|gives?|giving|lists?|listing|describes?|explains?|talks?\\s+about|mentions?|mentioning|says?|shows?|showing|covers?|covering|contains?|containing|holds?|titled|called|headed)\\s+((?:" + WORD + "\\s*){1,6})", "g");
+      while ((mm = re1.exec(asked))) cand = cand.concat(mm[1].split(/\s+/));
+      re1 = new RegExp("\\b(?:where\\s+(?:is|are)|except|apart\\s+from|but)\\s+((?:" + WORD + "\\s*){1,4})", "g");
+      while ((mm = re1.exec(asked))) cand = cand.concat(mm[1].split(/\s+/));
+      // a question that asks which page or where: every word of it may say which (a request\u2019s first words are what
+      // to do, and are not looked for)
+      if (/^\s*(?:which|what|where|whereabouts|on\s+which|on\s+what|is\s+there|are\s+there|does|do|has|have)\b/.test(asked)) cand = cand.concat(asked.match(new RegExp(WORD, "g")) || []);
+    }
+    cand.forEach(function (w0) {
+      var w = w0.replace(/[\x27\u2019]s$/, "").replace(/^[\x27\u2019-]+|[\x27\u2019-]+$/g, "");
+      if (w.length < 3 || ASKW.test(w) || seen[w] || found.length >= 6) return;
+      seen[w] = 1;
+      var hits = [], re = wordRe(w);
+      for (var i = 0; i < n; i++) if (re.test(texts[i] || "")) hits.push(i + 1);
+      if (hits.length && hits.length <= 3 && hits.length < n) found.push("\u201c" + w + "\u201d is on page" + (hits.length === 1 ? " " : "s ") + list(hits));
+    });
+    return found.length ? ["Lantern looked in the pages for the words of the question: " + found.join("; ") + "."] : [];
   }
   function numbered(th) {
     if (th.texts) {
@@ -70440,7 +70690,9 @@ Lantern.RFB = (function () {
     verbs: "rotate|rotating|flip|stamp|watermark|mark|number|renumber|reorder|rearrange|reverse|extract|cut|swap|split",
     done: "rotated|turned|numbered|stamped|reordered|flipped",
     cue: /\b(pages?|pgs?|cover|rotate|rotated|sideways|upside|upright|side|landscape|portrait|stamp|watermark|draft|copy|confidential|void|paid|approved|numbers?|numbering|numbered|order|first|last|front|back|blank|clockwise|anticlockwise|left|right|degrees)\b|\b(?:move|put|bring|send)\b[^.?!]{0,60}\b(?:to|at)\s+the\s+(?:end|start|beginning|top|bottom)\b/i, needsCue: "always",
-    none: "No PDF is open in the PDF tile.", undo: "Undo in the PDF tile brings the PDF back as it was; the file on the stick is untouched.", lookLine: "page <its number>", keeps: "Every page number in your lines means the page as it is numbered now, whatever the lines before did.",
+    none: "No PDF is open in the PDF tile.", undo: "Undo in the PDF tile brings the PDF back as it was; the file on the stick is untouched.", lookLine: "page <its number>",
+    // (the second way to look was read from 1.24.44 on and never shown: no model could know of it)
+    lookAlso: ["To have Lantern say which pages hold a word, reply with only this line:", "LOOK: find <the word>"], lookAlsoForChange: true, about: about, keeps: "Every page number in your lines means the page as it is numbered now, whatever the lines before did.",
     open: function () { var api = L.pdfView && L.pdfView.api, pdf = api && api.pdf, th = pdf && L.pdf && L.pdf.pagesOut ? { pdf: pdf, name: api.name, api: api } : null; if (th) scan(th); return th; },
     describe: describe, look: look, commands: C,
     // fromSpec({name, pages: 12}) or ({name, pages: ["the words of page 1", ...], turned: {7: 90}}) -> a PDF's pages and
@@ -70471,7 +70723,10 @@ Lantern.RFB = (function () {
     same: function (a, b) { return !!(a && b && a.pdf === b.pdf); },
     go: function () { location.hash = "pdf"; }
   };
-  window.Lantern.aiDoorPdf = { door: door, bytes: bytes, list: list };
+  window.Lantern.aiDoorPdf = { door: door, bytes: bytes, list: list, about: about, scanned: function (th) { return !!(th && (th.texts || (NUM.pdf === th.pdf && NUM.whole))); } };
+  // the pages\u2019 words are read as soon as Chat is opened with a PDF in its tile, so that they are there when the
+  // question comes (they are read a page at a time, and a question asked before the last page says nothing of them)
+  (window.Lantern.chatTools = window.Lantern.chatTools || []).push({ id: "door pdf words", init: function () { try { door.open(); } catch (e) { /* no PDF open */ } } });
   // the same line said another way round
   door.turns = [
     [/^put\s+(?:the\s+)?(.+?)\s+(first|last|at\s+the\s+(?:front|start|beginning|end|back))$/i, "move $1 to $2"]
@@ -70497,9 +70752,10 @@ Lantern.RFB = (function () {
 // beside it (a right cut with a clip silenced, a right total with a heading
 // wiped, fail). A question about the thing (chat) passes when the answer
 // SAYS the fact that only the open thing holds, of the thing asked about: a
-// right word beside a wrong conclusion does not pass. One PDF question cannot be
-// answered from what Lantern shows first: the page has to be found with
-// LOOK. ideal: a reply that passes (the tests' perfect model); for a question about the thing, the answer's sentence.
+// right word beside a wrong conclusion does not pass. Two PDF questions name a page
+// by what it is about: from the small models\u2019 first runs Lantern says with the
+// question which pages hold its words (the door\u2019s about), and LOOK: find is
+// there for any other word. ideal: a reply that passes (the tests' perfect model); for a question about the thing, the answer's sentence.
 (function () {
   var L = window.Lantern;
   if (!L || !L.aiDoors) return;
