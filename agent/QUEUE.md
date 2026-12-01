@@ -14,6 +14,25 @@ this file, givens beyond motor control, shelves), `agent/lanes/measure.md`
 (tools that read runs). This file stays the whole order; the integrator keeps
 it and the lanes' lists agreeing.
 
+**The lanes' first night (1.24.45, 2026-12-01).** All three were taken.
+- *content:* the Farming tile audited (done; the table below). Next: the
+  **Repair** tile's audit. Then givens beyond motor control, the coverage
+  list (`agent/lanes/content.md`, item 3).
+- *doors:* the first runs read and six things changed for them (done). Next:
+  **read the second runs**, this version's Lantern Bench, the first time a
+  model answers the changed instructions (the 17 `door-` rows of each job
+  against `tests/fixtures/door_rows_1284_*.json`, same processor first).
+  Then a block with no first line (Adam's call, QUESTIONS 1r), what reviews
+  6 and 7 left open, the reader tried again, then Writer's door.
+- *measure:* `tools/compare_runs.py` (done). Next: the noise floor if the
+  1.24.44 run has been run a second time (QUESTIONS 1e; not yet on
+  2026-12-01: its run is still attempt 1), else whether the quick run
+  stands for the full one on the 35B.
+- *No lane's, found this night:* the search is sure of too much from a long
+  lesson (QUESTIONS 1n); `train/log_to_runs.py` writes
+  `"set": "a"` for a set B log that names its set only in the summary line,
+  and keeps "the model is still loading" as a model's name.
+
 **From an outside review of what Lantern holds (2026-11-30).** Gemini's
 answer to the coverage brief is sorted into the content lane's list (item 3:
 shelves Kiwix already publishes, functions that can be derived, lessons that
@@ -43,7 +62,7 @@ reviewers', not models'); numbers changed at random each run (rows could no
 longer be compared or replayed); outside instruction sets mixed into the
 training data (made of other frontier models' replies).
 
-**First of all, two things the doors still owe (1.24.44).** (a) The mends
+**Two things the doors owed (1.24.44); (b) was done in 1.24.45 by the doors lane, and (a) in part: reviews 6 and 7 tried the reader, and the mends after the seventh are untried.** (a) The mends
 made after the fifth review were replayed against that review's inputs but
 not tried by a sixth reviewer (CLAUDE.md, Evidence: "then have it tried
 again by another"). Each review found new wordings read otherwise (318 of
@@ -1019,7 +1038,7 @@ with, and twenty questions tried in the search.
 | Photo | A picture editor (Photoshop's tools, PSD both ways) | new, 1.24.42, four reviews | 53 modules; see the Photo track above |
 | Health | First aid, water, survival | yes, 1.24.4 | 42 lessons (28 new, 13 corrected), a breath and pulse counter, bleach for water, Print, Chat gives the lesson for a health need. Left: no medicine (questions for Adam), no pictures, not read by a trained person; nothing yet on long illnesses (tuberculosis, HIV, diabetes, high blood pressure, epilepsy, asthma), skin and eye disease, family planning, care of the dying and the dead, disability |
 | Food | Nutrition, cooking, preserving | yes, 1.24.5, against two sources only | 10 lessons (2 new, 8 revised), the tables corrected (no oil covering; temperatures), no number for a child in the sum, a help guide, three bench conversations. Checked against the CDC's and the US home-preserving centre's pages only. Left: five lessons drafted on `wip-2026-11-06` (cassava and beans, storing grain, deficiency illnesses, bread, fuel); figures not read on a page (kcal and protein a day, vitamin C, calcium, the plate, cellar storage, the sum's equation); nothing on canning (not without pressure, time and acidity from a source) |
-| Farming | Organic growing, seed saving | no | |
+| Farming | Growing food, seed saving | yes, 2026-12-01 (content lane, 1.24.45), against some forty opened pages | 13 lessons (6 new, 6 rewritten, the crop table as a lesson), the crop table of 14 rows read against four planting charts, the count mended (0.3 m at 10 cm), a help guide rewritten, two reviews replayed. Left: nothing on slugs, birds and rodents, storing a harvest, thinning, fruit bushes, grafting, grain crops, irrigation, tools; no amount of lime; no home-made spray; human waste only as "never"; not read by a grower |
 | Repair | Bicycles, small engines | no | |
 | Engineering | Repair, circuits, machines | no | hydraulic, pneumatic, control and electronics drawings are correct by construction since 1.17.0 to 1.18.1 |
 | Animals | Chickens, goats, livestock | no | |

@@ -53,6 +53,15 @@ with the lane text below.
    built files with the work, so the branch passes its own tests. Run the
    whole `npm test` (ALL CHECKS PASS) and the browser tests the change
    touches. **Do not bump the version.**
+   (`pip install psd-tools` first: the Photo tile's replays import it, and a
+   new session does not have it. The whole test takes 80 minutes to three
+   hours on a cloud session's 2 processors: start it in the background.)
+   (`git fetch origin lantern-1.24.39:refs/remotes/origin/lantern-1.24.39`
+   first as well: a session's clone holds only the branches it fetched, and
+   four PDF review replays read that version's page with `git show`. Without
+   it they wait 90 or 120 seconds for an empty page and say "Timeout": that,
+   not a slow machine, is what failed two of them in the content and the
+   measure lane on 2026-12-01.)
    (The Kit suite wants 18.5 GB of free disk: if it says the drive is short,
    clear the session's caches, `pip cache purge` for one, and run it again.)
 8. Write the item under "Ready" in your list: what a person or a small model

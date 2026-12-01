@@ -454,6 +454,11 @@ grep -n 'scored questions' job.log; sed -n '/=== FAILED ROWS/,/=== END FAILED RO
   at 700 characters before, and could not be replayed).
 - The failed rows of a run you act on go in
   `tests/fixtures/bench_run_<version>_<model>.json`, and a test replays them.
+- Before reading a change of score as a version's, run
+  `python3 tools/compare_runs.py <older log> <newer log>` for each model
+  (1.24.45): it pairs the rows by question and gives the exact p for gained
+  against lost (8 and 2 is 0.11: not a finding), and warns when the
+  processors differ. From 1.24.42 to 1.24.44 no model's split was under 0.05.
 - The same care as on the laptop: one row moving between two runs is not a
   finding. The same row failing on two versions, or on two models, is.
 - **A run's replies follow the processor it gets** (found 2026-11-08). On
