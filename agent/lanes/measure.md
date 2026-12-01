@@ -8,8 +8,6 @@ How a session of this lane begins and ends: `agent/LANES.md`, "A lane
 session". The first line under this heading that starts `IN PROGRESS since`
 is the claim (none now).
 
-IN PROGRESS since 2026-12-01T02:42Z
-
 ## Next
 
 2. **The noise floor.** How many rows change between two runs of one build
@@ -90,6 +88,23 @@ small model can do now; tested and not tested; the paragraph for the
 changelog; "Outside my modules"; "For Adam".)
 
 ### Gained and lost between two runs: `tools/compare_runs.py` (2026-12-01)
+
+**The gates, said first: the whole `npm test` did not end ALL CHECKS PASS
+in this session.** 189 of its 191 steps passed (this item's own among them;
+the Photo tile's replay passed once `psd-tools` was installed and it was
+run again by itself). Two did not, in the session that made this and on an
+untouched copy of `lantern-1.24.44` alike: the second and the third review
+of the PDF tools (`tests/review2_pdf_1240.py`, `tests/review3_pdf_1240.py`)
+each stop at a `wait_for_function` that runs out of time (90 and 120
+seconds), three times out of three for the second. The session's machine
+had 2 processors and 7 GB. This item changes no file those two read (no
+module, no built file: `git diff origin/lantern-1.24.44 -- src site
+Lantern_Office_Suite.html` is empty). Decided, with nobody to ask: the item
+is written here as Ready, because what is left is not this item's and not
+this lane's to mend, and the integrator runs the whole test before any
+version; if the two replays fail there too, they are the PDF tile's (a
+wait too short for a slow machine, or a fault), not a reason to leave this
+tool out.
 
 **What can be done now.** A session, or Adam, can say of two runs of one
 model whether the difference is more than chance, in one command:
@@ -203,8 +218,11 @@ changed.
   summary line ("set B full run"), and keeps "the model is still loading"
   as a model's name.
 - This session's machine had no `psd_tools` for Python, which the Photo
-  tile's replay (`tests/photo_algos.py`) imports: `pip install psd-tools`
-  before `npm test` in a new session.
+  tile's replay imports: `pip install psd-tools` before `npm test` in a new
+  session (a line for `agent/LANES.md` step 7, the integrator's).
+- The two PDF replays that ran out of time (above): for the doors or the
+  content lane, or the integrator, to look at on a machine of this size.
+- The whole `npm test` took about three hours here, not six minutes.
 
 **For Adam.** Nothing new. Item 2 (the noise floor) still waits for his
 tap on "Re-run all jobs" on the Lantern Bench run of `lantern-1.24.44`
