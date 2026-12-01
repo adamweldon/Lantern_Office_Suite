@@ -51,7 +51,6 @@ KEEP = {
     "A51": KEEPS_MISS,
     "A52": KEEPS_MISS,
     "A53": KEEPS_MISS,
-    "A54": KEEPS_MISS,
     "B28": OPEN_NARROW,
     "B35": OPEN_NARROW,
     "B36": OPEN_NARROW,
