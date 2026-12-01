@@ -7,8 +7,6 @@ How a session of this lane begins and ends: `agent/LANES.md`, "A lane
 session". The first line under this heading that starts `IN PROGRESS since`
 is the claim (none now).
 
-IN PROGRESS since 2026-12-01 03:16 UTC
-
 ## Next
 
 1. **Read the second runs.** The next version's Lantern Bench is the first
@@ -156,8 +154,13 @@ pass is for the next run to say.
   refused, are now read from their first line and kept with that reason.
 - `tests/browser/ai_doors_e2e.py`: 43 checks in Chromium, one new: a real
   PDF's pages read, and the word's page said with the question.
-- `npm test`: the whole run was being made when this was pushed; the commit that takes the
-  claim off says how it ended. Until then the lane is not Ready.
+- `npm test`: ALL CHECKS PASS, 192 suites (2026-12-01, about 95 minutes). The
+  whole run before it failed three suites, none of them the doors': this
+  session's computer had no `psd_tools` (the Photo reviews), and its clone
+  had no `lantern-1.24.39` to read the old page from (the second and third
+  PDF reviews waited for a page that was empty). Both were put right in the
+  session (`pip install psd-tools`; `git fetch origin lantern-1.24.39`) and
+  nothing in Lantern changed. A lane session will meet both again.
 
 **Not tested.**
 - **No model has answered the new instructions.** Every reply in every test
