@@ -14,6 +14,46 @@ this file, givens beyond motor control, shelves), `agent/lanes/measure.md`
 (tools that read runs). This file stays the whole order; the integrator keeps
 it and the lanes' lists agreeing.
 
+**The lanes' second night (1.24.46, 2026-12-02).** All three with a branch
+were taken (the search lane has no branch yet).
+- *content:* the Repair tile audited, and Farming's manure rule says whose
+  it is (done; the table below). Next: the **Engineering** tile's audit
+  (with the lead-acid battery and jump-lead pages read for Repair). Small
+  and first: petrol on skin is "wash it off" in `rep_safety`, where
+  MedlinePlus says to flush skin, as eyes, for at least 15 minutes (the
+  integrator's checker, 2026-12-02): read the page and mend the line.
+- *doors:* the second runs read and four things changed for them (done).
+  Next: **a reply that ends on a LOOK line** is shown what Lantern found,
+  never the line (`agent/lanes/doors.md`, item 1), then Lantern writing a
+  block's first line itself (item 2). And read this version's run: whether
+  the 4B sorts A1:D5 again now the sentence about empty cells is gone, and
+  whether a small model copies the handed sort line.
+- *measure:* `tools/quick_vs_full.py` (done: the quick run does not stand
+  for the full one). Next: the noise floor if a run has been run twice on
+  one commit (QUESTIONS 1e; not yet on 2026-12-02), else stored replies
+  read again (`agent/lanes/measure.md`, item 4).
+- *search:* no branch yet. Its first item stands (a long lesson is sure of
+  too much), and the Repair audit gave it its hardest case: "we have the
+  generator going and my wife has a headache and feels very sleepy" is not
+  given the generator lesson (`tests/fixtures/repair_kept.json`). Also for
+  it, or the content lane's next audit: a small tool in `tools/` for the
+  comparison of what Chat hands the AI before and after a draft (two
+  audits ran it from a script kept only in the session).
+- *The bench run of 1.24.45* (run 46665465118, all six jobs finished after
+  Adam's tap): the 4B 125 and 122 of 134, the 2B 85 and 96, the 0.8B 74
+  and 51. By `tools/compare_runs.py` against 1.24.44, one split of six is
+  under p = 0.05: the 0.8B (auto) gained 8 and lost none (p = 0.008), six
+  of the eight door questions, on another processor than before. The two
+  jobs on the same processor as before: the 2B (auto) 3 gained and 2 lost,
+  the 4B (library) 3 and none.
+
+- *Adam, 2026-12-02:* water or milk for a person who has swallowed petrol
+  may go in, "only with the reference of where this direction comes from
+  cited and dated" (content, item 0a, with the 15 minutes for skin); the
+  quick run "should be varied with additional sets that widen it if all
+  are run" (measure, item 1a: further quick sets beside the one there is,
+  not one longer run).
+
 **The lanes' first night (1.24.45, 2026-12-01).** All three were taken.
 - *content:* the Farming tile audited (done; the table below). Next: the
   **Repair** tile's audit. Then givens beyond motor control, the coverage
@@ -33,10 +73,8 @@ it and the lanes' lists agreeing.
 - *Adam, 2026-12-01:* a place's rule says the place, the reference at the
   end (content, with its next audit); Lantern writes a block's first line
   where it is sure a change is asked (doors, item 2).
-- *The bench run of 1.24.45:* four jobs of six finished (the 4B library 122
-  of 134, the 2B auto 85, the 0.8B auto 74, the 0.8B library 51); the 4B
-  auto and the 2B library died installing packages (GitHub's network) and
-  wait for Adam's tap on "Re-run failed jobs".
+- *The bench run of 1.24.45:* all six jobs finished (the 4B auto and the
+  2B library on a second attempt, after Adam's tap); read above.
 - *No lane's, found this night:* `train/log_to_runs.py` writes
   `"set": "a"` for a set B log that names its set only in the summary line,
   and keeps "the model is still loading" as a model's name.
@@ -1047,7 +1085,7 @@ with, and twenty questions tried in the search.
 | Health | First aid, water, survival | yes, 1.24.4 | 42 lessons (28 new, 13 corrected), a breath and pulse counter, bleach for water, Print, Chat gives the lesson for a health need. Left: no medicine (questions for Adam), no pictures, not read by a trained person; nothing yet on long illnesses (tuberculosis, HIV, diabetes, high blood pressure, epilepsy, asthma), skin and eye disease, family planning, care of the dying and the dead, disability |
 | Food | Nutrition, cooking, preserving | yes, 1.24.5, against two sources only | 10 lessons (2 new, 8 revised), the tables corrected (no oil covering; temperatures), no number for a child in the sum, a help guide, three bench conversations. Checked against the CDC's and the US home-preserving centre's pages only. Left: five lessons drafted on `wip-2026-11-06` (cassava and beans, storing grain, deficiency illnesses, bread, fuel); figures not read on a page (kcal and protein a day, vitamin C, calcium, the plate, cellar storage, the sum's equation); nothing on canning (not without pressure, time and acidity from a source) |
 | Farming | Growing food, seed saving | yes, 2026-12-01 (content lane, 1.24.45), against some forty opened pages | 13 lessons (6 new, 6 rewritten, the crop table as a lesson), the crop table of 14 rows read against four planting charts, the count mended (0.3 m at 10 cm), a help guide rewritten, two reviews replayed. Left: nothing on slugs, birds and rodents, storing a harvest, thinning, fruit bushes, grafting, grain crops, irrigation, tools; no amount of lime; no home-made spray; human waste only as "never"; not read by a grower |
-| Repair | Bicycles, small engines | no | |
+| Repair | Bicycles, small engines | yes, 2026-12-02 (content lane, 1.24.46), against some forty opened pages | 12 lessons (4 new, 8 rewritten; the fault-finder as a lesson), the fault-finder's seven steps as two makers' tables give them, a help guide and the flashcards rewritten, two checkers and a reviewer's 112 questions replayed; eleven safety figures read again by the integrator's checker. Left: petrol on skin (15 minutes, MedlinePlus), fitting brake blocks and cables, other kinds of brake, an engine that runs badly, draining oil, generator size and earthing, lead-acid batteries and jump leads (pages read), stripped threads, diesel, cars, welding; no gap figure of our own, no telephone number; not read by a mechanic |
 | Engineering | Repair, circuits, machines | no | hydraulic, pneumatic, control and electronics drawings are correct by construction since 1.17.0 to 1.18.1 |
 | Animals | Chickens, goats, livestock | no | |
 | Weather | Clouds, forecasting, safety | no | lightning is also in Health (30 minutes after the last thunder): keep the two agreeing |

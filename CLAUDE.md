@@ -232,6 +232,14 @@ People will act on what Lantern says with nobody to ask. So:
   give the cautious version, say when to get a trained person, and never
   invent a dose, a time or a temperature. A new dose or drug instruction is
   Adam's to approve: put it in `agent/QUESTIONS.md`, not in the tile.
+- **A first-aid instruction is given with where it comes from, cited and
+  dated** (Adam, 2026-12-02, of giving water or milk to a person who has
+  swallowed petrol: "only with the reference of where this direction comes
+  from cited and dated"). Where the instruction is given: whose direction it
+  is, the page's name, and the date the page carries (its last review) or,
+  where it carries none, the date it was read. A person then knows whose
+  advice it is and how old. It is still read word for word on its page by
+  a checker first; a medicine dose still waits for Adam.
 - **A rule that is one place's rule says the place** (Adam, 2026-12-01, of
   Farming's waiting times for manure, which are the United States' rule for
   organic farms: "should state the area if the rule is for that area such
@@ -355,7 +363,16 @@ with nobody clicking. This was first done on 2026-11-05.
    - `lanternBench.rows("failed")` for the failed rows as the model wrote them.
 6. Times on that laptop: the quick run about 12 minutes, the full run 67 to 80
    (118 questions, 112 of them scored, 3.5 to 4.1 tokens a second; 120 and
-   114 from 1.24.7).
+   114 from 1.24.7). The quick run is a check that the pair is alive, not a
+   short full run (1.24.46): in the 35B's 27 kept full runs a quick question
+   failed in 7 of the 25 that had a failure, and 17 of 28 kinds have no
+   quick question (`python3 tools/quick_vs_full.py --model 35B train/runs
+   tests/fixtures`).
+   Adam, 2026-12-02: "It should be varied with additional sets that widen
+   it if all are run". So the quick run is not made one longer run: it
+   stays, and further quick sets of other questions stand beside it, each
+   about as short, which together give every kind of question one (the
+   measure lane's list).
 7. Leave the stick on a build that passed, make the whole folder agree
    (`Lantern_Office_Suite.html`, `CHANGELOG.md`), and tell Adam which version
    it is. His `E:` stick is the copy he keeps untouched.

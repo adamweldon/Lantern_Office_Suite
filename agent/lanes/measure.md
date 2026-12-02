@@ -10,6 +10,22 @@ is the claim (none now).
 
 ## Next
 
+1a. **Further quick sets** (Adam, 2026-12-02, asked whether the quick run
+   should be widened: "It should be varied with additional sets that widen
+   it if all are run"). Read here as: the quick run of 19 a set stays as it
+   is; beside it stand further quick sets of other questions, each about as
+   short (12 to 15 minutes on the 35B), so that a session can run a
+   different one each time and all of them together give every one of the
+   28 kinds a question. Start from the 17 a set named under "Does the
+   quick run stand for the full one" (Done), split by the 35B's times;
+   prefer questions that failed in kept runs, and say that they were
+   chosen from those runs. The sets are named in a data module of this
+   lane's own, by question id (`{ quick: 2 }` or a name for
+   `lanternBench.start` and `tools/bench_headless.py` is "Outside my
+   modules", kept small); no `quick: 1` mark in another module changes.
+   `tools/quick_vs_full.py` then says, for each set and for all together,
+   in how many of the 35B's kept runs a question of it failed. If Adam
+   meant otherwise (one wider run), his word decides: ask in "For Adam".
 2. **The noise floor.** How many rows change between two runs of one build
    on one processor has never been counted; "one row moving is not a
    finding" is a rule of thumb. When the Lantern Bench run of
@@ -21,14 +37,9 @@ is the claim (none now).
    says whether a repeatable run (the prompt cache off, which llama.cpp's
    README names as what makes replies differ, at the cost of reading every
    prompt afresh) is worth its minutes. No second run yet: take the next
-   item.
-3. **Does the quick run stand for the full one on the 35B?** From the 35B's
-   stored runs (`train/runs`, the fixtures of Adam's runs): on each version
-   where both are known, what the questions marked `quick` scored against
-   the whole set, and whether every kind of question is among them. If the
-   quick run tracks the full one, the 35B's routine check can be its 12
-   minutes and the 70-minute run kept for a freeze (`agent/QUESTIONS.md`
-   1f); if a kind is missing from it, name the questions to add.
+   item. (Looked 2026-12-02: the run of `lantern-1.24.44` is still its first
+   attempt. The second attempt of `lantern-1.24.45`'s run was "Re-run failed
+   jobs" for the two jobs GitHub's network killed: no job of it ran twice.)
 4. **Stored replies read again.** A change to how Lantern reads or grades a
    reply needs no model: every first reply of every run is in the logs (the
    passed rows from 1.24.38, the failed rows before) and in `train/runs`. A
@@ -87,147 +98,184 @@ is the claim (none now).
 small model can do now; tested and not tested; the paragraph for the
 changelog; "Outside my modules"; "For Adam".)
 
-### Gained and lost between two runs: `tools/compare_runs.py` (2026-12-01)
+### Does the quick run stand for the full one on the 35B? `tools/quick_vs_full.py` (2026-12-02)
 
-**The gates, said first: the whole `npm test` did not end ALL CHECKS PASS
-in this session.** 189 of its 191 steps passed (this item's own among them;
-the Photo tile's replay passed once `psd-tools` was installed and it was
-run again by itself). Two did not, in the session that made this and on an
-untouched copy of `lantern-1.24.44` alike: the second and the third review
-of the PDF tools (`tests/review2_pdf_1240.py`, `tests/review3_pdf_1240.py`)
-each stop at a `wait_for_function` that runs out of time (90 and 120
-seconds), three times out of three for the second. The session's machine
-had 2 processors and 7 GB. This item changes no file those two read (no
-module, no built file: `git diff origin/lantern-1.24.44 -- src site
-Lantern_Office_Suite.html` is empty). Decided, with nobody to ask: the item
-is written here as Ready, because what is left is not this item's and not
-this lane's to mend, and the integrator runs the whole test before any
-version; if the two replays fail there too, they are the PDF tile's (a
-wait too short for a slow machine, or a fault), not a reason to leave this
-tool out.
+**The answer: no.** On the 35B the quick run is a check that Lantern and the
+model are alive (a sum, a refusal, a circuit, a sheet), not a stand-in for the
+full run. It has not seen what the full run saw, and it has no question for
+17 of the 28 kinds of question the bench scores.
 
-**What can be done now.** A session, or Adam, can say of two runs of one
-model whether the difference is more than chance, in one command:
+**What it was read from.** No quick run of the 35B was ever kept: the two
+kept quick runs (1.24.21, sets A and B) are a 9B's. So "each version where
+both are known" is no version. But a full run asks the quick questions too,
+so each kept full run holds what a quick run of that day would have seen.
+27 full runs of the 35B are kept, 1.12.9 to 1.24.36: 19 whole (`train/runs`)
+and 8 by their failed rows (the fixtures of Adam's runs whose summary's
+failures are the rows in them). Which questions are quick is today's marking
+(19 in each set).
+
+| | The 35B's 27 kept full runs |
+|---|---|
+| Runs in which something failed | 25 |
+| ... and a quick question failed | 7 (three of them 1.12.9 to 1.13.2; since then 1.24.11, 1.24.13, 1.24.16, 1.24.17) |
+| ... and every quick question passed | 18 |
+| Failed rows | 130, of them 9 on a quick question (`cups-two-coins` 5, `make-doc-oil-change` 2, `ghana-capital-b` 2) |
+| A quick question failed, in the whole runs | 8 of 357 askings (2.2%); another question 92 of 2,073 (4.4%); Fisher's p 0.06 |
+| Two runs running that differ by more than chance (p under 0.05) | 3 of 17 pairs: 1.12.9 to 1.13.2 (8 gained, 1 lost), 1.24.16 to 1.24.17 on set B (7 and 0), 1.24.23 to 1.24.36 on set B (0 and 6) |
+| ... what the quick questions showed of those three | one question gained in the first; nothing moved in the other two |
+| Time of the quick questions inside a full run | 10 to 15 minutes of 62 to 123 |
+
+So the last drop Adam's runs showed (six questions lost on 1.24.36) would
+have been a clean quick run, 19 of 19. The quick questions are also the easy
+ones: they fail half as often as the others.
+
+**Is every kind among them? No: 17 of 28 are not.** With a quick question:
+tool, multi, unknown, safety, fact, make schematic, make sheet, make doc,
+make code, chat, reason. With none, in either set: need, a fact from a shelf,
+make wheel, station, drawing, music, slides, cards, plan, the three door
+changes (video, sheet, PDF), the three door looks, chat about a document,
+chat with the library. 65 of the 130 failed rows are of those kinds (shelves
+20, drawings 18, music 15, documents 6, wheel 3, need 2, library chat 1).
+
+**The questions to add, if the quick run is to be widened** (for each kind
+with none, the one that failed in the most kept runs; where none failed, the
+kind's first; then the 35B's median time over it):
+
+| Kind | Set A | Set B |
+|---|---|---|
+| need | need-battery (6 s) | need-chickens-b (32 s) |
+| fact from a shelf | shelf-iphone-battery (99 s) | shelf-galaxy-battery-b (49 s) |
+| make wheel | make-power-wheel (107 s) | make-colour-wheel-b (50 s) |
+| make station | make-liftstation (not timed) | make-liftstation-b (53 s) |
+| make drawing | make-road-horizon (163 s) | make-path-field-b (127 s) |
+| make music | make-music-waltz (31 s) | make-music-minor-b (38 s) |
+| make slides, cards, plan | make-slides-ladder, make-cards-si-units, make-plan-compressor (35, 30, 12 s) | make-slides-extinguisher-b, make-cards-planets-b, make-plan-goats-b (29, 19, 11 s) |
+| chat about a document | doc-not-covered (17 s) | doc-b-not-covered (38 s) |
+| chat with the library | chat-follow-up-search (188 s) | chat-b-follow-up-search (203 s) |
+| door changes | door-video-trim, door-sheet-cost, door-pdf-delete | door-video-trim-b, door-sheet-total-b, door-pdf-delete-b |
+| door looks | door-look-video, door-look-sheet, door-look-pdf | door-look-video-b, door-look-sheet-b, door-look-pdf-b |
+
+That is 17 more a set: about 11 minutes for the eleven the 35B has been
+timed on, and six door questions it has never been asked (the doors came in
+1.24.44; no 35B run since). Call it 25 to 30 minutes against the 12 now.
+With them a question of the quick run failed in 15 of the 25 runs, not 7:
+and that figure flatters them, because they were chosen from those same
+runs. **They are named, not marked:** the `quick: 1` marks sit in
+AI_BENCH_DATA and the doors' data module, which are not this lane's, and
+whether to widen the quick run is Adam's (below).
+
+**What can be done now.** A session, or Adam, can ask the same of any
+model's kept runs, and again when the quick marks change:
 
 ```sh
-python3 tools/compare_runs.py <older log> <newer log>
+python3 tools/quick_vs_full.py --model 35B train/runs tests/fixtures
+python3 tools/quick_vs_full.py job-4b-a.log job-4b-b.log     # job logs are named one by one
 ```
 
-It pairs the rows by question and prints the questions gained (wrong, then
-right) and lost (right, then wrong), the exact two-sided binomial p for that
-split, both processors with a warning when they differ, both runs' minutes,
-and the questions that are in one run only (counted apart, left out of the
-split). 8 gained and 2 lost is p = 0.11 and "NOT a finding"; 9 and 1, 10
-and 2, 6 and 0 are under 0.05. It reads a job log, the log as `gh run view
---log` prints it, the AI tile's Save JSON, a file of `train/runs`, what
-`train/log_to_runs.py` writes, a fixture with its passed rows in a list of
-their own, and `bench_headless.py`'s `rows.json`. It marks a row "[same
-first reply]" when the model wrote the same first reply in both runs: such
-a row, gained or lost, moved by what Lantern did with the reply; failed in
-both, it is about the question. It changes nothing in Lantern: no module,
-no prompt, no grader.
+It prints each full run with its quick questions' score beside it, the
+counts above, the pairs (with `compare_runs.py`'s p), the kinds, the
+questions to add with their times, any kept quick run beside the full runs
+before and after it, and every file it left out with the reason.
+`tools/bench_questions.js` gives it today's questions (id, category, kind,
+quick) from the build. On the three saved 4B logs (1.24.42 to 1.24.44) it
+says the same of the 4B: 21 failed rows, none on a quick question. It
+changes nothing in Lantern: no module, no prompt, no grader.
 
-**What it refuses or warns of** (each found by a reviewer): two different
-models (refused unless `--other-model`); a log from before 1.24.38, or a
-kept file holding only a run's failed rows (refused: nothing could be lost
-from it; the first draft read two such fixtures of the 35B as "18 gained,
-0 lost, p = 0.0000076"); a file whose every row failed and that has no
-summary (warned); rows that do not add up to the file's own summary; a run
-that did not finish; the newer file given first; a model or a processor
-not named; a quick run against a full one; different prompts or sets.
+**Tested.** `tests/quick_vs_full.py` (in `tests/run_all.js`, directly after
+the line for `tests/compare_runs.py`), 616 checks: Fisher's p against a sum
+worked another way for every table up to 14 askings; runs made by hand with
+the answers worked by hand; the 35B's figures above, with the questions as
+1.24.45 marks them kept as a fixture so that a later change of the marks
+does not move them; the build's questions; and three reviews replayed. Each
+reviewer was an agent that had read the tool's own words and none of its
+code, made its inputs, and worked each answer out with its own code before
+running the tool; the second and third came after the mends for the one
+before, and had seen neither the earlier cases nor the mends.
 
-**Tried on the saved logs** (the three models, both prompt modes, 1.24.42
-to 1.24.43 and 1.24.43 to 1.24.44; 117 questions in both runs each time):
+| | Cases | Disagreed | Mended | After the mends |
+|---|---|---|---|---|
+| Review 1 | 200 (129 plain right inputs) | 20, all but three about job logs: a log was given no time and put after every kept JSON, so an improvement was printed as "gained 0, lost 7, FINDING"; a set B log taken for set A; a log copied under two names counted twice; a log's row times not read; an old log of failed rows refused; `--model 2B` took the 12B too; unscored puzzles counted among the quick | all but one | 199 agree, 1 kept |
+| Review 2 | 180 (97 plain) | 9: a row whose pass was the text "false" dropped and the run printed as 60 of 60; times compared as text (23:30+02:00 after 22:00Z; "yesterday" taken for a time); two timed runs folded into an untimed copy; of a log and the JSON made from it the untimed one kept; "1 times" | all but two | 177 agree, 3 kept |
+| Review 3 | 150 (80 plain, all agreeing) | 6: a full run dropped for a quick run of the same model and instant (the figures then followed the order the files were named in); an unscored row without a verdict made a whole run unusable; `when: true` not noted | all but one | 149 agree, 1 kept |
 
-| Model, prompt | 1.24.42 to 1.24.43 | 1.24.43 to 1.24.44 |
-|---|---|---|
-| 0.8B short | 1 gained, 4 lost, p = 0.38 (other processor) | 5 and 1, p = 0.22 (other processor) |
-| 0.8B library | 7 and 8, p = 1.0 (other processor) | 5 and 5, p = 1.0 (other processor) |
-| 2B short | 0 and 1, p = 1.0 (other processor) | 0 and 0 (other processor) |
-| 2B library | 3 and 1, p = 0.62 (same processor) | 9 and 8, p = 1.0 (other processor) |
-| 4B full | 7 and 1, p = 0.07 (same processor) | 1 and 4, p = 0.38 (other processor) |
-| 4B library | 4 and 2, p = 0.69 (other processor) | 2 and 3, p = 1.0 (other processor) |
+The five kept, each with its reason in the test (`KEPT`): a file with every
+row and no summary is used, with a note (review 1 read the words as leaving
+it out); a model's line in a form no Lantern writes makes a section of its
+own; review 2 allowed either answer for the text "false" and recorded the
+other; review 2 held "one model and time is one run" where review 3 showed
+that dropping a run, and review 3's reading is now the tool's; a log stamped
+-03:00 is left out and said (GitHub's end in Z).
 
-So none of the twelve is under 0.05: neither 1.24.43 nor 1.24.44 can be
-said, from these runs, to have moved any model on the questions both
-versions ask. Only two of the twelve pairs ran on one processor. The 17
-door questions 1.24.44 added are apart from this (the 4B passed 14 of
-them, the 2B 10, the 0.8B 6 with its usual prompt). Up to 17 questions
-changed sides between two versions of the library runs with the score
-barely moving: a first sight of the noise item 2 is to count.
+The whole `npm test`: ALL CHECKS PASS, 195 steps, about 85 minutes on
+the session's 2 processors (with `psd-tools` installed and `lantern-1.24.39`
+fetched first, as `agent/LANES.md` step 7 says). It was started when the
+tool was first written and ran while the three reviews were made and
+mended, so its own step for this item passed on an earlier state of the
+tool; this item touches no file another step reads but `tests/run_all.js`.
+On the final tree these were run again and pass: `tests/quick_vs_full.py`,
+`tests/compare_runs.py`, `tests/structure.py`, `tests/lantern_zip.py`,
+`tests/bench_pane.js`. No browser test: nothing a browser shows changed.
 
-**Tested.** `tests/compare_runs.py` (in `tests/run_all.js`, after
-`tests/bench_pane.js`), 605 checks: the p against its own exact sum for
-every split up to 40 and 40, and 520 and 510; the saved 4B logs of the three
-versions (`tests/fixtures/compare_runs/`, cut down to the processor lines,
-the summary and the rows); and three reviews replayed. Each reviewer was an
-agent that had not seen the tool written, made its own inputs and worked the
-results out beforehand, and the second and third came after the mends for
-the one before:
+**Not tested.** The mends after review 3 have not been tried by a fourth
+reviewer (two files of one instant that differ are two runs; an unscored row
+that cannot be read takes nothing from a run). No quick run was made: no
+laptop. So whether the 19 quick questions asked by themselves pass and fail
+as they do inside a full run is not known for the 35B (the 9B's two kept
+quick runs have no full run beside them). The 4B's logs were read for the
+count above and nothing more; the 2B and the 0.8B were not looked at. The
+figures use today's quick marks on runs back to 1.12.9, when not all of
+the 19 were yet asked (18 of them on 1.12.9, 17 on 1.13.2). Fisher's p treats one question's failures in several runs as
+independent, which they are not.
 
-| | Cases | Disagreed | After the mends |
-|---|---|---|---|
-| Review 1 | 207 (91 plain right inputs) | 16: a byte order mark hid a whole block of failed rows; the model's name read from the wrong brackets (two models compared as one); no warning for files the wrong way round; UTF-16 logs; an overflow from 1,024 moved questions | 204 agree, 3 kept |
-| Review 2 | 202 (137 right inputs; and all 18 whole logs in 36 pairs, agreeing) | 21: a fixture of failed rows compared as a whole run; three more things taken for model names; "[same first reply]" given to different replies of exactly 700 characters; a false warning for set B; a traceback on deep JSON | 200 agree, 2 kept |
-| Review 3 | 159 (125 right inputs; and 90 pairs of whole logs through `log_to_runs.py`, agreeing) | 15: `failed.json` compared as a whole run; the mark lost on `log_to_runs.py` files; tracebacks on a deep row and a closed pipe | 158 agree, 1 kept |
-
-The six kept, each with its reason in `tests/compare_runs.py` (`KEPT`): a
-`pass` written as the word "true" is not read (review 1 allowed the
-refusal); a second "Processor:" line in a log is warned of, not guessed
-away; `rows.json` is compared (review 1 asked for a refusal, review 2 for
-the comparison); review 2's 1,030 failed rows with no summary now carry
-the warning review 3 asked for (two cases); "AMD EPYC 7763" and "AMD EPYC
-7763 64-Core Processor" are warned of as two processors.
-
-**Not tested.** The mends made after review 3 have not been tried by a
-fourth reviewer (a file whose every row failed is warned of; `"quick":
-false` no longer read as "full"; a bare list with a stray item; passed
-questions kept as names). No 35B run was compared as a finding: Adam's
-runs in `train/runs` are read by the tool (review 3 used them), but they
-name no processor. The p treats questions as independent and says nothing
-of which change moved a question.
-
-**The paragraph for the changelog.** Seen: every version's bench runs were
-read by eye, by score ("the 4B 97%, then 93%"), with "one row moving is not
-a finding" as the only rule. Traced to: no tool paired two runs' rows.
-Changed: `tools/compare_runs.py <older log> <newer log>` pairs the rows of
-two runs of one model by question and prints what was gained and lost, the
-exact two-sided binomial p for that split (8 and 2 is 0.11, no finding; 9
-and 1 is 0.02), both processors with a warning when they differ, and the
-minutes; it refuses or warns where a comparison would mislead (two models,
-a file of failed rows only, a cut log, the files the wrong way round). On
-the saved logs of 1.24.42 to 1.24.44 none of the twelve comparisons is
-under 0.05. Tested: 605 checks, among them 568 cases of three reviewers who
-had not seen it written, all agreeing but six kept with reasons. Not
-tested: the mends after the third review by a fourth; no module of Lantern
-changed.
+**The paragraph for the changelog.** Seen: `agent/QUESTIONS.md` 1f proposed
+the 35B's 12-minute quick run as its routine check, with the full run kept
+for a freeze, if the quick run stands for the full one; nobody had looked.
+Traced to: no quick run of the 35B was ever kept, but each of its 27 kept
+full runs (1.12.9 to 1.24.36) holds the quick questions' rows.
+`tools/quick_vs_full.py` reads them (with `tools/bench_questions.js` for
+today's marks): something failed in 25 of the 27 and a quick question in 7;
+9 of the 130 failed rows were on a quick question; of the three times two
+runs running differed by more than chance the quick questions showed one
+question moving, and nothing of the six lost on 1.24.36; 17 of the 28
+scored kinds have no quick question (a need, a shelf's fact, drawings,
+music, documents, every door), and half the failed rows are of those kinds.
+So the quick run does not stand for the full one. Changed: the tool and its
+test; nothing in Lantern; the questions that would widen the quick run are
+named in the measure lane's list and not marked. Tested: 616 checks, among
+them 530 cases of three reviewers who had not seen it written, all agreeing
+but five kept with reasons. Not tested: the mends after the third review by
+a fourth; a quick run by itself on the 35B.
 
 **Outside my modules.**
 - Nothing in `src/lantern.inner.html`; the built files are unchanged.
-- `tests/run_all.js`: one line, directly after the line that runs
-  `tests/bench_pane.js`.
-- A line for `CLAUDE.md`, "The bench with the small models, on GitHub"
-  (the integrator's to add), for example: "Before reading a change of score
-  as a version's, run `python3 tools/compare_runs.py <older log> <newer
-  log>` for each model: it pairs the rows and gives the exact p for gained
-  against lost (8 and 2 is 0.11: not a finding) and warns when the
-  processors differ. From 1.24.42 to 1.24.44 no model's split was under
-  0.05."
-- Seen and left alone (`train/` is not this item's): `train/log_to_runs.py`
-  writes `"set": "a"` for a set B log that names its set only in the
-  summary line ("set B full run"), and keeps "the model is still loading"
-  as a model's name.
-- This session's machine had no `psd_tools` for Python, which the Photo
-  tile's replay imports: `pip install psd-tools` before `npm test` in a new
-  session (a line for `agent/LANES.md` step 7, the integrator's).
-- The two PDF replays that ran out of time (above): for the doors or the
-  content lane, or the integrator, to look at on a machine of this size.
-- The whole `npm test` took about three hours here, not six minutes.
+- `tests/run_all.js`: one line, directly after the lane's last
+  (`tests/compare_runs.py`).
+- A line for `CLAUDE.md`, "The bench on Adam's laptop", step 6 (the
+  integrator's to add), for example: "The quick run is a check that the
+  pair is alive, not a short full run: in the 35B's 27 kept full runs a
+  quick question failed in 7 of the 25 that had a failure, and 17 of 28
+  kinds have no quick question (`python3 tools/quick_vs_full.py --model 35B
+  train/runs tests/fixtures`)."
+- `agent/QUESTIONS.md` 1f says "the measure lane is checking that the quick
+  run stands for the full one": it has, and it does not (the integrator's to
+  write).
+- Seen and left alone: `train/log_to_runs.py` writes no `when`, so a log
+  turned into a kept run says no time (the tool then knows it for the log's
+  copy by its verdicts and replies, and keeps the log's time).
 
-**For Adam.** Nothing new. Item 2 (the noise floor) still waits for his
-tap on "Re-run all jobs" on the Lantern Bench run of `lantern-1.24.44`
-(`agent/QUESTIONS.md` 1e).
+**For Adam.** (1f) The quick run cannot be the 35B's routine check as it
+is. Three ways, and the choice is his: (a) leave it as the 12-minute "is it
+alive" check and keep judging a version by the full run only; (b) widen it
+with the 17 questions a set named above, about 25 to 30 minutes on his
+laptop, which gives every kind a question (it would still have missed 10 of
+the 25 runs that had a failure); (c) both: the quick run as it is, and a
+"middle run" of the 36 as a second button. If (b) or (c), say so and a lane
+marks them.
 
 ## Done
 
-(nothing yet)
+- **Gained and lost between two runs: `tools/compare_runs.py`** (item 1,
+  2026-12-01). Published in 1.24.45: its entry is in `CHANGELOG.md` there,
+  its line in `CLAUDE.md` ("The bench with the small models, on GitHub"),
+  its test `tests/compare_runs.py`. Still open from it: the mends after its
+  third review have not been tried by a fourth reviewer.
