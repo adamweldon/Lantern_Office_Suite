@@ -9,8 +9,6 @@ How a session of this lane begins and ends: `agent/LANES.md`, "A lane
 session". The first line under this heading that starts `IN PROGRESS since`
 is the claim (none now).
 
-IN PROGRESS since 2026-12-02 11:46 UTC
-
 ## Next
 
 0. **Whose rule it is, in every audit** (Adam, 2026-12-01; `CLAUDE.md`, "A
@@ -272,12 +270,21 @@ REPAIR, REPAIR_LESSONS and REPAIR_LESSONS_ENGINE.
   well; the rest are under "Not tested".
 
 **Tested.**
-- `npm test`, the whole of it, twice (about 85 minutes each on a cloud
-  session's 2 processors, after `pip install psd-tools` and the fetch of
-  `lantern-1.24.39`). The first run: 194 of 195, one failure, which was
-  this item's (wiring a plug, below) and was mended. The second, on the
-  tree as it is pushed: **ALL CHECKS PASS, 195 suites.**
-- `tests/repair.js` is new (32 checks: the tile, the ladder, 77 figures
+- `npm test`, the whole of it, three times (about 85 minutes each on a
+  cloud session's 2 processors, after `pip install psd-tools` and the
+  fetch of `lantern-1.24.39`). The first run: 194 of 195, one failure,
+  which was this item's (wiring a plug, below) and was mended. The second,
+  on the audit as first pushed: ALL CHECKS PASS, 195 suites. The third,
+  after Adam's three answers, on the tree as it is pushed now: **ALL
+  CHECKS PASS, 196 suites.** The three browser tests named here pass on
+  that build.
+- `tests/local_numbers.js` is new (36 checks, with the two reviewers' 649
+  cases); its line in `tests/run_all.js` is after `tests/repair.js`.
+  `python3 tests/browser/local_numbers_e2e.py` (new, Chromium, 11 checks):
+  typed with the keyboard, Add and Remove, the page loaded again, markup
+  kept as text, the lesson and its dated sources, the MedlinePlus citation
+  under Fuel, oil and safety, a phone's width.
+- `tests/repair.js` is new (33 checks: the tile, the ladder, 77 figures
   and cautions pinned word for word, what is gone, the lists' headings,
   twenty questions, the guard, the reviewer's questions, each module
   dropped); its line in `tests/run_all.js` is after `tests/farming.js`.
@@ -297,6 +304,11 @@ REPAIR, REPAIR_LESSONS and REPAIR_LESSONS_ENGINE.
 **Not tested, and kept failing with reasons (in the test).**
 - No model has run it: no bench question was added, and a lane's push
   starts no bench run.
+- The numbers card where the browser's space is full was not tried in a
+  real browser (a browser that refuses all storage was, in the test: the
+  card then says the numbers last only until Lantern is closed). The
+  second reviewer could not try damaged stored data or two cards open at
+  once.
 - The second checker's mends were read by me against its quotations, not
   by a third checker.
 - The 24 questions not given their lesson are mostly questions told as a
@@ -355,33 +367,103 @@ REPAIR, REPAIR_LESSONS and REPAIR_LESSONS_ENGINE.
 - The words for `rep_maintain` are now set in REPAIR_LESSONS_ENGINE; the
   older line in LESSON_WORDS is left and is overridden (`rep_flat`'s is
   left as it is: `tests/lesson_search.js` reads it).
+- HEALTH, two lines in the tile's `mount`: the card is added under the
+  notice when `Lantern.localNumbers` is loaded (feature-detected; without
+  LOCAL_NUMBERS the tile is as it was, and `tests/health.js` passes
+  unchanged).
 - Nothing else outside REPAIR, REPAIR_LESSONS, REPAIR_LESSONS_ENGINE,
-  REPAIR_EXTRAS and the manure lesson of FARM_LESSONS.
+  REPAIR_EXTRAS, the new LOCAL_NUMBERS and the manure lesson of
+  FARM_LESSONS.
 
 **Decisions made with nobody to ask.** The generator distance, the petrol
 first aid ("do not make the person vomit; get medical help") and the
 service hours went in: each was read word for word on a US agency's or a
 maker's page, is the cautious version, and says whose it is; none is a
-dose. No telephone number is printed (911 and the US poison line are one
-country's). Inches stand beside millimetres where the source's figure is
-an inch (the chain, the brake block, the lever): the comparison showed no
-unit question pulled by them. Brakes became a lesson of their own.
+dose. Inches stand beside millimetres where the source's figure is an inch
+(the chain, the brake block, the lever): the comparison showed no unit
+question pulled by them. Brakes became a lesson of their own.
+
+**Adam's three answers, the same day (2026-12-02), done in this item.**
+1. "It should state MedlinePlus states give water or milk with the
+   citation dated at the bottom." Fuel, oil and safety now says: "MedlinePlus
+   (the United States National Library of Medicine) states: give the person
+   water or milk at once, unless a poison centre or a health worker tells
+   you otherwise; do NOT give water or milk to a person who is
+   unconscious", after "do NOT make the person vomit. Get medical help at
+   once". Under the lesson (its `sources`, shown and printed with it):
+   "MedlinePlus ..., Gasoline poisoning, Home Care, review date 14 October
+   2025, read on 2 December 2026", with the lesson's other sources. The
+   generator lesson and the ladder have their sources under them too.
+   The word "milk" in one more lesson took Milk and eggs from the goat's
+   milk question of set B again (the two lessons tie to a hundredth); what
+   gave it back was taking the word "straight" out of the pre-ride check
+   ("clean, line up with the rim"). Naming the goat in the milk lesson (the
+   FDA: "milk from cows, sheep, and goats - or any other animal") was
+   tried and taken out: "How do I milk a goat?" was then given Milk and
+   eggs, which two tests forbid. This tie is the search lane's to end.
+2. "Yes, with: as a suggested guideline here are the makers' spark-plug gap
+   figures." The ladder's step 4: "Set the gap with a feeler gauge to the
+   figure in your engine's manual: it differs between engines. Where there
+   is no manual, as a suggested guideline, here are two makers' spark plug
+   gap figures: Briggs & Stratton, 0.76 mm (0.030 inch) for most of its
+   engines and 0.51 mm (0.020 inch) for some; Honda GX240 to GX390, 0.7 to
+   0.8 mm." (Read in Briggs & Stratton's own table and Honda's manual.)
+3. "List overall numbers for US and other countries with a space to enter
+   local numbers that could be stored on the local usb stick or device."
+   - A new module, LOCAL_NUMBERS (after REPAIR_EXTRAS): `Lantern.localNumbers`
+     keeps a person's own numbers (who, number; 12 rows of 80 characters)
+     through `Lantern.store`, and gives the Health tile a card, "Your
+     emergency numbers", under the tile's notice. What is typed is kept as
+     typed and is there when Lantern is opened again.
+   - **Where it is kept, said truly:** a page cannot write to the stick by
+     itself. The numbers are in the browser's storage on that device; the
+     Backup tile's file holds them with everything else, and that file can
+     be saved on the stick and restored elsewhere. The card says so, and
+     that clearing the browser's data removes them ("write them on paper
+     as well").
+   - A new lesson, Emergency telephone numbers (`sos_numbers`, Health):
+     United States 911; European Union 112; United Kingdom 999 or 112;
+     Australia 000 (112 from a mobile only); New Zealand 111; US Poison
+     Help. Each read on that country's own official page, the sources and
+     dates under the lesson. Only five: a copy of the US State Department's
+     "911 abroad" list was opened and not used, because it still gives
+     numbers countries have since changed (Mexico's, India's). The repair
+     lessons print no number; they point to this lesson and the card.
+   - Tried by two reviewers who did not write it, the second after the
+     first's mends (`tests/fixtures/local_numbers_review.json`, 240 cases;
+     `local_numbers_review2.json`, 409; both replayed). The first found an
+     object with a `length` read as a list (a long one hung the page), an
+     emoji or a rare Chinese character cut in half at 80, save() and
+     list() disagreeing after a cut at a space, "Saved" said of nothing,
+     and two numbers pasted on two lines joined into one (112 and 999 as
+     112999: a pasted line break is now " / "). The second found half a
+     pair counted with the character after it. All mended. Five of the
+     first reviewer's cases are kept as Lantern does them, with reasons in
+     the test (which characters count as space at the ends; trimming
+     again after the cut).
 
 **The tile's row for `agent/QUEUE.md`.**
-| Repair | Bicycles, small engines | yes, 2026-12-02 (content lane), against some forty opened pages | 12 lessons (4 new, 8 rewritten; the fault-finder as a lesson), the fault-finder's seven steps as two makers' tables give them, a help guide and the flashcards rewritten, two checkers and a reviewer's 112 questions replayed. Left: fitting brake blocks and cables, other kinds of brake, an engine that runs badly, draining oil, generator size and earthing, lead-acid batteries and jump leads (pages read), stripped threads, diesel, cars, welding; no gap figure of our own, no telephone number; not read by a mechanic |
+| Repair | Bicycles, small engines | yes, 2026-12-02 (content lane), against some forty opened pages | 12 lessons (4 new, 8 rewritten; the fault-finder as a lesson), the fault-finder's seven steps as two makers' tables give them with their gap figures as a guideline, sources dated under the safety lessons, a help guide and the flashcards rewritten, two checkers and a reviewer's 112 questions replayed. Left: fitting brake blocks and cables, other kinds of brake, an engine that runs badly, draining oil, generator size and earthing, lead-acid batteries and jump leads (pages read), stripped threads, diesel, cars, welding; not read by a mechanic |
+
+And one line to add to Health's row: "Your emergency numbers" (a card that
+keeps a person's own, 2026-12-02) and the lesson Emergency telephone
+numbers (five countries, each from its own official page).
 
 **For Adam.**
-1. Petrol swallowed: the lesson says only "do NOT make the person vomit;
-   get medical help at once". MedlinePlus (US National Library of
-   Medicine) also says to give water or milk at once unless the person is
-   unconscious. That is a new first-aid instruction: yours to approve.
-2. The spark plug gap is given as "the figure in your engine's manual",
-   with the three figures read (0.5, 0.76 and 0.7 to 0.8 mm) only to show
-   that they differ. A person with no manual has nothing to set it to.
-   Print the two makers' figures by engine family, or leave it so?
-3. No emergency telephone number is printed anywhere in these lessons.
-   Should Lantern have one place where a person writes their own local
-   numbers, which the lessons point to?
+1. Health's own Poisoning lesson (audited in 1.24.4 against the UK NHS and
+   US Poison Control) says "do not make them vomit" and nothing of water
+   or milk. Fuel, oil and safety now gives MedlinePlus's statement for
+   petrol, as you said. Leave Health's lesson as it is, or have the
+   content lane read the NHS and Poison Control pages again on this point
+   so that the two lessons agree?
+2. The numbers lesson has five countries, each from its own government's
+   page. More can be added the same way, a country a page. Which countries
+   matter most to you (where the sticks are going)?
+3. A person's numbers are in the browser, and go on the stick only inside
+   the Backup tile's file. Chat does not read them yet: asked "what number
+   do I call", it is given the countries' lesson, not the person's own
+   list. Giving Chat the list would be a door (LOOK); the doors lane's, if
+   you want it.
 4. The service schedule is one maker's (Briggs & Stratton), named as such.
    Honda's table could not be read cell by cell with the tool. If you have
    a Honda GX manual on paper, its schedule beside the other would be

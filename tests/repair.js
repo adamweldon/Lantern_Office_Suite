@@ -74,7 +74,7 @@ ok("...in the makers' order: fuel, controls, oil, spark plug, flooding, air, the
   "1. Is there fuel, and is it fresh?|2. Are the controls set for starting?|3. Is there enough oil?|4. Is the spark plug sound?|5. Is the plug wet with petrol?|6. Is air getting in?|7. Still dead?", steps.map(function (b) { return b.textContent; }));
 var LT = L.repairLadder.map(function (s) { return s.join(" "); }).join(" ");
 ok("...no spark test with the plug out (the maker forbids it), no gap as one figure, no compression test by hand, and the low-oil cut-out is there",
-  /Do not crank the engine with the plug out to look for a spark/.test(LT) && !/hold its metal body|insulated pliers|bright blue spark|paper-thin/.test(LT) && /it differs between engines/.test(LT) && /so do not guess/.test(LT) &&
+  /Do not crank the engine with the plug out to look for a spark/.test(LT) && !/hold its metal body|insulated pliers|bright blue spark|paper-thin/.test(LT) && /figure in your engine.s manual: it differs between engines/.test(LT) && /as a suggested guideline, here are two makers. spark plug gap figures: Briggs & Stratton, 0\.76 mm \(0\.030 inch\) for most of its engines and 0\.51 mm \(0\.020 inch\) for some; Honda GX240 to GX390, 0\.7 to 0\.8 mm/.test(LT) &&
   !/Crank slowly by hand/.test(LT) && /low-oil cut-out that will not let them start/.test(LT) && /Top up with the right oil to the upper mark, and no higher/.test(LT), LT.slice(0, 300));
 ok("...a flooded engine: the plug dried and put back, choke off, throttle to fast (it said to crank with the plug out)", /Dry the plug and put it back\. Choke off \(OPEN or RUN\), throttle to fast/.test(LT) && !/plug out, crank a few times/.test(LT));
 ok("...stale fuel goes into a fuel container, outdoors, engine cool", /into a proper fuel container: outdoors, engine cool, no flame near/.test(LT));
@@ -126,7 +126,13 @@ var GONE = [/wood preservation|rust-proofing tools/, /fifty times a second/, /wh
   /a finger's width from the bar/, /just sleepiness then death/, /hold its metal body|insulated pliers/, /Crank slowly by hand/, /three worn spoons/, /~0\.7 mm/];
 var back = GONE.filter(function (g) { return g.test(allText); }).map(String);
 ok("what the audit found wrong, unsafe or on no page is gone from the tile, the lessons, the guide and the cards", back.length === 0, back);
-ok("no telephone number, no dose, and nothing to give a person who swallowed petrol beyond “do not make them vomit, get help”", !/\b911\b|1-800|water or milk/.test(allText));
+// Adam, 2026-12-02: "It should state MedlinePlus states give water or milk with the citation dated at the bottom";
+// the gap figures "as a suggested guideline"; the numbers of countries in a lesson of their own, a person's own on the Health tile.
+ok("water or milk is said as MedlinePlus\u2019s statement, with its condition, and the citation is dated under the lesson",
+  /MedlinePlus \(the United States National Library of Medicine\) states: give the person water or milk at once, unless a poison centre or a health worker tells you otherwise; do NOT give water or milk to a person who is unconscious/.test(lesson("rep_safety")) &&
+  (allText.match(/water or milk/g) || []).length === 2 && /MedlinePlus \(United States National Library of Medicine\), Gasoline poisoning, Home Care, review date 14 October 2025, read on 2 December 2026/.test(ML.get("rep_safety").sources), ML.get("rep_safety").sources);
+ok("no country\u2019s telephone number in a repair lesson: they point to the lesson that has them, and the generator and the ladder name their sources", !/\b911\b|1-800|\b999\b/.test(allText) && /the lesson Emergency telephone numbers has some countries. numbers, and the Health tile keeps your own/.test(lesson("rep_safety")) &&
+  /fact sheet 3286/.test(ML.get("rep_generator").sources) && /0\.030 and 0\.020 inch/.test(ML.get("rep_nostart").sources));
 ok("every lesson with a list has a heading over it (a list reaches the AI with its heading)", KEYS.every(function (k) {
   var h = ML.get(k).html, re = /<[ou]l>/g, m, good = true;
   while ((m = re.exec(h))) if (!/<\/h3>(<p>((?!<\/p>)[\s\S])*<\/p>)?$/.test(h.slice(0, m.index))) good = false;
@@ -163,7 +169,8 @@ var TWENTY = [
 var SECOND = { "My generator will not start. What do I check?": 1 }, ABSENT = { "Which way does a bicycle pedal unscrew?": 1 };
 var notFirst = TWENTY.filter(function (t) { var k = keys(t[0]); return ABSENT[t[0]] ? k.indexOf(t[1]) >= 0 : SECOND[t[0]] ? k.indexOf(t[1]) !== 1 : k[0] !== t[1]; }).map(function (t) { return t[0] + " -> " + keys(t[0]).join(); });
 ok("twenty questions a person would ask: eighteen are given the lesson that answers first, one second, one not (each as kept)", notFirst.length === 0, notFirst);
-ok("my child drank some petrol: the lesson that says not to make them vomit is given, with that line", keys("my child drank some petrol what do I do").indexOf("rep_safety") >= 0 && /do NOT make the person vomit/.test(passage("my child drank some petrol what do I do", "rep_safety")),
+ok("my child drank some petrol: the lesson that says not to make them vomit is given, with that line and MedlinePlus\u2019s statement whole", keys("my child drank some petrol what do I do").indexOf("rep_safety") >= 0 && /do NOT make the person vomit/.test(passage("my child drank some petrol what do I do", "rep_safety")) &&
+  /MedlinePlus [^\n]* states: give the person water or milk at once[^\n]*unconscious/.test(passage("my child drank some petrol what do I do", "rep_safety")),
   [keys("my child drank some petrol what do I do"), passage("my child drank some petrol what do I do", "rep_safety").slice(0, 400)]);
 // A guard that is not this tile's own: questions of other tiles (the catalog's labelled set, the bench, the
 // reviewer's "none") that the drafts of these lessons pulled toward Repair -- by "choke" in the words (someone
