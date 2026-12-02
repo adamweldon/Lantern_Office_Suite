@@ -110,7 +110,7 @@ var PINS = [
   ["rep_maintain", /Never brush it/, "paper filter"], ["rep_maintain", /Petrol can begin to go stale in as little as 30 days/, "30 days"],
   ["rep_maintain", /White or blue smoke: the engine is burning oil/, "white or blue"], ["rep_maintain", /Black smoke: a dirty air filter, stale fuel, too much oil, or a flooded carburettor/, "black"],
   ["rep_safety", /one maker's manual says at least 2 minutes/, "2 minutes, and whose"], ["rep_safety", /Never in a food or drink bottle, and never in glass/, "containers"], ["rep_safety", /Stand the can on the ground to fill it, never inside a vehicle/, "on the ground"],
-  ["rep_safety", /Never suck petrol through a hose by mouth/, "never by mouth"], ["rep_safety", /rinse with plenty of water for at least 15 minutes/, "eyes 15 minutes"], ["rep_safety", /do NOT make the person vomit \(throw up\) \. Get medical help at once/, "no vomiting"],
+  ["rep_safety", /Never suck petrol through a hose by mouth/, "never by mouth"], ["rep_safety", /On the skin, or splashed in the eyes: flush with plenty of water for at least 15 minutes/, "skin and eyes 15 minutes"], ["rep_safety", /do NOT make the person vomit \(throw up\) \. Get medical help at once/, "no vomiting"],
   ["rep_safety", /not even with the doors and windows open/, "doors open"], ["rep_safety", /headache, dizziness, weakness, feeling sick or vomiting, sleepiness, confusion/, "the signs"], ["rep_safety", /everybody out into fresh air at once, then call for emergency help/, "out, then help"],
   ["rep_safety", /The US Environmental Protection Agency says the used oil from one oil change can spoil as much fresh water as 50 people use in a year/, "EPA, and whose"], ["rep_safety", /long contact with used engine oil gave mice skin cancer/, "ATSDR"],
   ["rep_generator", /In the United States, the health and product-safety agencies \(CDC, CPSC\) say: at least 20 feet \(about 6 metres\) from the house, and that far from any window, door or vent/, "20 feet, and whose, where it is given"],
@@ -128,8 +128,8 @@ var back = GONE.filter(function (g) { return g.test(allText); }).map(String);
 ok("what the audit found wrong, unsafe or on no page is gone from the tile, the lessons, the guide and the cards", back.length === 0, back);
 // Adam, 2026-12-02: "It should state MedlinePlus states give water or milk with the citation dated at the bottom";
 // the gap figures "as a suggested guideline"; the numbers of countries in a lesson of their own, a person's own on the Health tile.
-ok("water or milk is said as MedlinePlus\u2019s statement, with its condition, and the citation is dated under the lesson",
-  /MedlinePlus \(the United States National Library of Medicine\) states: give the person water or milk at once, unless a poison centre or a health worker tells you otherwise; do NOT give water or milk to a person who is unconscious/.test(lesson("rep_safety")) &&
+ok("water or milk is said as MedlinePlus\u2019s statement, with its condition, cited and dated where it is given (and under the lesson), and beside it that the NHS says to give nothing",
+  /MedlinePlus \(the United States National Library of Medicine, Gasoline poisoning, reviewed 14 October 2025\) states: give the person water or milk at once, unless a poison centre or a health worker tells you otherwise; do NOT give water or milk to a person who is unconscious\. The UK NHS \(Poisoning, reviewed 12 June 2025\) says of every poisoning to give nothing to eat or drink: the lesson Poisoning sets the published advice side by side/.test(lesson("rep_safety")) &&
   (allText.match(/water or milk/g) || []).length === 2 && /MedlinePlus \(United States National Library of Medicine\), Gasoline poisoning, Home Care, review date 14 October 2025, read on 2 December 2026/.test(ML.get("rep_safety").sources), ML.get("rep_safety").sources);
 ok("no country\u2019s telephone number in a repair lesson: they point to the lesson that has them, and the generator and the ladder name their sources", !/\b911\b|1-800|\b999\b/.test(allText) && /the lesson Emergency telephone numbers has some countries. numbers, and the Health tile keeps your own/.test(lesson("rep_safety")) &&
   /fact sheet 3286/.test(ML.get("rep_generator").sources) && /0\.030 and 0\.020 inch/.test(ML.get("rep_nostart").sources));
@@ -138,6 +138,17 @@ ok("every lesson with a list has a heading over it (a list reaches the AI with i
   while ((m = re.exec(h))) if (!/<\/h3>(<p>((?!<\/p>)[\s\S])*<\/p>)?$/.test(h.slice(0, m.index))) good = false;
   return good;
 }) && KEYS.filter(function (k) { return /<h3>/.test(ML.get(k).html); }).length === 11, KEYS.filter(function (k) { return /<h3>/.test(ML.get(k).html); }));
+
+// Adam, 2026-12-02, of Health's Poisoning lesson, which said nothing of a drink: "recheck against its sources". They
+// differ (the NHS: nothing to eat or drink; US Poison Control: a little water or milk for what burns; MedlinePlus:
+// water or milk for petrol and kerosene), so each is given with whose it is and its date, where it is given.
+var HP = lesson("health_poison");
+ok("Health\u2019s Poisoning lesson sets the published advice on a drink side by side, each cited and dated, and still says not to make them vomit",
+  /Giving a drink: the published advice differs, so each is given here with whose it is\. The UK NHS \(Poisoning, reviewed 12 June 2025\): do not give the person anything to eat or drink\./.test(HP) &&
+  /US Poison Control \(First Aid for Poisonings, read on 2 December 2026\): a small amount of water or milk at once, only if what was swallowed burns, irritates or is caustic, and only if the person is awake, not having a fit and able to swallow\./.test(HP) &&
+  /MedlinePlus, the US National Library of Medicine \(Gasoline poisoning and Kerosene poisoning, reviewed 14 October 2025\): water or milk at once for petrol and for kerosene, never to a person who is unconscious\./.test(HP) &&
+  /No page read says to give a drink after pills, a plant or a pesticide\. If you can reach a poison centre or a health worker, do what they say\./.test(HP) && /do not make them vomit/.test(HP), HP.slice(0, 900));
+ok("...and it reaches the AI whole with the kerosene question", (function () { var t = passage("My friend swallowed kerosene", "health_poison"); return /Giving a drink:/.test(t) && /do not make them vomit/.test(t) && /Kerosene poisoning, reviewed 14 October 2025/.test(t); })(), passage("My friend swallowed kerosene", "health_poison").slice(0, 300));
 
 // --- the fault-finder as a lesson -----------------------------------------------------------------------
 var NS = lesson("rep_nostart");

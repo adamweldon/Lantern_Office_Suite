@@ -113,17 +113,29 @@ ok("where the browser lets Lantern save nothing, the card says the number lasts 
 
 // --- the lesson ----------------------------------------------------------------------------------------------
 var g = ML.get("sos_numbers"), T = g ? plain(g.html) : "";
-ok("sos_numbers: the five countries’ numbers, each said with its place", !!g && g.app === "health" && /United States: 911\./.test(T) && /European Union: 112, in every country of the Union, free, from a fixed or a mobile telephone/.test(T) &&
-  /United Kingdom: 999 or 112\./.test(T) && /Australia: 000 \(Triple Zero\), free\. From a mobile telephone 112 also works there; from a fixed line it does not/.test(T) && /New Zealand: 111, for the police, the fire service or an ambulance/.test(T) &&
-  /In the United States, the Poison Help line is 1-800-222-1222/.test(T), T);
-ok("...that numbers change and most countries are not listed, where a person’s own are kept, and to say where you are first", /Numbers change, and most countries are not in this list: ask locally/.test(T) && /the Health tile keeps it under Your emergency numbers/.test(T) && /Say first where you are/.test(T));
-ok("...its sources are named and dated under it", /911\.gov/.test(g.sources) && /page checked 22\/06\/2026/.test(g.sources) && /updated 1 April 2025/.test(g.sources) && /updated 21 October 2024/.test(g.sources) && /Read on 2 December 2026/.test(g.sources), g.sources);
+var ROWS = ["India: 112, for police, fire and rescue, and health. Also 100 police, 101 fire, 102 ambulance.", "China: 110 for any emergency (the police), 119 fire, 120 medical, 122 a traffic accident. Free.", "United States: 911.",
+  "Indonesia: 110 police (112 from a mobile telephone), 118 or 119 ambulance, 113 fire.", "Nigeria: 112, free. It was being brought in state by state: in 17 states and the capital territory when the regulator's page was written (2020).",
+  "Brazil: 190 police, 192 ambulance, 193 fire. Free.", "Bangladesh: 999, for police, fire and ambulance. Free.", "Russia: 112 for all services; 101 fire and rescue, 102 police, 103 ambulance. Free.", "Mexico: 911. Free.",
+  "Japan: 110 police, 119 fire and ambulance.", "Philippines: 911.", "Egypt: 123 ambulance, 180 fire.", "Turkiye (Turkey): 112, free, in the whole country.",
+  "European Union (Germany, France, Italy, Spain and the other members): 112, in every country of the Union, free, from a fixed or a mobile telephone. Some keep their own numbers as well: Germany 110 police; France 15 medical, 17 police, 18 fire.",
+  "Thailand: 191 for anything urgent, 1669 for a medical emergency.", "United Kingdom: 999 or 112.", "South Africa: 10111 police (112 from a mobile telephone), 10177 ambulance and fire.", "Kenya: 999 or 112 (the police).",
+  "Colombia: 123, for all services. Free.", "South Korea: 112 police, 119 fire and medical.", "Australia: 000 (Triple Zero), free. From a mobile telephone 112 also works there; from a fixed line it does not.",
+  "New Zealand: 111, for the police, the fire service or an ambulance."];
+var LIS = g ? (g.html.match(/<li>[\s\S]*?<\/li>/g) || []).map(function (x) { return plain(x).replace(/^ | $/g, ""); }) : [];
+ok("sos_numbers: twenty-two rows, the countries with the most people first (Adam, 2026-12-02), each number as read on that country\u2019s official page; a change to one is a decision", !!g && g.app === "health" && J(LIS) === J(ROWS) &&
+  /In the United States, the Poison Help line is 1-800-222-1222/.test(T), LIS.filter(function (x, n) { return x !== ROWS[n]; }));
+ok("...that numbers change, which of the largest countries are not listed and why, where a person\u2019s own are kept, and to say where you are first", /Numbers change, and many countries are not in this list - among the largest, Pakistan, Ethiopia, the Democratic Republic of the Congo, Vietnam, Iran and Tanzania, for which no such page of their own could be read: ask locally/.test(T) && /the Health tile keeps it under Your emergency numbers/.test(T) && /Say first where you are/.test(T));
+ok("...its sources are named and dated under it", /india\.gov\.in, Helpline directory \(updated 1 December 2026\)/.test(g.sources) && /Anatel \(modified 22 June 2023\)/.test(g.sources) && /911\.gov/.test(g.sources) && /page checked 22\/06\/2026/.test(g.sources) && /updated 1 April 2025/.test(g.sources) && /updated 21 October 2024/.test(g.sources) && /Read on 2 December 2026/.test(g.sources), g.sources);
 ok("...its lists stand under headings", (function () { var h = g.html, re = /<[ou]l>/g, m, good = true; while ((m = re.exec(h))) if (!/<\/h3>(<p>((?!<\/p>)[\s\S])*<\/p>)?$/.test(h.slice(0, m.index))) good = false; return good; })());
 function keys(q) { return S.passages(q, q, { detail: true, max: 3, strong: true }).map(function (p) { return p.key; }); }
-var ASK = ["What is the emergency number in Australia?", "What number do I call for an ambulance?", "What is the emergency telephone number in the United Kingdom?"];
+var ASK = ["What is the emergency number in India?", "What is the emergency number in Australia?", "What number do I call for an ambulance?", "What is the emergency telephone number in the United Kingdom?"];
 ok("Chat is given the lesson first for the question a person asks", ASK.every(function (q) { return keys(q)[0] === "sos_numbers"; }), ASK.map(function (q) { return q + " -> " + keys(q).join(); }));
-var NOT = ["what is 911 plus 112", "999 divided by 3", "what is 112 times 000", "How many numbers are there between 111 and 999?", "what do I do if someone is choking", "How do I phone my sister in Australia cheaply?"];
+var NOT = ["what is 100 plus 101", "110 times 119", "what is 15 percent of 180", "How many people live in India?", "What is the official language of Brazil?", "What is the capital of Kenya?", "what is 911 plus 112", "999 divided by 3", "what is 112 times 000", "How many numbers are there between 111 and 999?", "what do I do if someone is choking", "How do I phone my sister in Australia cheaply?"];
 ok("sums with those numbers, and choking, are not given it", NOT.every(function (q) { return keys(q).indexOf("sos_numbers") < 0; }) && keys("what do I do if someone is choking")[0] === "health_emergency", NOT.map(function (q) { return q + " -> " + keys(q).join(); }));
+
+// Kept as it is, and said in the lane's list: a question that names two of the listed countries and is about
+// something else is given this lesson (the countries' names are what the lesson is made of). The search's.
+ok("kept: a question naming two listed countries is given the lesson, though it does not answer it", keys("How far is it from Japan to Australia?").indexOf("sos_numbers") >= 0, keys("How far is it from Japan to Australia?"));
 
 // --- a reviewer's cases --------------------------------------------------------------------------------------
 var RF = path.join(__dirname, "fixtures", "local_numbers_review.json");

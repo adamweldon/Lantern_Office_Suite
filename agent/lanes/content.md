@@ -9,30 +9,8 @@ How a session of this lane begins and ends: `agent/LANES.md`, "A lane
 session". The first line under this heading that starts `IN PROGRESS since`
 is the claim (none now).
 
-IN PROGRESS since 2026-12-02 17:39 UTC
-
 ## Next
 
-0a. **Petrol swallowed, and petrol on skin** (Adam, 2026-12-02; small, and
-   first). `rep_safety` says of petrol swallowed only "do NOT make the
-   person vomit; get medical help at once". Adam: water or milk may be
-   added, "only with the reference of where this direction comes from
-   cited and dated" (`CLAUDE.md`, "A first-aid instruction is given with
-   where it comes from"). So: open MedlinePlus, "Gasoline poisoning"
-   (medlineplus.gov/ency/article/002806.htm), read the sentence word for
-   word, piece by piece (the integrator's checker had it only in
-   paraphrase: give water or milk at once unless told otherwise, never to
-   a person who is unconscious, vomiting or having convulsions is how such
-   pages usually put it, and that is memory until read), and have a
-   checker that has not seen the draft read it too. Write it with every
-   condition the page gives, and at that place the source and its date:
-   "(MedlinePlus, US National Library of Medicine, Gasoline poisoning,
-   reviewed <the date the page carries>)". If the page cannot be opened,
-   nothing goes in. In the same lesson: petrol on skin is "wash it off",
-   where that page says to flush skin, as eyes, for at least 15 minutes
-   (the integrator's checker, 2026-12-02): mend it from the page. Pin both
-   in `tests/repair.js`, and run the comparison ("milk" and "water" are
-   words other tiles' questions use: the goat's milk of set B above all).
 0. **Whose rule it is, in every audit** (Adam, 2026-12-01; `CLAUDE.md`, "A
    rule that is one place's rule says the place"). Done for Farming's manure
    lesson with the Repair audit (under Ready). From now on every figure that
@@ -175,6 +153,263 @@ IN PROGRESS since 2026-12-02 17:39 UTC
 (Entries here are what the integrator publishes. For each: what a person or a
 small model can do now; tested and not tested; the paragraph for the
 changelog; "Outside my modules"; "For Adam".)
+
+### Adam's answers on Repair: the cited first aid, the gap figures, emergency numbers, the Poisoning lesson (2026-12-02)
+
+(The Repair audit itself was published in 1.24.46 and is under Done. This
+entry is what Adam answered on the same day and what was done for it; it
+is not in 1.24.46. The lane's item 0a, which the integrator wrote from his
+answer, is done here.)
+
+**What a person or a small model can do now.** Find the number to call:
+the Health tile keeps a person's own emergency numbers, and a lesson gives
+those of twenty-two countries and the European Union's, the countries with
+the most people first, each read on a page of that country's own
+government. Read, for petrol swallowed, what MedlinePlus says to give,
+with whose advice it is and how old, where it is given; and in Health's
+Poisoning lesson what the NHS, US Poison Control and MedlinePlus each say
+about a drink, side by side, because they do not agree. Set a spark plug
+gap from two makers' figures where there is no manual.
+
+**His first three answers, and what was done for each.**
+1. "It should state MedlinePlus states give water or milk with the
+   citation dated at the bottom." Fuel, oil and safety now says: "MedlinePlus
+   (the United States National Library of Medicine) states: give the person
+   water or milk at once, unless a poison centre or a health worker tells
+   you otherwise; do NOT give water or milk to a person who is
+   unconscious", after "do NOT make the person vomit. Get medical help at
+   once". Under the lesson (its `sources`, shown and printed with it):
+   "MedlinePlus ..., Gasoline poisoning, Home Care, review date 14 October
+   2025, read on 2 December 2026", with the lesson's other sources. The
+   generator lesson and the ladder have their sources under them too.
+   The word "milk" in one more lesson took Milk and eggs from the goat's
+   milk question of set B again (the two lessons tie to a hundredth); what
+   gave it back was taking the word "straight" out of the pre-ride check
+   ("clean, line up with the rim"). Naming the goat in the milk lesson (the
+   FDA: "milk from cows, sheep, and goats - or any other animal") was
+   tried and taken out: "How do I milk a goat?" was then given Milk and
+   eggs, which two tests forbid. This tie is the search lane's to end.
+2. "Yes, with: as a suggested guideline here are the makers' spark-plug gap
+   figures." The ladder's step 4: "Set the gap with a feeler gauge to the
+   figure in your engine's manual: it differs between engines. Where there
+   is no manual, as a suggested guideline, here are two makers' spark plug
+   gap figures: Briggs & Stratton, 0.76 mm (0.030 inch) for most of its
+   engines and 0.51 mm (0.020 inch) for some; Honda GX240 to GX390, 0.7 to
+   0.8 mm." (Read in Briggs & Stratton's own table and Honda's manual.)
+3. "List overall numbers for US and other countries with a space to enter
+   local numbers that could be stored on the local usb stick or device."
+   - A new module, LOCAL_NUMBERS (after REPAIR_EXTRAS): `Lantern.localNumbers`
+     keeps a person's own numbers (who, number; 12 rows of 80 characters)
+     through `Lantern.store`, and gives the Health tile a card, "Your
+     emergency numbers", under the tile's notice. What is typed is kept as
+     typed and is there when Lantern is opened again.
+   - **Where it is kept, said truly:** a page cannot write to the stick by
+     itself. The numbers are in the browser's storage on that device; the
+     Backup tile's file holds them with everything else, and that file can
+     be saved on the stick and restored elsewhere. The card says so, and
+     that clearing the browser's data removes them ("write them on paper
+     as well").
+   - A new lesson, Emergency telephone numbers (`sos_numbers`, Health):
+     United States 911; European Union 112; United Kingdom 999 or 112;
+     Australia 000 (112 from a mobile only); New Zealand 111; US Poison
+     Help. Each read on that country's own official page, the sources and
+     dates under the lesson. Five at first (twenty-two after answer 5
+     below), and no more at once: a copy of the US State Department's
+     "911 abroad" list was opened and not used, because it still gives
+     numbers countries have since changed (Mexico's, India's). The repair
+     lessons print no number; they point to this lesson and the card.
+   - Tried by two reviewers who did not write it, the second after the
+     first's mends (`tests/fixtures/local_numbers_review.json`, 240 cases;
+     `local_numbers_review2.json`, 409; both replayed). The first found an
+     object with a `length` read as a list (a long one hung the page), an
+     emoji or a rare Chinese character cut in half at 80, save() and
+     list() disagreeing after a cut at a space, "Saved" said of nothing,
+     and two numbers pasted on two lines joined into one (112 and 999 as
+     112999: a pasted line break is now " / "). The second found half a
+     pair counted with the character after it. All mended. Five of the
+     first reviewer's cases are kept as Lantern does them, with reasons in
+     the test (which characters count as space at the ends; trimming
+     again after the cut).
+
+**His second three answers (the same day), and what was done for each.**
+4. "Recheck against its sources" (Health's Poisoning lesson, which said
+   nothing of a drink). A checker that had not seen any draft opened the
+   lesson's own sources and MedlinePlus's pages; I read the sentences
+   again on the NHS's, Poison Control's and MedlinePlus's two pages. **They
+   do not agree:** the UK NHS (Poisoning, reviewed 12 June 2025): "do not
+   give the person anything to eat or drink", of every poisoning; US
+   Poison Control (First Aid for Poisonings, no date on the page): "Drink
+   a small amount of water or milk immediately if: the product swallowed
+   is burning, irritating or caustic, AND the person is conscious, not
+   having convulsions, and able to swallow"; MedlinePlus (Gasoline
+   poisoning, Kerosene poisoning, both reviewed 14 October 2025): water or
+   milk at once, not to a person who is unconscious. No page read gives a
+   drink for pills, a plant or a pesticide. So the two lessons cannot be
+   made to say one thing truthfully; they are made to agree by each saying
+   whose advice is whose, with the date, where it is given (`CLAUDE.md`, "A
+   first-aid instruction is given with where it comes from"): the
+   Poisoning lesson has a new line, "Giving a drink: the published advice
+   differs ...", and Fuel, oil and safety says after MedlinePlus's
+   statement that the NHS says to give nothing, and points to Poisoning.
+   Its citation now stands in the sentence itself ("MedlinePlus (the
+   United States National Library of Medicine, Gasoline poisoning,
+   reviewed 14 October 2025) states"), as well as under the lesson. Petrol
+   on the skin is now with the eyes: "flush with plenty of water for at
+   least 15 minutes" (the same page; it was "wash it off").
+   Also found by the checker, and NOT changed (Health's lesson, audited in
+   1.24.4, pinned by `tests/health.js`): skin and eyes "at least 20
+   minutes", where the lesson's own sources say "at least 15" (Poison
+   Control, skin), "at least 15 to 20" (Poison Control, eyes) and "15 to
+   20" (HRSA); "do not give salt water", "spit out what is left in the
+   mouth" and "gently across the open eye" are on none of the pages
+   opened this time; Poison Control's "remove contact lenses" is not in
+   the lesson. See "For Adam" 1.
+5. "Largest population to smallest" (which countries' numbers next). A
+   reader worked down the World Bank's population table (2022 figures,
+   dated 1 July 2023) through its first thirty countries; I read each
+   number again on its page. In the lesson now, in that order: India,
+   China, United States, Indonesia, Nigeria, Brazil, Bangladesh, Russia,
+   Mexico, Japan, Philippines, Egypt, Turkiye, the European Union (with
+   Germany's 110 and France's 15, 17, 18), Thailand, United Kingdom, South
+   Africa, Kenya, Colombia, South Korea; then Australia and New Zealand,
+   which were there. The sources and their dates are under the lesson.
+   **Not in, and why** (the next session goes on from here, then from rank
+   31: Uganda, Sudan, Argentina, Algeria, Iraq ...):
+   - Pakistan (5): only a city's and a province's pages opened (15
+     police; 1122 rescue in Punjab; a 2022 launch of 911).
+   - Ethiopia (12): one page lists "991 Addis Ababa Police Commission",
+     "907 Red Cross", "912 Fire" and names no publisher; the UK's page
+     says 911.
+   - DR Congo (15): no national number found (the UK's travel page:
+     Kinshasa only).
+   - Vietnam (16): its government says 113, 114 and 115 are the free
+     numbers and are being joined into 113 by 2027; which is which was
+     read only on the UK's page.
+   - Iran (17): 110, 125, 115 on a tourism site that names no publisher.
+   - Tanzania (23), Italy's own numbers (25), Myanmar (26): only on other
+     governments' travel pages. Spain (30): 112 as the Union's.
+   - Left out of rows that are in: Egypt's police number (122, second-hand
+     only), Thailand's fire number (its government's page prints 1155 for
+     both the tourist police and fire), Japan's coast guard (118).
+   - Sites that refused the tool, which a person with a browser could
+     open: 112.gov.tr, moi.gov.eg, mchs.gov.ru, the federal gob.mx pages,
+     999.gov.bd, layanan112.komdigi.go.id, interno.gov.it, tcra.go.tz.
+6. "Yes, as a place to add them if a user desires that can be stored if
+   possible" (Chat and a person's own numbers). **This is the doors
+   lane's; for the integrator to put in its list.** What is there for it:
+   `Lantern.localNumbers.list()` gives the rows, `save(rows)` keeps a
+   list as typed (12 rows of 80 characters; only a real list is taken; it
+   returns `{ok, rows}`), through `Lantern.store`. A door would be: LOOK:
+   the person's numbers (so that "what number do I call" is answered with
+   their own first, then the countries' lesson); and a Change, "add
+   Clinic 0754 000 111", tried and shown, kept only on Apply, as every
+   door. Not done here: a lane does not write another lane's module.
+
+**The paragraph for the changelog.**
+- LOCAL_NUMBERS (new, after REPAIR_EXTRAS): `Lantern.localNumbers`, the
+  card "Your emergency numbers" on the Health tile, and the lesson
+  Emergency telephone numbers (`sos_numbers`): twenty-two rows, the
+  countries with the most people first, each number as read on a page of
+  that country's own government, the sources dated under the lesson. What
+  is typed is kept as typed, in the browser on that device; the card says
+  so, and that the Backup tile's file is how it goes on the stick.
+- REPAIR_LESSONS_ENGINE: MedlinePlus's statement on water or milk for
+  petrol swallowed, cited and dated in the sentence, and beside it the
+  NHS's; skin and eyes flushed for at least 15 minutes; the sources under
+  the safety lesson, the generator lesson and the ladder. REPAIR: the two
+  makers' gap figures "as a suggested guideline".
+- HEALTH_LESSONS_SUDDEN, Poisoning: one new line, what three published
+  sources say about giving a drink, each with its name and date.
+- What these did to other tiles, found by the comparison: the word "milk"
+  in a second and a third lesson took Milk and eggs from the goat's milk
+  question of set B each time (the two lessons tie to a few hundredths);
+  it was given back each time by taking the word "straight" out of a
+  lesson of this lane (the pre-ride check; the jar test and the water
+  sprouts in Farming). "An official page" in the numbers lesson took
+  "What is the official language of Brazil?" (now "a page of that
+  country's own government"). "The wire" in three lessons had taken
+  "wiring a plug".
+
+**Tested.**
+- `npm test`, the whole of it, on the tree as pushed (1.24.46 merged in,
+  the built files built again): **ALL CHECKS PASS, 199 suites** (about 85
+  minutes). Before the merge, on Adam's first three answers alone: ALL
+  CHECKS PASS, 196 suites.
+- `tests/local_numbers.js` (new, 37 checks, with two reviewers' 649 cases:
+  `tests/fixtures/local_numbers_review.json`, `local_numbers_review2.json`)
+  and its line in `tests/run_all.js` after `tests/repair.js`;
+  `tests/repair.js` (35 checks now: the statement and its citation, the
+  NHS beside it, the Poisoning lesson's new line and that it reaches the
+  AI whole, the gap figures).
+- `python3 tests/browser/local_numbers_e2e.py` (new, Chromium, 11 checks),
+  `repair_e2e.py` and `farming_e2e.py`: all pass on that build.
+
+**Not tested, and kept as it is.**
+- No model has run it.
+- The numbers were read through the session's fetch tool, which answers
+  in short quotations; pages in Chinese, Bengali, Russian, Japanese,
+  Portuguese, Spanish, French and German were read in the original with
+  the tool's translation. Nobody who lives in those countries has read
+  the list.
+- China's page is of 2007; Nigeria's of 2020 (17 states then); Russia's
+  and Mexico's are a local and a state government's page; several pages
+  do not say whether the call is free, and then the lesson does not.
+- A question that names two listed countries and is about something else
+  ("How far is it from Japan to Australia?") is given the numbers lesson:
+  kept in the test, the search's. A burn from hot oil splashed while
+  frying is given Burns first and Fuel, oil and safety second ("splashed
+  in the eyes" was needed for petrol in an eye to find its lesson).
+- The goat's milk question stands on a tie of a few hundredths between
+  two lessons; any lesson that says "milk" tips it. Three times now. The
+  search lane's.
+- The card where the browser's space is full was not tried in a real
+  browser; damaged stored data and two cards open at once were not tried.
+
+**Outside my modules.**
+- HEALTH, two lines in the tile's `mount` (the card, feature-detected:
+  without LOCAL_NUMBERS the tile is as it was).
+- HEALTH_LESSONS_SUDDEN, one list item added to `health_poison` (above).
+  Its `FROM` line of sources is unchanged (`tests/health_sources.js` pins
+  it); MedlinePlus is named in the sentence itself.
+- FARM_LESSONS (this lane's): "a tall, clear jar with upright sides",
+  "the upright soft shoots" (for the goat's milk; above).
+- LIBRARY_CATALOG's `SURETY` table written again by its tool: **run it
+  again after merging.**
+- `tests/fixtures/repair_kept.json`: of the reviewer's strays the gear
+  sum is no longer given a repair lesson, and the hot-oil burn is (second).
+
+**For the integrator.** Answer 6 above is an item for the doors lane's
+list. Health's row in `agent/QUEUE.md` gains: "Your emergency numbers" (a
+card that keeps a person's own) and the lesson Emergency telephone numbers
+(twenty-two rows by population, 2026-12-02); Poisoning: what three sources
+say about a drink, cited and dated.
+
+**For Adam.**
+1. Health's Poisoning lesson says to wash skin and eyes "at least 20
+   minutes". Its own sources, read again, say "at least 15 minutes" (skin)
+   and "at least 15 to 20" (eyes), and "15 to 20". Twenty is the cautious
+   end and was left. Keep 20, or write what the pages say ("15 to 20
+   minutes") with their names? And three small things in that lesson are
+   on none of the pages opened this time ("do not give salt water", "spit
+   out what is left", "gently across the open eye"): leave them, or have
+   the lane find their pages or take them out?
+2. The sources disagree about a drink after poison, and the lessons now
+   say so, each with its name. If you would rather Lantern led with one
+   of them (the NHS's "nothing by mouth" is the most cautious), say which.
+3. Numbers for Pakistan, Ethiopia, DR Congo, Vietnam, Iran, Tanzania,
+   Italy and Myanmar could only be read on other governments' travel
+   pages or on pages with no named publisher. Print them marked
+   "second-hand, from the UK government's travel advice of 2026", or wait
+   for a page of their own? (You can open several that refused the tool.)
+4. The service schedule is one maker's (Briggs & Stratton), named as such.
+   If you have a Honda GX manual on paper, its schedule beside the other
+   would be better than one.
+5. Lead-acid batteries and jump leads were read on four pages and are in
+   no lesson yet. In Repair, or with Engineering's batteries?
+
+## Done
+
+(Published in 1.24.46.)
 
 ### The Repair tile, audited, and whose rule Farming's manure figures are (2026-12-02)
 
@@ -405,65 +640,6 @@ dose. Inches stand beside millimetres where the source's figure is an inch
 (the chain, the brake block, the lever): the comparison showed no unit
 question pulled by them. Brakes became a lesson of their own.
 
-**Adam's three answers, the same day (2026-12-02), done in this item.**
-1. "It should state MedlinePlus states give water or milk with the
-   citation dated at the bottom." Fuel, oil and safety now says: "MedlinePlus
-   (the United States National Library of Medicine) states: give the person
-   water or milk at once, unless a poison centre or a health worker tells
-   you otherwise; do NOT give water or milk to a person who is
-   unconscious", after "do NOT make the person vomit. Get medical help at
-   once". Under the lesson (its `sources`, shown and printed with it):
-   "MedlinePlus ..., Gasoline poisoning, Home Care, review date 14 October
-   2025, read on 2 December 2026", with the lesson's other sources. The
-   generator lesson and the ladder have their sources under them too.
-   The word "milk" in one more lesson took Milk and eggs from the goat's
-   milk question of set B again (the two lessons tie to a hundredth); what
-   gave it back was taking the word "straight" out of the pre-ride check
-   ("clean, line up with the rim"). Naming the goat in the milk lesson (the
-   FDA: "milk from cows, sheep, and goats - or any other animal") was
-   tried and taken out: "How do I milk a goat?" was then given Milk and
-   eggs, which two tests forbid. This tie is the search lane's to end.
-2. "Yes, with: as a suggested guideline here are the makers' spark-plug gap
-   figures." The ladder's step 4: "Set the gap with a feeler gauge to the
-   figure in your engine's manual: it differs between engines. Where there
-   is no manual, as a suggested guideline, here are two makers' spark plug
-   gap figures: Briggs & Stratton, 0.76 mm (0.030 inch) for most of its
-   engines and 0.51 mm (0.020 inch) for some; Honda GX240 to GX390, 0.7 to
-   0.8 mm." (Read in Briggs & Stratton's own table and Honda's manual.)
-3. "List overall numbers for US and other countries with a space to enter
-   local numbers that could be stored on the local usb stick or device."
-   - A new module, LOCAL_NUMBERS (after REPAIR_EXTRAS): `Lantern.localNumbers`
-     keeps a person's own numbers (who, number; 12 rows of 80 characters)
-     through `Lantern.store`, and gives the Health tile a card, "Your
-     emergency numbers", under the tile's notice. What is typed is kept as
-     typed and is there when Lantern is opened again.
-   - **Where it is kept, said truly:** a page cannot write to the stick by
-     itself. The numbers are in the browser's storage on that device; the
-     Backup tile's file holds them with everything else, and that file can
-     be saved on the stick and restored elsewhere. The card says so, and
-     that clearing the browser's data removes them ("write them on paper
-     as well").
-   - A new lesson, Emergency telephone numbers (`sos_numbers`, Health):
-     United States 911; European Union 112; United Kingdom 999 or 112;
-     Australia 000 (112 from a mobile only); New Zealand 111; US Poison
-     Help. Each read on that country's own official page, the sources and
-     dates under the lesson. Only five: a copy of the US State Department's
-     "911 abroad" list was opened and not used, because it still gives
-     numbers countries have since changed (Mexico's, India's). The repair
-     lessons print no number; they point to this lesson and the card.
-   - Tried by two reviewers who did not write it, the second after the
-     first's mends (`tests/fixtures/local_numbers_review.json`, 240 cases;
-     `local_numbers_review2.json`, 409; both replayed). The first found an
-     object with a `length` read as a list (a long one hung the page), an
-     emoji or a rare Chinese character cut in half at 80, save() and
-     list() disagreeing after a cut at a space, "Saved" said of nothing,
-     and two numbers pasted on two lines joined into one (112 and 999 as
-     112999: a pasted line break is now " / "). The second found half a
-     pair counted with the character after it. All mended. Five of the
-     first reviewer's cases are kept as Lantern does them, with reasons in
-     the test (which characters count as space at the ends; trimming
-     again after the cut).
-
 **The tile's row for `agent/QUEUE.md`.**
 | Repair | Bicycles, small engines | yes, 2026-12-02 (content lane), against some forty opened pages | 12 lessons (4 new, 8 rewritten; the fault-finder as a lesson), the fault-finder's seven steps as two makers' tables give them with their gap figures as a guideline, sources dated under the safety lessons, a help guide and the flashcards rewritten, two checkers and a reviewer's 112 questions replayed. Left: fitting brake blocks and cables, other kinds of brake, an engine that runs badly, draining oil, generator size and earthing, lead-acid batteries and jump leads (pages read), stripped threads, diesel, cars, welding; not read by a mechanic |
 
@@ -471,29 +647,7 @@ And one line to add to Health's row: "Your emergency numbers" (a card that
 keeps a person's own, 2026-12-02) and the lesson Emergency telephone
 numbers (five countries, each from its own official page).
 
-**For Adam.**
-1. Health's own Poisoning lesson (audited in 1.24.4 against the UK NHS and
-   US Poison Control) says "do not make them vomit" and nothing of water
-   or milk. Fuel, oil and safety now gives MedlinePlus's statement for
-   petrol, as you said. Leave Health's lesson as it is, or have the
-   content lane read the NHS and Poison Control pages again on this point
-   so that the two lessons agree?
-2. The numbers lesson has five countries, each from its own government's
-   page. More can be added the same way, a country a page. Which countries
-   matter most to you (where the sticks are going)?
-3. A person's numbers are in the browser, and go on the stick only inside
-   the Backup tile's file. Chat does not read them yet: asked "what number
-   do I call", it is given the countries' lesson, not the person's own
-   list. Giving Chat the list would be a door (LOOK); the doors lane's, if
-   you want it.
-4. The service schedule is one maker's (Briggs & Stratton), named as such.
-   Honda's table could not be read cell by cell with the tool. If you have
-   a Honda GX manual on paper, its schedule beside the other would be
-   better than one.
-5. Lead-acid batteries and jump leads were read on four pages and are not
-   in any lesson yet. In Repair, or with Engineering's batteries?
-
-## Done
+(The questions this entry asked are in `agent/QUESTIONS.md`, or answered below under Ready.)
 
 (Published in 1.24.45.)
 

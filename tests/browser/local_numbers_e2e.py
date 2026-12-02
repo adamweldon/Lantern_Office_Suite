@@ -67,14 +67,14 @@ try:
         time.sleep(0.3)
         ov = pg.locator(".lesson-overlay")
         txt = ov.inner_text() if ov.count() else ""
-        ok("the link opens Emergency telephone numbers, with the countries, and its dated sources under it", "Emergency telephone numbers" in txt and "United States: 911" in txt and "European Union: 112" in txt and "Read on 2 December 2026" in txt, txt[:300])
+        ok("the link opens Emergency telephone numbers, with the countries, and its dated sources under it", "Emergency telephone numbers" in txt and "India: 112" in txt and "United States: 911" in txt and txt.index("India: 112") < txt.index("United States: 911") < txt.index("New Zealand: 111") and "Read on 2 December 2026" in txt, txt[:300])
         pg.screenshot(path=os.path.join(OUT, "local_numbers_lesson.png"), full_page=False)
         pg.keyboard.press("Escape")
         # the Repair lesson that points here shows its dated citation
         pg.evaluate("Lantern.mathLessons.open('rep_safety')")
         time.sleep(0.3)
         txt = pg.locator(".lesson-overlay").inner_text()
-        ok("Fuel, oil and safety: MedlinePlus's statement, and the citation dated at the bottom", "MedlinePlus (the United States National Library of Medicine) states: give the person water or milk at once" in txt and txt.rstrip().endswith("Checked against these in December 2026.") and "review date 14 October 2025, read on 2 December 2026" in txt, txt[-400:])
+        ok("Fuel, oil and safety: MedlinePlus's statement, and the citation dated at the bottom", "MedlinePlus (the United States National Library of Medicine, Gasoline poisoning, reviewed 14 October 2025) states: give the person water or milk at once" in txt and txt.rstrip().endswith("Checked against these in December 2026.") and "review date 14 October 2025, read on 2 December 2026" in txt, txt[-400:])
         pg.keyboard.press("Escape")
         # a phone's width (the same storage)
         ph = ctx.new_page()
