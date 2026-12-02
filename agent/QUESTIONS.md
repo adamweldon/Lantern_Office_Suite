@@ -23,15 +23,10 @@ answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
    holding the 35B at 99% before working on the small models can bend the lines toward
    what a big model puts up with. The small models now run on every push with nobody
    needed, so the 35B could be the reference and the teacher: its 12-minute quick run as
-   the routine check, the 70-minute run before a freeze. **The measure lane looked (1.24.46): the
-   quick run does not stand for the full one.** In the 35B's 27 kept full runs something
-   failed in 25 and a quick question in 7; the six questions lost on 1.24.36 would have
-   been a clean quick run; 17 of 28 kinds of question have no quick question. Three ways,
-   yours to choose: (i) leave the quick run as the 12-minute "is it alive" check and judge
-   a version by the full run only; (ii) widen it with 17 questions a set (named in
-   `agent/lanes/measure.md`), about 25 to 30 minutes, which would still have missed 10 of
-   those 25 runs; (iii) both, the 36 as a "middle run" on a second button. Say (ii) or
-   (iii) and a lane marks them.
+   the routine check, the 70-minute run before a freeze. (The measure lane looked, 1.24.46: the quick run
+   does not stand for the full one. Answered 2026-12-02: further quick sets beside it,
+   `CLAUDE.md`, "The bench on Adam's laptop", step 6.) Still yours: is the 35B the
+   reference and the teacher, judged by its full run only until the sets exist?
    (g) **When to freeze.** Proposed: the lines have not changed for two versions; "the
    right tool used wrongly" is no longer the largest kind of failure on the 4B; and the
    first reply with one send-back reaches a mark you name, on questions nobody tuned to
@@ -51,10 +46,9 @@ answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
    action started on a tap). Making those two doors next would show, before the
    freeze, that Look and Change cover them. My choice: yes, then Writer.
    **From the lanes' second night (1.24.46, 2026-12-02), newest.**
-   (t) **Petrol swallowed.** Repair says only "do NOT make the person vomit; get medical
-   help at once". MedlinePlus (US National Library of Medicine) also says to give water or
-   milk at once unless the person is unconscious. That is a new first-aid instruction:
-   yours to approve. (u) **The spark plug gap** is "the figure in your engine's manual";
+   (Answered 2026-12-02 and taken out: t, water or milk for petrol swallowed goes in only
+   with its source cited and dated, `CLAUDE.md`; the content lane's item 0a.)
+   (u) **The spark plug gap** is "the figure in your engine's manual";
    the three figures read (0.5, 0.76 and 0.7 to 0.8 mm) are shown only to say that they
    differ. A person with no manual has nothing to set it to. Print the two makers' figures
    by engine family, or leave it so? (v) **No emergency telephone number** is printed in

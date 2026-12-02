@@ -47,6 +47,13 @@ were taken (the search lane has no branch yet).
   jobs on the same processor as before: the 2B (auto) 3 gained and 2 lost,
   the 4B (library) 3 and none.
 
+- *Adam, 2026-12-02:* water or milk for a person who has swallowed petrol
+  may go in, "only with the reference of where this direction comes from
+  cited and dated" (content, item 0a, with the 15 minutes for skin); the
+  quick run "should be varied with additional sets that widen it if all
+  are run" (measure, item 1a: further quick sets beside the one there is,
+  not one longer run).
+
 **The lanes' first night (1.24.45, 2026-12-01).** All three were taken.
 - *content:* the Farming tile audited (done; the table below). Next: the
   **Repair** tile's audit. Then givens beyond motor control, the coverage

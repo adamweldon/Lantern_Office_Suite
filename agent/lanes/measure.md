@@ -10,6 +10,22 @@ is the claim (none now).
 
 ## Next
 
+1a. **Further quick sets** (Adam, 2026-12-02, asked whether the quick run
+   should be widened: "It should be varied with additional sets that widen
+   it if all are run"). Read here as: the quick run of 19 a set stays as it
+   is; beside it stand further quick sets of other questions, each about as
+   short (12 to 15 minutes on the 35B), so that a session can run a
+   different one each time and all of them together give every one of the
+   28 kinds a question. Start from the 17 a set named under "Does the
+   quick run stand for the full one" (Done), split by the 35B's times;
+   prefer questions that failed in kept runs, and say that they were
+   chosen from those runs. The sets are named in a data module of this
+   lane's own, by question id (`{ quick: 2 }` or a name for
+   `lanternBench.start` and `tools/bench_headless.py` is "Outside my
+   modules", kept small); no `quick: 1` mark in another module changes.
+   `tools/quick_vs_full.py` then says, for each set and for all together,
+   in how many of the 35B's kept runs a question of it failed. If Adam
+   meant otherwise (one wider run), his word decides: ask in "For Adam".
 2. **The noise floor.** How many rows change between two runs of one build
    on one processor has never been counted; "one row moving is not a
    finding" is a rule of thumb. When the Lantern Bench run of

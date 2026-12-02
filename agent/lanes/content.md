@@ -11,6 +11,26 @@ is the claim (none now).
 
 ## Next
 
+0a. **Petrol swallowed, and petrol on skin** (Adam, 2026-12-02; small, and
+   first). `rep_safety` says of petrol swallowed only "do NOT make the
+   person vomit; get medical help at once". Adam: water or milk may be
+   added, "only with the reference of where this direction comes from
+   cited and dated" (`CLAUDE.md`, "A first-aid instruction is given with
+   where it comes from"). So: open MedlinePlus, "Gasoline poisoning"
+   (medlineplus.gov/ency/article/002806.htm), read the sentence word for
+   word, piece by piece (the integrator's checker had it only in
+   paraphrase: give water or milk at once unless told otherwise, never to
+   a person who is unconscious, vomiting or having convulsions is how such
+   pages usually put it, and that is memory until read), and have a
+   checker that has not seen the draft read it too. Write it with every
+   condition the page gives, and at that place the source and its date:
+   "(MedlinePlus, US National Library of Medicine, Gasoline poisoning,
+   reviewed <the date the page carries>)". If the page cannot be opened,
+   nothing goes in. In the same lesson: petrol on skin is "wash it off",
+   where that page says to flush skin, as eyes, for at least 15 minutes
+   (the integrator's checker, 2026-12-02): mend it from the page. Pin both
+   in `tests/repair.js`, and run the comparison ("milk" and "water" are
+   words other tiles' questions use: the goat's milk of set B above all).
 0. **Whose rule it is, in every audit** (Adam, 2026-12-01; `CLAUDE.md`, "A
    rule that is one place's rule says the place"). Done for Farming's manure
    lesson with the Repair audit (under Ready). From now on every figure that
