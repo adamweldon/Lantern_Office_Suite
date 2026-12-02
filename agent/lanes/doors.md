@@ -5,7 +5,9 @@ audit of all 48 tiles and what a door keeps; `CLAUDE.md`, "Doors").
 
 How a session of this lane begins and ends: `agent/LANES.md`, "A lane
 session". The first line under this heading that starts `IN PROGRESS since`
-is the claim (none now).
+is the claim.
+
+IN PROGRESS since 2026-12-02 03:15 UTC
 
 ## Next
 
