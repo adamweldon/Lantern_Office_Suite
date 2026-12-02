@@ -8,8 +8,6 @@ How a session of this lane begins and ends: `agent/LANES.md`, "A lane
 session". The first line under this heading that starts `IN PROGRESS since`
 is the claim (none now).
 
-IN PROGRESS since 2026-12-02 02:42 UTC
-
 ## Next
 
 2. **The noise floor.** How many rows change between two runs of one build
@@ -192,9 +190,15 @@ other; review 2 held "one model and time is one run" where review 3 showed
 that dropping a run, and review 3's reading is now the tool's; a log stamped
 -03:00 is left out and said (GitHub's end in Z).
 
-The whole `npm test`: still running when this commit was made (116 of 195
-steps passed, none failed, after an hour). The lane's last commit says how
-it ended; if the claim line is still above, it did not get that far.
+The whole `npm test`: ALL CHECKS PASS, 195 steps, about 85 minutes on
+the session's 2 processors (with `psd-tools` installed and `lantern-1.24.39`
+fetched first, as `agent/LANES.md` step 7 says). It was started when the
+tool was first written and ran while the three reviews were made and
+mended, so its own step for this item passed on an earlier state of the
+tool; this item touches no file another step reads but `tests/run_all.js`.
+On the final tree these were run again and pass: `tests/quick_vs_full.py`,
+`tests/compare_runs.py`, `tests/structure.py`, `tests/lantern_zip.py`,
+`tests/bench_pane.js`. No browser test: nothing a browser shows changed.
 
 **Not tested.** The mends after review 3 have not been tried by a fourth
 reviewer (two files of one instant that differ are two runs; an unscored row
