@@ -9,6 +9,8 @@ How a session of this lane begins and ends: `agent/LANES.md`, "A lane
 session". The first line under this heading that starts `IN PROGRESS since`
 is the claim (none now).
 
+IN PROGRESS since 2026-12-02 03:42 UTC
+
 ## Next
 
 0. **With the next audit, in the same item: say whose rule it is** (Adam,
