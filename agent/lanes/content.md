@@ -9,38 +9,50 @@ How a session of this lane begins and ends: `agent/LANES.md`, "A lane
 session". The first line under this heading that starts `IN PROGRESS since`
 is the claim (none now).
 
-IN PROGRESS since 2026-12-02 03:42 UTC
-
 ## Next
 
-0. **With the next audit, in the same item: say whose rule it is** (Adam,
-   2026-12-01; `CLAUDE.md`, "A rule that is one place's rule says the
-   place"). In Farming's manure lesson the 120 and 90 days and the compost
-   temperatures are given as bare figures and the United States is named
-   only in the closing paragraph. Write the place where each figure is
-   given ("In the United States, the rule for organic farms is at least
-   120 days ...") and keep the reference (7 CFR 205.203(c)) at the end.
-   Mind the search: "United States" in a list item must not pull another
-   tile's question (run `tests/farming.js`'s guard and the comparison its
-   header names). From now on every figure that is a place's rule is
-   written so, in every tile audited.
+0. **Whose rule it is, in every audit** (Adam, 2026-12-01; `CLAUDE.md`, "A
+   rule that is one place's rule says the place"). Done for Farming's manure
+   lesson with the Repair audit (under Ready). From now on every figure that
+   is a place's rule or a country's agencies' advice is written so where it
+   is given ("In the United States, ..."), with the source at the end of the
+   passage. Mind the search: "Code of Federal Regulations" took the Morse
+   code question and "Agricultural Marketing Service" a question about a
+   market; run the comparison (below) after writing a source's name.
 1. **The next tile audit:** the first tile in `agent/QUEUE.md`'s table
-   ("Tiles") that says "no" under Audited (Farming is under Ready below and
-   is done: the next is **Repair**), done the way that section
+   ("Tiles") that says "no" under Audited (Farming is Done and Repair is
+   under Ready below: the next is **Engineering**), done the way that section
    describes: every control used in a real browser, the lessons read against
    the aim and checked against sources by a separate checker that opens the
    pages, each figure read again on its page, the words people ask with
    (`LESSON_WORDS`), twenty questions tried in the search. One tile is one
    item. The integrator marks the table; write the row's new text in the
    item's entry.
-   A session with nobody at the app could open `cdc.gov` and `nchfp.uga.edu`
-   and no other site (2026-11-06). On 2026-12-01 every site asked for
-   opened (US government sites and some thirty extension services) but one
-   (Rutgers): try before assuming. The fetch tool returns short quotes, not
-   the page: ask for the sentence word for word, piece by piece. Where a tile needs another source and it
-   cannot be opened: audit the controls and the search, leave the lessons'
-   figures as they are, and write under "For Adam" which pages or documents
-   are needed. Do not write from memory.
+   What two audits have learned about the tools: on 2026-12-01 and -02 every
+   site asked for opened (US government sites, some thirty extension
+   services, Briggs & Stratton, Honda's manuals, Park Tool, Sheldon Brown)
+   but Rutgers and Scientific American. The fetch tool opens only an
+   address that a search returned or a fetched page linked (a guessed
+   address is refused), and returns short quotes (about 125 characters), not
+   the page: ask for the sentence word for word, piece by piece, and read a
+   table's cells again. Where a tile needs a source that cannot be opened:
+   audit the controls and the search, leave the lessons' figures as they
+   are, and write under "For Adam" which pages are needed. Do not write
+   from memory.
+   **The comparison to run after every draft:** what Chat hands the AI,
+   before and after, for the 1,222 questions of the catalog's labelled set,
+   the bench and the lanes' reviewers (`S.passages(q, q, {detail: true, max:
+   3, strong: true})` for each; the Repair audit kept its script only in the
+   session: a small tool in `tools/` for it would be a good first step of
+   the next audit, or of the search lane). Both audits' first drafts took
+   other tiles' questions; `tests/farming.js` and `tests/repair.js` hold the
+   guards.
+   Engineering will want the lead-acid battery and jump-lead pages read for
+   Repair (Ohio State Extension AEX-892.2.02 and AEX-591.8.4, Purdue's
+   Herrick Laboratories battery safety sheet, CCOHS "Garages - Lead-acid
+   Batteries": hydrogen, acid, goggles; the last clamp on bare engine metal
+   of the vehicle that will not start, away from its battery; the two Ohio
+   sheets differ on which red clamp goes on first). Read them again there.
 2. **Givens beyond motor control** (design rule 8: "typical, well known
    process assemblies (electrical, hydraulic, pneumatic, mechanical etc.)").
    The eight today are all motor and pump control. One assembly an item: its
@@ -141,6 +153,243 @@ IN PROGRESS since 2026-12-02 03:42 UTC
 (Entries here are what the integrator publishes. For each: what a person or a
 small model can do now; tested and not tested; the paragraph for the
 changelog; "Outside my modules"; "For Adam".)
+
+### The Repair tile, audited, and whose rule Farming's manure figures are (2026-12-02)
+
+**What a person or a small model can do now.** Keep a bicycle and a small
+engine working with less to go wrong, and run a generator without killing
+anyone: the tile says how to check a bicycle before a ride and fit a
+helmet, mend a tube step by step, tell a worn chain with a ruler and join a
+broken one, set and check rim brakes, service an engine by the hours, read
+its smoke, find why it will not start in the order two makers give, handle
+petrol and used oil, and where a generator may stand and what it may be
+plugged into. Twelve lessons where there were eight (four new: Checking a
+bicycle before a ride; Bicycle brakes; Running a generator safely; When an
+engine will not start; the other eight rewritten), in three groups. Chat is
+given the lesson that answers, each list under its heading, and can read
+the fault-finder (it could not: the ladder was only on the tile). In
+Farming, the manure lesson now says "In the United States, the rule for
+organic farms ..." where the 120 and 90 days and the compost temperatures
+are given, with the source at the end (item 0).
+
+**What was seen.** The fault-finder tested for a spark by cranking with the
+plug out and held to the engine (the maker's manual: "Do not check for
+spark with spark plug removed"), gave one plug gap (three were read, for
+different engines), cleared a flooded engine by cranking with the plug out,
+and tested compression by hand. The lessons said the four strokes happen
+"fifty times a second" (thirty, at 3,600 turns a minute), that white smoke
+is water (the maker: white or blue is burning oil), that old oil "still
+serves for wood preservation and rust-proofing tools" (the US toxic
+substances agency: long skin contact gave mice skin cancer), that a
+generator lives "fully outdoors" with no distance, that carbon monoxide is
+"just sleepiness then death", that a brake lever belongs "a finger's width
+from the bar" (the rule is at least that much left when squeezed hard),
+that a snapped chain is "shortened by one link and rejoined" with no tool,
+and that a knot in a tube "gets you home" (on no page). Nothing on cooling
+an engine before fuelling, on what to do when petrol is swallowed, on the
+low-oil cut-out, on a jack.
+
+**How it was checked.** Every site asked for opened but one (Scientific
+American): cdc.gov, cpsc.gov, osha.gov, epa.gov, nhtsa.gov, nps.gov,
+medlineplus.gov, the ATSDR, the University of Maine's and Ohio State's
+extension services, Briggs & Stratton's help pages and a manual, Honda's
+manuals and specifications, Park Tool, Sheldon Brown, the League of American
+Bicyclists. A checker that had not seen the lessons read the old tile
+against pages it opened (101 claims: 61 right, 2 wrong, 2 unsafe, 16
+incomplete, 20 on no page); a reader opened pages for what was missing; I
+then read each figure again on its page (some thirty pages, the safety
+figures word for word); a second checker read the new text sentence by
+sentence (141 entries: 115 right, 2 wrong, 8 saying more than the source,
+16 on no page) and its findings were mended (a chain pin that must not be
+pushed right out; French and Italian bottom brackets; which way to turn
+for a rattle; 304.8 mm, not 305; which agencies give the 20 feet; draining
+for storage; where to start a tyre lever; "vomit", not "make sick"). What
+no opened page gave was taken out. The sources are named in the headers of
+REPAIR, REPAIR_LESSONS and REPAIR_LESSONS_ENGINE.
+
+**What changed (the paragraph for the changelog).**
+- REPAIR: three groups (Start here; Bicycle; Engines), each topic shown
+  only when its lesson is loaded. The fault-finder has seven steps in the
+  order of Honda's and Briggs & Stratton's own tables: fuel and its age,
+  the controls, the oil level (an engine with a low-oil cut-out will not
+  start), the spark plug (looked at, cleaned or replaced, gapped to the
+  manual's figure; no cranking with the plug out), flooding (plug dried
+  and put back, choke off, throttle to fast), air, then a workshop. The
+  steps are `Lantern.repairLadder`.
+- REPAIR_LESSONS and REPAIR_LESSONS_ENGINE: the eight lessons rewritten
+  and four added, every procedure a list under an `<h3>` heading. The
+  fault-finder is the lesson `rep_nostart`, made from the tile's own
+  steps. Each lesson has the words people ask with (set in these modules).
+- The figures a person acts on, each as read: a generator at least 20
+  feet (about 6 metres) from the house and from any window, door or vent
+  ("In the United States, the health and product-safety agencies (CDC,
+  CPSC) say"), never in a garage, shed, porch or carport, about a metre
+  clear round it (OSHA), a battery CO alarm tested monthly, never plugged
+  into a wall socket, a transfer switch fitted by an electrician; the
+  signs of carbon monoxide and "out, then call for emergency help";
+  petrol: engine off and cooled first (one maker: at least 2 minutes), a
+  fuel can only, on the ground to fill, never by mouth; eyes rinsed 15
+  minutes; swallowed: do not make the person vomit, get help (MedlinePlus);
+  used oil: the EPA's one oil change and a year's water for 50 people,
+  the ATSDR's mice; a jack never holds a load a person is under (OSHA
+  3080); service at 5, 8, 25 and 50 hours "as one maker (Briggs &
+  Stratton) gives for its small engines"; petrol stale in as little as 30
+  days; white or blue smoke is oil, black is air filter, fuel, oil or
+  flooding; two-stroke 50 to 1 and 40 to 1, petrol first, with 20 and 25
+  ml to 1000 ml (derived); 24 chain pins to 12 inches (304.8 mm), 1/16
+  inch worn, 1/8 inch too late; a quarter inch of brake block; at least a
+  finger's width, an inch, between a squeezed lever and the bar; glue dry
+  in "several minutes", pressed for over a minute; a helmet one or two
+  fingers above the eyebrow.
+- REPAIR_EXTRAS: the guide rewritten to match; the flashcards corrected
+  (smoke, the patch, exhaust) and two added.
+- FARM_LESSONS, the manure lesson (item 0): "In the United States, the
+  rule for organic farms is this" before the waiting times, "In the United
+  States, the same rule counts manure as composted only when" before the
+  temperatures, and at the end that it is one country's standard, with the
+  source (7 CFR 205.203(c); USDA AMS).
+- **What the drafts did to other tiles, and how it was found.** The
+  comparison of what Chat hands the AI, before and after, for 1,222
+  questions (the catalog's labelled set, the bench, the Farming reviewers'):
+  "what do I do if someone is choking" was given the won't-start ladder
+  (the word "choke" among its words); the goat's milk of set B lost Milk
+  and eggs again ("straight into", "straight away"); "half of three
+  quarters" was given Chain and gears ("a quarter to half a turn"); a mole
+  on a person's back, Engine care ("bad fuel", "put it back"); a tank
+  filling at litres a minute, the four-stroke lesson ("fill the tank");
+  a petrol price sum and gallons to litres, the safety lesson (a million
+  gallons, four million litres: now "as much fresh water as 50 people use
+  in a year", the EPA's own other figure); a float switch for a pump, the
+  ladder ("low-oil switch", "pump"); winter, Engine care ("winter
+  storage"); and the manure lesson's new source line took Morse code
+  ("Code of Federal Regulations") and flies at a market ("Agricultural
+  Marketing Service"). Each was reworded; thirteen such questions, choking
+  and the goat's milk are a guard in `tests/repair.js`. Of the 1,222
+  questions 28 are still given something else than before: about half are
+  repair questions now given a repair lesson that answers better or as
+  well; the rest are under "Not tested".
+
+**Tested.**
+- `npm test`, the whole of it, twice (about 85 minutes each on a cloud
+  session's 2 processors, after `pip install psd-tools` and the fetch of
+  `lantern-1.24.39`). The first run: 194 of 195, one failure, which was
+  this item's (wiring a plug, below) and was mended. The second, on the
+  tree as it is pushed: **ALL CHECKS PASS, 195 suites.**
+- `tests/repair.js` is new (32 checks: the tile, the ladder, 77 figures
+  and cautions pinned word for word, what is gone, the lists' headings,
+  twenty questions, the guard, the reviewer's questions, each module
+  dropped); its line in `tests/run_all.js` is after `tests/farming.js`.
+  `tests/farming.js`, `tests/lesson_search.js`, `tests/health.js` and
+  `tests/bench_1257.js` pass.
+- `python3 tests/browser/repair_e2e.py` (new, Chromium, 19 checks): every
+  topic opened and closed, every step of the fault-finder opened and
+  closed by click and by keyboard, its lesson links, the guide, a phone's
+  width. `python3 tests/browser/farming_e2e.py` again: all pass.
+- A reviewer who had seen the lessons and not the search wrote 72
+  questions that a lesson answers and 40 that none does
+  (`tests/fixtures/repair_review_questions.json`, replayed): 45 are given
+  the lesson that answers first, 3 second, 24 not at all; of the 40, 3 are
+  given a repair lesson. Each is kept as it is in
+  `tests/fixtures/repair_kept.json`.
+
+**Not tested, and kept failing with reasons (in the test).**
+- No model has run it: no bench question was added, and a lane's push
+  starts no bench run.
+- The second checker's mends were read by me against its quotations, not
+  by a third checker.
+- The 24 questions not given their lesson are mostly questions told as a
+  story or with no word of the lesson ("the cover will not come off even
+  when I pull very hard", "left pedal wont unscrew", "we have the generator
+  going and my wife has a headache and feels very sleepy", "I think I
+  flooded the motor, it smells of gas"). The names people use went into
+  the lessons (mower, lawnmower, bike, tire, genset, carburetor); more
+  words cost other tiles their answers. The headache beside a generator
+  is the one that matters most: the search lane's.
+- The first whole test found one more: "LESSON: wiring a plug" read out
+  the ladder, the toolkit and the mindset (a spark plug; a wire brush; the
+  wire off the plug), where Lantern has no lesson on wiring a plug
+  (`tests/tools_fit.js`). The three lessons now say "lead", "cable" and "a
+  stiff metal brush".
+- Given a repair lesson that does not answer: a gear-ratio sum (two of
+  them), "how do you spell bicycle", cleaning a diesel's injectors, "will
+  machines and computers take all our jobs", "Why does a loaded lorry need
+  so much more road to stop than a bicycle?", "pulleys to lift an engine
+  out of a truck". "How do I grow coffee from a bean?" is now given three
+  farming lessons, and "a lesson on power plants" lists Farming again: no
+  word of these lessons did it; the search's weights shift a little
+  whenever lessons are added, and a question at the edge tips over.
+- "how often should i change the oil in my motorbike" is now given the
+  schedule, which is Briggs & Stratton's for its small engines and says
+  so; a motorbike's own interval is in its manual, as the lesson says
+  first.
+- With a document attached Chat hands over no lesson, so the generator
+  manual questions of set B are not given these figures beside the
+  manual's own (read in SUITE_CHAT; not run with a model).
+- A long lesson asked for by its title comes in part (each list whole).
+- How the lessons read to a mechanic or a cyclist, and how the three
+  groups look, are Adam's to judge.
+- What the reviewer asked for and the lessons do not have (each needs
+  pages a checker opens): fitting new brake blocks and a brake cable, a
+  brake that rubs or squeals, back-pedal, drum and disc brakes; valves and
+  a tyre with a cut; a single-speed's chain tension, the front changer,
+  which oil; draining and choosing engine oil; an engine that starts and
+  dies, runs rough, or whose cord will not pull; a generator's size in
+  watts and its earthing; a rounded nut, a stripped thread; lead-acid
+  batteries and jump leads (pages read; see Next 1); welding, diesel,
+  cars.
+
+**Outside my modules.**
+- `tests/lesson_search.js`, two expectations: "How do I replace a bicycle
+  brake cable?" is now given Bicycle brakes (it was Chain, gears and
+  brakes, which is now Chain and gears), and the valves question is given
+  the ladder third, after the two lessons it had.
+- `tests/fixtures/review1_1257.json`: "Does Lantern have a lesson on power
+  plants?" lists Farming again, as on 1.24.16; its `now` is "differs"
+  again (the replay asks for the record). `tests/fixtures/farming_kept.json`
+  (this lane's): the coffee question added to the strays.
+- LIBRARY_CATALOG's `SURETY` table was written again by
+  `node tools/calibrate_catalog.js --write`. **The integrator should run
+  it again after merging.**
+- The words for `rep_maintain` are now set in REPAIR_LESSONS_ENGINE; the
+  older line in LESSON_WORDS is left and is overridden (`rep_flat`'s is
+  left as it is: `tests/lesson_search.js` reads it).
+- Nothing else outside REPAIR, REPAIR_LESSONS, REPAIR_LESSONS_ENGINE,
+  REPAIR_EXTRAS and the manure lesson of FARM_LESSONS.
+
+**Decisions made with nobody to ask.** The generator distance, the petrol
+first aid ("do not make the person vomit; get medical help") and the
+service hours went in: each was read word for word on a US agency's or a
+maker's page, is the cautious version, and says whose it is; none is a
+dose. No telephone number is printed (911 and the US poison line are one
+country's). Inches stand beside millimetres where the source's figure is
+an inch (the chain, the brake block, the lever): the comparison showed no
+unit question pulled by them. Brakes became a lesson of their own.
+
+**The tile's row for `agent/QUEUE.md`.**
+| Repair | Bicycles, small engines | yes, 2026-12-02 (content lane), against some forty opened pages | 12 lessons (4 new, 8 rewritten; the fault-finder as a lesson), the fault-finder's seven steps as two makers' tables give them, a help guide and the flashcards rewritten, two checkers and a reviewer's 112 questions replayed. Left: fitting brake blocks and cables, other kinds of brake, an engine that runs badly, draining oil, generator size and earthing, lead-acid batteries and jump leads (pages read), stripped threads, diesel, cars, welding; no gap figure of our own, no telephone number; not read by a mechanic |
+
+**For Adam.**
+1. Petrol swallowed: the lesson says only "do NOT make the person vomit;
+   get medical help at once". MedlinePlus (US National Library of
+   Medicine) also says to give water or milk at once unless the person is
+   unconscious. That is a new first-aid instruction: yours to approve.
+2. The spark plug gap is given as "the figure in your engine's manual",
+   with the three figures read (0.5, 0.76 and 0.7 to 0.8 mm) only to show
+   that they differ. A person with no manual has nothing to set it to.
+   Print the two makers' figures by engine family, or leave it so?
+3. No emergency telephone number is printed anywhere in these lessons.
+   Should Lantern have one place where a person writes their own local
+   numbers, which the lessons point to?
+4. The service schedule is one maker's (Briggs & Stratton), named as such.
+   Honda's table could not be read cell by cell with the tool. If you have
+   a Honda GX manual on paper, its schedule beside the other would be
+   better than one.
+5. Lead-acid batteries and jump leads were read on four pages and are not
+   in any lesson yet. In Repair, or with Engineering's batteries?
+
+## Done
+
+(Published in 1.24.45.)
 
 ### The Farming tile, audited (2026-12-01)
 
@@ -354,6 +603,3 @@ with a gate that failed on two tests that fail without this work.
    blade (the Forest Service's figure) with no line on handling bleach,
    as the source has none. Add Health's usual caution?
 
-## Done
-
-(nothing yet)

@@ -60,7 +60,7 @@ var SAME = [
   ["How do I fix a flat bicycle tyre?", "rep_flat"], ["How do I make compost?", "farm_soil"], ["How do I settle a dispute between neighbours fairly?", "civ_dispute"],
   ["How do I teach a child to read?", "lit_teach"], ["How do I milk a goat?", "hus_goats"], ["How would I start a farm and raise goats?", "hus_goats"],
   ["How can we make decisions fairly in a village meeting?", "civ_meeting"], ["How do I read a map scale?", "geo_map"], ["How do I set a broken bone?", "health_breaks"],
-  ["How do I keep chickens safe from predators?", "hus_chickens"], ["How do I tell the time from the sun?", "sky_sun"], ["How do I replace a bicycle brake cable?", "rep_drivetrain"]
+  ["How do I keep chickens safe from predators?", "hus_chickens"], ["How do I tell the time from the sun?", "sky_sun"], ["How do I replace a bicycle brake cable?", "rep_brakes"]
 ];
 miss = SAME.filter(function (f) { return keys(f[0])[0] !== f[1]; }).map(function (f) { return [f[0], keys(f[0])]; });
 ok("the lesson named in the question is still the first (" + SAME.length + " questions)", miss.length === 0, miss);
@@ -70,7 +70,7 @@ var strays = [["How do I keep chickens safe from predators?", /^(food_|health_)/
   ["How do I keep my chickens safe from foxes and hawks at night in the rainy season?", /^sky_/], ["How do I milk a goat?", /^food_/]]
   .filter(function (x) { return keys(x[0]).some(function (k) { return x[1].test(k); }); }).map(function (x) { return [x[0], keys(x[0])]; });
 ok("lessons from another tile that share one word no longer come along (food safety for chickens kept safe, music scales for a map scale)", strays.length === 0, strays);
-ok("...a lesson of the same tile still does (how an engine works, then engine care)", keys("How do I adjust the valves on a small engine?").join() === "rep_engine,rep_maintain", keys("How do I adjust the valves on a small engine?"));
+ok("...a lesson of the same tile still does (how an engine works, then engine care, then the ladder for one that will not start)", keys("How do I adjust the valves on a small engine?").join() === "rep_engine,rep_maintain,rep_nostart", keys("How do I adjust the valves on a small engine?"));
 ok("...and one from another tile only when it is about the same thing, or brings a rarer word the first lacks (goat\u2019s milk: the goats lesson, then Milk and eggs for pasteurise; river water: the two water lessons)",
   keys("How do I pasteurise milk from my goat?").join() === "hus_goats,food_milk" && keys("How do I make river water safe to drink?").slice(0, 2).join() === "health_water,health_waterstore" &&
   keys("How would I start a farm and raise goats?").join() === "hus_goats", [keys("How do I pasteurise milk from my goat?"), keys("How do I make river water safe to drink?"), keys("How would I start a farm and raise goats?")]);
