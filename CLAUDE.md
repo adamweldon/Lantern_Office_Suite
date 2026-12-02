@@ -355,7 +355,11 @@ with nobody clicking. This was first done on 2026-11-05.
    - `lanternBench.rows("failed")` for the failed rows as the model wrote them.
 6. Times on that laptop: the quick run about 12 minutes, the full run 67 to 80
    (118 questions, 112 of them scored, 3.5 to 4.1 tokens a second; 120 and
-   114 from 1.24.7).
+   114 from 1.24.7). The quick run is a check that the pair is alive, not a
+   short full run (1.24.46): in the 35B's 27 kept full runs a quick question
+   failed in 7 of the 25 that had a failure, and 17 of 28 kinds have no
+   quick question (`python3 tools/quick_vs_full.py --model 35B train/runs
+   tests/fixtures`).
 7. Leave the stick on a build that passed, make the whole folder agree
    (`Lantern_Office_Suite.html`, `CHANGELOG.md`), and tell Adam which version
    it is. His `E:` stick is the copy he keeps untouched.

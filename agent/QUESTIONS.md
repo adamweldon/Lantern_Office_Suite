@@ -23,8 +23,15 @@ answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
    holding the 35B at 99% before working on the small models can bend the lines toward
    what a big model puts up with. The small models now run on every push with nobody
    needed, so the 35B could be the reference and the teacher: its 12-minute quick run as
-   the routine check, the 70-minute run before a freeze (the measure lane is checking
-   that the quick run stands for the full one). It is your loop: do you want that?
+   the routine check, the 70-minute run before a freeze. **The measure lane looked (1.24.46): the
+   quick run does not stand for the full one.** In the 35B's 27 kept full runs something
+   failed in 25 and a quick question in 7; the six questions lost on 1.24.36 would have
+   been a clean quick run; 17 of 28 kinds of question have no quick question. Three ways,
+   yours to choose: (i) leave the quick run as the 12-minute "is it alive" check and judge
+   a version by the full run only; (ii) widen it with 17 questions a set (named in
+   `agent/lanes/measure.md`), about 25 to 30 minutes, which would still have missed 10 of
+   those 25 runs; (iii) both, the 36 as a "middle run" on a second button. Say (ii) or
+   (iii) and a lane marks them.
    (g) **When to freeze.** Proposed: the lines have not changed for two versions; "the
    right tool used wrongly" is no longer the largest kind of failure on the 4B; and the
    first reply with one send-back reaches a mark you name, on questions nobody tuned to
@@ -43,7 +50,27 @@ answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
    hours or days (a plan the AI can look at and tick) and a timer or reminder (an
    action started on a tap). Making those two doors next would show, before the
    freeze, that Look and Change cover them. My choice: yes, then Writer.
-   **From the lanes' first night (1.24.45, 2026-12-01), newest.** (Answered that day and taken out: k, a place's rule says the place, `CLAUDE.md`; n, the search is a lane of its own; r, Lantern writes the first line where it is sure, the doors lane's item 2.) **Two taps:** "Re-run failed jobs" on the Lantern Bench run of `lantern-1.24.45` (its 4B auto and 2B library jobs died on GitHub's network in five minutes), and (e) below.
+   **From the lanes' second night (1.24.46, 2026-12-02), newest.**
+   (t) **Petrol swallowed.** Repair says only "do NOT make the person vomit; get medical
+   help at once". MedlinePlus (US National Library of Medicine) also says to give water or
+   milk at once unless the person is unconscious. That is a new first-aid instruction:
+   yours to approve. (u) **The spark plug gap** is "the figure in your engine's manual";
+   the three figures read (0.5, 0.76 and 0.7 to 0.8 mm) are shown only to say that they
+   differ. A person with no manual has nothing to set it to. Print the two makers' figures
+   by engine family, or leave it so? (v) **No emergency telephone number** is printed in
+   these lessons (911 and the US poison line are one country's). Should Lantern have one
+   place where a person writes their own local numbers, which the lessons point to?
+   (w) **The service schedule is one maker's** (Briggs & Stratton), named as such. Honda's
+   table could not be read cell by cell with the tool. If you have a Honda GX manual on
+   paper, its schedule beside the other would be better than one. (x) **Lead-acid
+   batteries and jump leads** were read on four pages and are in no lesson yet. In Repair,
+   or with Engineering's batteries? (y) **A handed sort line** cannot tell a last row that
+   is a pass mark, a target or last term's figures from a row of the table. Hand the line
+   anyway (the model wrote those rows itself, and the person sees the plan before Apply),
+   as now, or hand none whenever the last row's first cell is unlike the others in a way
+   Lantern can name? (z) **How the Repair tile's three groups look, and how its lessons
+   read to a mechanic or a cyclist,** are by eye: yours.
+   **From the lanes' first night (1.24.45, 2026-12-01), newest.** (Answered that day and taken out: k, a place's rule says the place, `CLAUDE.md`; n, the search is a lane of its own; r, Lantern writes the first line where it is sure, the doors lane's item 2.) (The tap on "Re-run failed jobs" for `lantern-1.24.45` was made: all six jobs finished.) **One tap still:** (e) above, "Re-run all jobs" on one finished run, for the noise floor.
    (l) **Soap as a spray.** A person with only the stick may
    have only household soap; the pages opened (Colorado State, UConn) say not to use it on
    plants, so the lesson says that and gives no recipe. Leave it so? (m) **Human waste as
@@ -57,7 +84,8 @@ answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
    Add Health's usual caution? (q) **A question that needs LOOK.** The two PDF bench
    questions were there to see whether a model would use LOOK; Lantern now finds the page
    itself, so they no longer test LOOK. Add a question that can only be answered with
-   LOOK, or is LOOK's use not worth one?   (s) **The whole test takes 80 minutes to three hours in a cloud session** (2 processors),
+   LOOK, or is LOOK's use not worth one? (1.24.45's run: the two jobs that failed "which page has the
+   wiring diagram" did so by writing LOOK when the page was already said.)   (s) **The whole test takes 80 minutes to three hours in a cloud session** (2 processors),
    not six. Is a night's lane worth that, or should a lane run only the suites its change
    touches and leave the whole test to the integrator, who runs it in any case?
 2. **The doors (1.24.44): eight calls that are yours.** (The PDF "Lantern's doors", sent on
