@@ -11,6 +11,28 @@ is the claim (none now).
 
 ## Next
 
+00. **Two standing rules** (Adam, 2026-12-02: asked "should future lane
+   runs keep these as standing rules: list a country's number only from
+   its own government's page, and cite first-aid advice inside the
+   sentence with its date?", he answered "yes"). For every session of
+   this lane:
+   - **A country's emergency number goes into `sos_numbers` only when it
+     was read on a page of that country's own government or public
+     services** (a ministry, the police, fire or ambulance service, the
+     regulator), and read again by the session on that page. Not from
+     another government's travel advice, a list, or a page that names no
+     publisher: such a country is named in the lesson as not read. The
+     order is by population, largest first; the Ready entry of 2026-12-02
+     says where the list stands and which sites refused the tool. The
+     page and its date go in the lesson's `sources`; the row is pinned in
+     `tests/local_numbers.js`.
+   - **First-aid advice is cited inside the sentence that gives it, with
+     its date**: whose advice, the page's name, the date the page carries
+     (or, where it carries none, the date it was read); `CLAUDE.md` has
+     the rule ("A first-aid instruction is given with where it comes
+     from"). Where published sources differ, each is given with whose it
+     is, side by side, and the difference goes under "For Adam".
+   For the integrator: the first of these is not in `CLAUDE.md` yet.
 0. **Whose rule it is, in every audit** (Adam, 2026-12-01; `CLAUDE.md`, "A
    rule that is one place's rule says the place"). Done for Farming's manure
    lesson with the Repair audit (under Ready). From now on every figure that
