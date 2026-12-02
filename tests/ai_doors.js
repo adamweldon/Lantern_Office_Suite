@@ -442,7 +442,7 @@ B.boot(process.argv[2]).then(async function (X) {
   var ql = "What is the highest price in my sheet?";
   ok("nothing open: the model is told Lantern cannot see it, and never to guess", /only while it is open in the Sheets tile, and nothing is open there now/.test(sys(ql)) && /never guess what it holds/.test(sys(ql)), sys(ql));
   back = open("sheet");
-  ok("a sheet open: its cells go with the question, with both LOOK lines", /A5 Oil \| B5 1 \| C5 4\nUnder the heading \u201cCost\u201d \(D1\) nothing is typed yet: the cells D2:D5 are empty\.\nAnswer from that, in plain words: never guess what is not shown\. To see more of it, reply with only this line:\nLOOK: <the cells you want to see>\n[^\n]*\nLOOK: =<a formula that names the cells>/.test(sys(ql)), sys(ql));
+  ok("a sheet open: its cells go with the question, with both LOOK lines", /A5 Oil \| B5 1 \| C5 4\nAnswer from that, in plain words: never guess what is not shown\. To see more of it, reply with only this line:\nLOOK: <the cells you want to see>\n[^\n]*\nLOOK: =<a formula that names the cells>/.test(sys(ql)), sys(ql));
   var small = L.aiPrompt && L.aiPrompt.setMode ? (L.aiPrompt.setMode("short"), L.CHAT.buildSystem("What do the 4 prices in my sheet add up to?")) : "";
   ok("  also in a sum's short instructions (the function is marked every)", /A5 Oil \| B5 1 \| C5 4/.test(small) && /STARTS with =/.test(small) && !/MAKE SHEET/.test(small), small.slice(0, 1500));
   if (L.aiPrompt && L.aiPrompt.setMode) L.aiPrompt.setMode("auto");

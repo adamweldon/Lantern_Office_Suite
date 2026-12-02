@@ -69277,7 +69277,7 @@ Lantern.RFB = (function () {
             (steps[i].asides || []).forEach(function (nm) { if (String(sent).toLowerCase().indexOf(nm.toLowerCase()) < 0) throw new Error("the line says " + nm + " in brackets, and what it names is not that (" + String(sent).replace(/(?:; |\. ).*$/, "").replace(/[.;]$/, "") + "): write the line for the one you mean"); });
             said.push(sent + (twice[i] ? " (This line was written " + (twice[i] === 2 ? "twice" : twice[i] + " times") + "; it is done once.)" : ""));
           }
-          catch (e2) { problems.push(q(steps[i].raw) + ": " + ((e2 && e2.message) || e2) + (i < steps.length - 1 ? " (the lines after it were not tried)" : "")); break; }
+          catch (e2) { var em = String((e2 && e2.message) || e2), later = i < steps.length - 1 ? " (the lines after it were not tried)" : ""; problems.push(/the line is: |The line: |Its line is written: /.test(em) ? q(steps[i].raw) + later + ": " + em : q(steps[i].raw) + ": " + em + later); break; }
         }
       }
       if (fromTitle && said.length && !problems.length) said[0] += " (The block had no line under its first one: Lantern read " + (said.length === 1 ? "this change" : "these changes") + " from that first line, after MAKE " + d.kind + ":.)";
@@ -70251,6 +70251,11 @@ Lantern.RFB = (function () {
     var R = { c0: U.c0, c1: Math.min(U.c1, U.c0 + MAXC - 1), r0: U.r0, r1: Math.min(U.r1, U.r0 + MAXR - 1) };
     out.push("\u201c" + (doc.title || "Untitled sheet") + "\u201d. Cells " + name(U) + " are in use. Each cell with its name, what is typed in it, and what a formula gives:");
     out = out.concat(rows(doc, R, values(doc)));
+    if (R.r1 < U.r1 || R.c1 < U.c1) out.push("(there is more, to " + col(U.c1) + (U.r1 + 1) + ": LOOK: with a range shows it)");
+    return out;
+  }
+  function gapsOf(th) {
+    if (!th || !th.doc || !used(th.doc)) return [];
     // A heading with nothing under it yet: its empty cells are named, since a row is shown without them. (First runs
     // on lantern-1.24.44: asked to fill in the Cost column, D2 to D5, which stood in no line shown, the 2B and the
     // 0.8B wrote fill A1:A5 or fill A1:D5 in four runs of six.) Only for the sheet\u2019s top row, a word over cells that
@@ -70258,22 +70263,38 @@ Lantern.RFB = (function () {
     // (review 6: a title in A1 over a table lower down, a note in D1 and a form\u2019s label were each called a heading.
     // So only in a plain table: its top row filled from the first used column to the last, three columns or more, all
     // words, and a number somewhere under one of them)
-    var ec, er, hv, any, gaps = [], plainTop = U.c1 - U.c0 >= 2, numUnder = false, tv;
+    var doc = th.doc, U = used(doc), ec, er, hv, any, gaps = [], plainTop = U.c1 - U.c0 >= 2, numUnder = false, tv;
     for (ec = U.c0; ec <= U.c1; ec++) {
       tv = doc.cells[col(ec) + (U.r0 + 1)];
       if (tv == null || tv === "" || typeof tv === "number" || String(tv).charAt(0) === "=" || /^\s*-?\d[\d.,]*\s*%?\s*$/.test(String(tv))) plainTop = false;
       tv = doc.cells[col(ec) + (U.r0 + 2)];
       if (tv != null && tv !== "" && (typeof tv === "number" || /^\s*-?\d[\d.,]*\s*%?\s*$/.test(String(tv)))) numUnder = true;
     }
+    var R = { c0: U.c0, c1: Math.min(U.c1, U.c0 + MAXC - 1), r0: U.r0, r1: Math.min(U.r1, U.r0 + MAXR - 1) };
     for (ec = R.c0; ec <= R.c1 && U.r1 > U.r0 && plainTop && numUnder; ec++) {
       hv = doc.cells[col(ec) + (U.r0 + 1)];
       if (hv == null || hv === "" || typeof hv === "number" || String(hv).charAt(0) === "=" || /^\s*-?\d[\d.,]*\s*%?\s*$/.test(String(hv))) continue;
       for (any = false, er = U.r0 + 1; er <= U.r1 && !any; er++) if (doc.cells[col(ec) + (er + 1)] != null && doc.cells[col(ec) + (er + 1)] !== "") any = true;
-      if (!any) gaps.push("nder the heading \u201c" + hv + "\u201d (" + col(ec) + (U.r0 + 1) + ") nothing is typed yet: " + (U.r1 > U.r0 + 1 ? "the cells " + col(ec) + (U.r0 + 2) + ":" + col(ec) + (U.r1 + 1) + " are empty" : "the cell " + col(ec) + (U.r0 + 2) + " is empty"));
+      if (!any) gaps.push({ head: String(hv), say: "nder the heading \u201c" + hv + "\u201d (" + col(ec) + (U.r0 + 1) + ") nothing is typed yet: " + (U.r1 > U.r0 + 1 ? "the cells " + col(ec) + (U.r0 + 2) + ":" + col(ec) + (U.r1 + 1) + " are empty" : "the cell " + col(ec) + (U.r0 + 2) + " is empty") });
     }
-    if (gaps.length && gaps.length < R.c1 - R.c0 + 1) out.push("U" + gaps.join("; u") + ".");
-    if (R.r1 < U.r1 || R.c1 < U.c1) out.push("(there is more, to " + col(U.c1) + (U.r1 + 1) + ": LOOK: with a range shows it)");
-    return out;
+    return gaps.length && gaps.length < R.c1 - R.c0 + 1 ? gaps : [];
+  }
+  function gapLine(g) { return g.length ? ["U" + g.map(function (x) { return x.say; }).join("; u") + "."] : []; }
+  // The sentence goes with a question that is about those cells, and with no other (lantern-1.24.45 showed it with
+  // every question: asked to sort the rows by price, the 4B wrote sort D1:D5 by C1 down in both its jobs, the cells
+  // the sentence had just named, where on 1.24.44 it wrote A1:D5 and C; design rules 5 and 8: only what the question
+  // is about). A question is about them when it says the heading's own words, or speaks of filling in or of what is
+  // empty, blank or missing.
+  // (review 8: headings In, Out and To were "said" by "sort the rows in my sheet"; and "what goes in column D" did
+  // not name the cells that are column D. A heading that is a little word names nothing by standing in a question;
+  // the column's letter after the word column does.)
+  var LITTLE = /^(?:a|an|the|in|out|to|at|on|of|for|by|from|up|down|off|over|under|no|yes|and|or|is|it|as|all|my|me|i|if|so|do|be|we|he|go|not|with|per|new|old|row|rows|column|columns|cell|cells|sheet|sort|add|put|set)$/;
+  function about(th, question) {
+    var low = " " + String(question || "").toLowerCase().replace(/[^a-z0-9\u00c0-\u1fff\u2c00-\uffff]+/g, " ") + " ", fill = /\b(empty|blank|missing|fill|fills|filled|filling|unfilled)\b/.test(low);
+    return gapLine(gapsOf(th).filter(function (x) {
+      var h = x.head.toLowerCase().replace(/[^a-z0-9\u00c0-\u1fff\u2c00-\uffff]+/g, " ").replace(/^ +| +$/g, ""), letter = (/\(([A-Z])[0-9]+\)/.exec(x.say) || ["", ""])[1].toLowerCase();
+      return fill || (h !== "" && !LITTLE.test(h) && low.indexOf(" " + h + " ") >= 0) || (letter !== "" && low.indexOf(" column " + letter + " ") >= 0);
+    }));
   }
   function err(v) { return typeof v === "string" && /^#/.test(v) ? v : ""; }
   // LOOK: =MAX(C2:C9) -- Sheets works a formula out over the sheet as it is (nothing is typed into it)
@@ -70539,7 +70560,24 @@ Lantern.RFB = (function () {
       if (!SR || !SR.sort) throw new Error("this Lantern cannot sort a sheet");
       // a heading's own word instead of the letter ("by Price"): the column whose top cell, or the one above it, says so
       if (!m) for (c2 = R.c0; c2 <= R.c1 && ci < 0; c2++) for (r2 = R.r0; r2 >= Math.max(0, R.r0 - 1) && ci < 0; r2--) { hv = w.doc.cells[col(c2) + (r2 + 1)]; if (hv != null && String(hv).toLowerCase() === String(a.col).toLowerCase()) { ci = c2; named = r2 === R.r0; } }
-      if (ci < R.c0 || ci > R.c1) throw new Error((m ? "column " + a.col.toUpperCase() + " is not" : "no heading of the range says \u201c" + a.col + "\u201d: the column to sort by must be") + " one of the range\u2019s own, " + col(R.c0) + " to " + col(R.c1));
+      // a cell of the column written where its letter goes ("by C1", "by C5": the 4B, the 2B and the 0.8B, five replies
+      // in four jobs of lantern-1.24.45, each sent back with "no heading of the range says C1"). No heading says it
+      // (that was looked for first), and a cell stands in one column only: it is that column, and said.
+      // (review 8: not where a cell of the sheet says those characters itself -- headings Q1 to Q4, a bin called A3 --
+      // which may be what the line names)
+      var asCell = !m && ci < 0 ? /^\$?([A-Za-z])\$?([0-9]{1,4})$/.exec(a.col) : null, kc;
+      if (asCell) for (kc in w.doc.cells) if (String(w.doc.cells[kc]).replace(/^\s+|\s+$/g, "").toLowerCase() === String(a.col).toLowerCase()) asCell = null;
+      if (asCell) ci = asCell[1].toUpperCase().charCodeAt(0) - 65;
+      if (ci < R.c0 || ci > R.c1) {
+        // the column to sort by is not among the cells to sort ("sort D1:D5 by C1 down", the 4B twice; "sort A2:A5 by
+        // C1", the 0.8B on two versions). It goes back with the line for THIS sheet (design rule 3), only where
+        // Lantern is sure which rows are meant: the sheet is one plain table (tableOf), the column is the table's,
+        // and the rows written are the table's rows, with or without its headings
+        var T1 = null, hand = "";
+        try { T1 = (m || asCell) && ci >= 0 && way !== "old" && way !== "young" ? tableOf(w.doc, ci) : null; } catch (e7) { T1 = null; }
+        if (T1 && R.r1 === T1.r1 && (R.r0 === T1.r0 || R.r0 === T1.r0 - 1) && R.c0 >= T1.c0 && R.c1 <= T1.c1) hand = ". For those rows, each kept whole under their headings, the line is: sort " + name(T1) + " by " + col(ci) + (way === "down" ? " down" : "");
+        throw new Error((m || asCell ? "column " + col(ci) + " is not" : "no heading of the range says \u201c" + a.col + "\u201d: the column to sort by must be") + " one of the range\u2019s own, " + col(R.c0) + " to " + col(R.c1) + hand);
+      }
       // a part of a wider table sorted alone would pull its cells away from the rest of their rows
       var wide = null, r, c;
       if (U) for (r = R.r0; r <= R.r1 && !wide; r++) for (c = U.c0; c <= U.c1 && !wide; c++) if ((c === R.c0 - 1 || c === R.c1 + 1) && w.doc.cells[col(c) + (r + 1)] != null && w.doc.cells[col(c) + (r + 1)] !== "") {
@@ -70569,10 +70607,17 @@ Lantern.RFB = (function () {
       // the sheet's top row, all words, sorted with the rest: it may be headings (Sheets knows a heading only over
       // numbers, formulas or bold) or a row like the others, and Lantern cannot tell which. It is sorted as the line
       // says, and said, with the line that would leave it on top
-      if (!head && U && R.r0 === U.r0 && R.r1 > R.r0) {
+      // (review 9: the same under a title -- "sort A2:D5 by B2" with the headings in row 2 and one cell of a title
+      // over them -- where the row above the cells to sort is no row of headings: fewer cells than the row named)
+      var titled = false, na = 0, nt = 0;
+      if (asCell && +asCell[2] === R.r0 + 1 && U && R.r0 > U.r0) { for (c = R.c0; c <= R.c1; c++) { if (w.doc.cells[col(c) + R.r0] != null && w.doc.cells[col(c) + R.r0] !== "") na++; if (w.doc.cells[col(c) + (R.r0 + 1)] != null && w.doc.cells[col(c) + (R.r0 + 1)] !== "") nt++; } titled = na < nt; }
+      if (!head && U && (R.r0 === U.r0 || titled) && R.r1 > R.r0) {
         var words = true, some = false;
         for (c = R.c0; c <= R.c1; c++) { hv = w.doc.cells[col(c) + (R.r0 + 1)]; if (hv == null || hv === "") continue; some = true; if (String(hv).charAt(0) === "=" || !isNaN(parseFloat(hv))) words = false; }
-        if (some && words) top = " Row " + (R.r0 + 1) + " (" + rows(w.doc, { c0: R.c0, c1: R.c1, r0: R.r0, r1: R.r0 }, vals).join("") + ") was sorted with the rest: if it is a row of headings, the line is sort " + name({ c0: R.c0, c1: R.c1, r0: R.r0 + 1, r1: R.r1 }) + " by " + col(ci) + (way === "down" ? " down" : "") + ".";
+        // (review 8: "sort A1:D5 by D1" over headings 2024, 2025, 2026, which Sheets does not know for headings: the
+        // row the line itself named as the column's top was sorted in with the rest, and nothing said it. A cell of
+        // the top row written for the column is said the same way)
+        if (some && (words || (asCell && +asCell[2] === R.r0 + 1))) top = " Row " + (R.r0 + 1) + " (" + rows(w.doc, { c0: R.c0, c1: R.c1, r0: R.r0, r1: R.r0 }, vals).join("") + ") was sorted with the rest: if it is a row of headings, the line is sort " + name({ c0: R.c0, c1: R.c1, r0: R.r0 + 1, r1: R.r1 }) + " by " + col(ci) + (way === "down" ? " down" : "") + ".";
       }
       var t0 = R.r0 + (head ? 1 : 0), was = {}, map = {}, used2 = {}, to, from, k, SE = L.sheetEdit, bad = "";
       function cellsOfRow(rr) { var o = []; for (var cc = R.c0; cc <= R.c1; cc++) o.push(w.doc.cells[col(cc) + (rr + 1)]); return o; }
@@ -70597,6 +70642,7 @@ Lantern.RFB = (function () {
         }
       }
       (w.ops = w.ops || []).push({ k: "sort", r0: t0, r1: R.r1, c0: R.c0, c1: R.c1, map: map });
+      if (asCell) top += " (" + a.col.toUpperCase() + " is a cell: it was read as its column, " + col(ci) + ".)";
       return "Sorted " + name(R) + " by column " + col(ci) + (way === "down" ? ", largest first (Z to A for words)" : ", smallest first (A to Z for words)") + (head ? "; its first row is headings and stayed on top" : "") + "." + top;
     } });
   // "add row Eze, 14, 5 to the sheet": the last words are not the last cell\u2019s
@@ -70633,7 +70679,7 @@ Lantern.RFB = (function () {
         v = String(cell(c, r));
         if (c === R.c0 && v === "") return null;
         // (review 7: Count, Highest, Max, Lowest, Median, Items and Subtotal rows were each sorted in with the rows)
-        if (/\b(?:sub)?totale?s?\b|\bsum\b|\baverage\b|\bavg\b|\bmean\b|\bmedian\b|\bcount\b|\bnumber of\b|\bno\.? of\b|\bhighest\b|\blowest\b|\bmax(?:imum)?\b|\bmin(?:imum)?\b|\blargest\b|\bsmallest\b|\bbest\b|\bworst\b|\ball\b|\bitems\b|\boverall\b|\bbalance\b|\baltogether\b|\brange\b|\bgesamt|\bsumme\b|\bsomme\b|\bsuma\b/i.test(v)) return null;
+        if (/\b(?:sub)?totale?s?\b|\bsum\b|\baverage\b|\bavg\b|\bmean\b|\bmedian\b|\bcount\b|\bnumber of\b|\bno\.? of\b|\bhighest\b|\blowest\b|\bmax(?:imum)?\b|\bmin(?:imum)?\b|\blargest\b|\bsmallest\b|\bbest\b|\bworst\b|\ball\b|\bitems\b|\blines\b|\btypical\b|\bbiggest\b|\bout of\b|\bpass mark\b|\boverall\b|\bbalance\b|\baltogether\b|\brange\b|\bgesamt|\bsumme\b|\bsomme\b|\bsuma\b/i.test(v)) return null;
         if (v.charAt(0) === "=" && /[A-Za-z]\$?\d+\s*:|\bSUM|\bMAX|\bMIN|\bAVERAGE|\bCOUNT/i.test(v)) return null;
         if (v.charAt(0) === "=" && new RegExp("[A-Za-z]\\$?(?!" + (r + 1) + "(?!\\d))\\d").test(v)) return null;
         if (r > R.r0 && v !== "" && cell(c, r - 1) !== "" && isNum(c, r) !== isNum(c, r - 1)) return null;
@@ -70642,6 +70688,33 @@ Lantern.RFB = (function () {
       // a row that is the sum of the others in a column, wherever it stands (first under the headings, or in the middle)
       for (r = R.r0; r <= R.r1 && nums >= 3 && sum !== 0; r++) if (typeof vals[col(c) + (r + 1)] === "number" && Math.abs(2 * vals[col(c) + (r + 1)] - sum) < 1e-9) return null;
     }
+    // (review 9: 31 last rows that were a figure about the others under a word no list has, each sorted in by a line
+    // handed over: "Dearest | | 45", "Av. | 3.3 | 23.8", "Top mark | 91 | 90 | 85". Words do not end that. So: every
+    // column that holds a number holds something in every row (a column of notes may have gaps); and the last row is not the average of the others as far as
+    // it is written (3.3 of 3.25), nor their largest or their smallest in every one of two or more columns)
+    var c5, r5, big = 0, small = 0, numCols = 0, rnd = 0, notRnd = 0;
+    for (c5 = U.c0; c5 <= U.c1; c5++) { var anyNum = false, anyGap = false; for (r5 = R.r0; r5 <= R.r1; r5++) { if (isNum(c5, r5)) anyNum = true; if (cell(c5, r5) === "") anyGap = true; } if (anyNum && anyGap) return null; }
+    for (c5 = U.c0; c5 <= U.c1; c5++) {
+      var lv = vals[col(c5) + (R.r1 + 1)], mx = -Infinity, mn = Infinity, sm = 0, cnt = 0, x5, dec;
+      for (r5 = R.r0; r5 < R.r1; r5++) { x5 = vals[col(c5) + (r5 + 1)]; if (typeof x5 === "number") { mx = Math.max(mx, x5); mn = Math.min(mn, x5); sm += x5; cnt++; } }
+      if (typeof lv !== "number" || cnt < 3 || mx === mn) continue;
+      numCols++; if (lv === mx) big++; if (lv === mn) small++;
+      dec = (/\.([0-9]+)\s*%?\s*$/.exec(String(cell(c5, R.r1))) || ["", ""])[1].length;
+      if (Math.abs(Math.round(sm / cnt * Math.pow(10, dec)) / Math.pow(10, dec) - lv) < 1e-9) rnd++; else notRnd++;
+    }
+    if (numCols >= 2 && (big === numCols || small === numCols)) return null;
+    if (rnd && !notRnd) return null;
+    // (review 8: a last row that is the average of the rows above it in every column of numbers, under a word no list
+    // has: "Typical 189.5". In every column, since in one of several a row is the average of the others by chance)
+    var avg = 0, notAvg = 0;
+    for (c = U.c0; c <= U.c1; c++) {
+      var s2 = 0, n2 = 0, lastV = vals[col(c) + (R.r1 + 1)];
+      for (r = R.r0; r < R.r1; r++) if (typeof vals[col(c) + (r + 1)] === "number") { s2 += vals[col(c) + (r + 1)]; n2++; }
+      if (typeof lastV !== "number" || n2 < 3) continue;
+      if (Math.abs(lastV * n2 - s2) < 1e-9 && s2 !== lastV * 0 && !(s2 === lastV * n2 && n2 > 0 && allEq(c, lastV))) avg++; else notAvg++;
+    }
+    function allEq(c3, v3) { for (var r3 = R.r0; r3 < R.r1; r3++) if (vals[col(c3) + (r3 + 1)] !== v3) return false; return true; }
+    if (avg && !notAvg) return null;
     return R;
   }
   function rowsHave(doc, c, R) { for (var r = R.r0; r <= R.r1; r++) { var v = doc.cells[col(c) + (r + 1)]; if (v != null && v !== "") return true; } return false; }
@@ -70748,6 +70821,21 @@ Lantern.RFB = (function () {
       [new RegExp("^(?:put|write|enter|type)\\s+(.+?)\\s+(?:in|into|in cell|into cell|at)\\s+(?:cell\\s+)?(" + REF + ")$", "i"), "set $2 \ue000$1"],
       [new RegExp("^(" + REF + "):\\s+(?!\\$?[A-Za-z]\\$?\\d)(.+)$", "i"), "set $1 $2"],
       [new RegExp("^(?:set\\s+|cell\\s+)?(" + REF + ")\\s*(=.+)$", "i"), "set $1 $2"],
+      // a cell and a number with no word before them ("C3 0.95": the 2B, three of its four jobs on 1.24.44 and
+      // 1.24.45; each was sent back and came again as "copy C3 to C3"). Only a number: words after a cell may be a
+      // line of the sheet as Lantern showed it.
+      // (review 8: "C3 1.2.3", "C3 12.05.2026" and "C3 0.95," were typed as written, so a number is digits with one
+      // decimal point, or thousands in threes, a percent sign, and a full stop after it that is the sentence's; and
+      // "Q2 45" under a heading Q2, "M8 40" beside an "M8 nut", "A4 20" on a sheet about A4 paper each typed into the
+      // cell of that name, so the cell is one in or beside the cells in use, and no cell of the sheet says its name)
+      [new RegExp("^(" + REF + ")\\s+(-?(?:[0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]+)?|[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)%?)\\.?$", "i"), function (all, ref, num) {
+        var th = null, U, p = parse(String(ref).replace(/\$/g, "").toUpperCase()), k, nm = String(ref).replace(/\$/g, "").toLowerCase();
+        try { th = L.aiDoors.thing(door); } catch (e) { th = null; }
+        U = th && th.doc ? used(th.doc) : null;
+        if (!U || !p || p.c < U.c0 || p.c > U.c1 + 1 || p.r < U.r0 || p.r > U.r1 + 1) return all;
+        for (k in th.doc.cells) if (new RegExp("(^|[^a-z0-9])" + nm + "([^a-z0-9]|$)", "i").test(String(th.doc.cells[k])) && String(th.doc.cells[k]).charAt(0) !== "=") return all;
+        return "set " + ref + " " + num;
+      }],
       [new RegExp("^(?:set|change)\\s+(?:cell\\s+)?(" + REF + ")\\s*:\\s*(.+)$", "i"), "set $1 $2"],
       [/^(?:add|put|new)\s+(?:a\s+)?(?:new\s+)?(?:empty\s+)?row\s+(?:at\s+|number\s+|before\s+(?:row\s+)?|above\s+(?:row\s+)?)?(\d{1,4})$/i, "insert row $1"],
       [/^(?:[Aa]dd|[Pp]ut|[Ii]nsert)\s+(?:a\s+)?(?:new\s+)?row\s+(?:for|with|of|:)\s*(.+)$/, "add row $1"],
@@ -70756,7 +70844,7 @@ Lantern.RFB = (function () {
       [/^(?:delete|remove)\s+rows?\s+(.+)$/i, "delete rows $1"]
     ],
     open: function () { if (!cur || !cur.doc || !L.sheetDocs) return null; var id = cur.doc.id; return L.sheetDocs.list().some(function (d) { return d.id === id; }) ? cur : null; },
-    describe: describe, look: look, commands: C,
+    describe: describe, about: about, gaps: function (th) { return gapLine(gapsOf(th)); }, look: look, commands: C,
     // fromSpec({title, cells: {A1: "Item"}}) or ({title, rows: [["Item", "Qty"], ["Bread", 2]]}) -> a sheet (the bench, the tests)
     fromSpec: function (spec) {
       var cells = {}, k;

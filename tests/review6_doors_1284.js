@@ -53,7 +53,7 @@ function now(X, c) {
     lines = txt.split("\n").filter(function (l) { return /Lantern looked in the pages/.test(l); });
     return Promise.resolve(lines[0] || direct[0] || "(no sentence about words)");
   }
-  if (c.kind === "describe") { o = open(X, c); lines = o.d.describe(o.th); o.back(); return Promise.resolve(lines.filter(function (l) { return /nothing is typed yet/.test(l); }).join(" ") || "(no sentence)"); }
+  if (c.kind === "describe") { o = open(X, c); lines = o.d.describe(o.th).concat(o.d.gaps ? o.d.gaps(o.th) : []); o.back(); return Promise.resolve(lines.filter(function (l) { return /nothing is typed yet/.test(l); }).join(" ") || "(no sentence)"); }
   o = open(X, c);
   return Promise.resolve(X.L.aiDoorAct.look(c.input, c.question)).then(function (v) { o.back(); return String((v && v.prompt) || "").replace(/\n+QUESTION:[\s\S]*$/, "").replace(/\n/g, " / ").slice(0, 300); });
 }

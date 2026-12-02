@@ -122,7 +122,7 @@ B.boot(process.argv[2]).then(function (X) {
   var pc = prompt("door-sheet-cost");
   ok("four jobs of six filled A1:A5 or A1:D5 for the Cost column, whose empty cells no line showed", ["2b_auto", "08b_auto"].every(function (j) { return /fill A1:A5 =B1\*C1/.test(door(j, "door-sheet-cost").reply); }) && /fill A1:D5 =B1\*C1/.test(door("2b_library", "door-sheet-cost").reply) && /set A1:D5 = B1\*C1/.test(door("08b_library", "door-sheet-cost").reply));
   ok("...they are named now: under the heading Cost (D1) the cells D2:D5 are empty", /\nA5 Oil \| B5 1 \| C5 4\nUnder the heading \u201cCost\u201d \(D1\) nothing is typed yet: the cells D2:D5 are empty\.\n/.test(pc), pc.slice(300, 900));
-  ok("a sheet with every column filled says no such thing", (function () { var ds = D.get("sheet"); return !/nothing is typed yet/.test(ds.describe(ds.fromSpec({ title: "T", rows: [["Item", "Price"], ["Bread", 2], ["Rice", 1]] })).join("\n")); })());
+  ok("a sheet with every column filled says no such thing", (function () { var ds = D.get("sheet"); return !/nothing is typed yet/.test(ds.gaps(ds.fromSpec({ title: "T", rows: [["Item", "Price"], ["Bread", 2], ["Rice", 1]] })).join("\n")); })());
 
   // ---- the guard: what passed still passes --------------------------------------------------------------------------
   var guard = [], lost = [], n = 0, now = 0, then = 0;
@@ -138,7 +138,7 @@ B.boot(process.argv[2]).then(function (X) {
     });
   });
   ok("every reply that passed in the run and holds its block passes today (" + guard.length + ")", guard.length >= 30 && !lost.length, lost);
-  ok("of the 128 replies to a change question in the six jobs (first replies and last), 39 passed as 1.24.44 read them and 52 pass now", n === 128 && now === 52, [n, now]);
+  ok("of the 128 replies to a change question in the six jobs (first replies and last), 39 passed as 1.24.44 read them, 52 passed as 1.24.45 did, and 53 pass now (the 2B's C3 0.95)", n === 128 && now === 53, [n, now]);
   ok("no door is left with a stand-in, and Lantern made no errors", !D.list().some(function (d) { return D.thing(d); }) && X.errs.length === 0, X.errs);
   console.log(passes + fails + " checks, " + fails + " failed");
   console.log(fails ? "BENCH 1.24.44 DOOR ROWS: FAILED" : "ALL BENCH 1.24.44 DOOR ROW CHECKS PASS");

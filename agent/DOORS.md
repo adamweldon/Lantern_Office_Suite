@@ -103,9 +103,24 @@ What the small models' first runs added (lantern-1.24.44, six jobs, read
   table, a title row, a total, words among the numbers) the line goes back
   as before. Review 6 found the first draft's handed line pulling a table
   apart on six kinds of sheet, and review 7 a Count row sorted in.
-- **What a row does not show is said**: a heading with nothing under it has
-  its empty cells named ("under the heading Cost (D1) ... D2:D5 are empty"),
-  in a plain table only.
+- **What a row does not show is said, with the question that is about it**:
+  a heading with nothing under it has its empty cells named ("under the
+  heading Cost (D1) ... D2:D5 are empty"), in a plain table only, and only
+  when the question says the heading's words, the column's letter, or
+  speaks of filling in or of what is empty. Shown with every question
+  (1.24.45), it was the last thing in front of the 4B when it was asked to
+  sort by price, and both its jobs sorted D1:D5.
+- **A cell written where a column's letter goes is that column** ("sort
+  A1:D5 by C5 down"), and said; not where a cell of the sheet says those
+  characters itself. **A cell and a bare number is set** ("C3 0.95"), under
+  the same care (a heading Q2, an M8 nut: review 8).
+- **The line handed back for a sort whose column is outside its cells is
+  for the rows the model wrote,** made whole and put under their headings,
+  where the sheet is one plain table. A last row among them that is a
+  figure about the others is caught when it can be worked out (a sum, an
+  average as far as it is written, the largest of every column) or has a
+  gap among its numbers; a pass mark or last term's figures cannot be told
+  from a row (review 9: open).
 - Where Lantern is not sure the question is about the open thing, the door
   stays shut: a new thing asked for, the thing sent somewhere else, a
   how-to, another meaning of the word.
