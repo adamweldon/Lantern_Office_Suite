@@ -8,6 +8,8 @@ How a session of this lane begins and ends: `agent/LANES.md`, "A lane
 session". The first line under this heading that starts `IN PROGRESS since`
 is the claim (none now).
 
+IN PROGRESS since 2026-12-02 02:42 UTC
+
 ## Next
 
 2. **The noise floor.** How many rows change between two runs of one build
