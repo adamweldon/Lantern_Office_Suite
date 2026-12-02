@@ -5,9 +5,7 @@ audit of all 48 tiles and what a door keeps; `CLAUDE.md`, "Doors").
 
 How a session of this lane begins and ends: `agent/LANES.md`, "A lane
 session". The first line under this heading that starts `IN PROGRESS since`
-is the claim.
-
-IN PROGRESS since 2026-12-02 03:15 UTC
+is the claim (none now).
 
 ## Next
 
@@ -210,7 +208,9 @@ can try them.
 - `tests/ai_doors.js` (243), `tests/bench_1284.js` (45),
   `tests/review6_doors_1284.js` and `tests/review_doors_1244.js` pass: no
   input of the seven earlier reviews reads otherwise.
-- The whole `npm test`: still running when this was written. The commit after this one says how it ended; until then the item is not Ready.
+- `npm test`: ALL CHECKS PASS, 196 suites (2026-12-02, about 80 minutes on
+  2 processors, with `psd-tools` and `lantern-1.24.39` fetched first), the
+  doors in Chromium (`tests/browser/ai_doors_e2e.py`) among them.
 
 **Not tested.**
 - **No model has answered any of this.** Whether the 4B sorts A1:D5 again
