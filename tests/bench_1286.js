@@ -124,8 +124,7 @@ B.boot(process.argv[2]).then(async function (X) {
 
   // ---- what Lantern did not find is said too ---------------------------------------------------------------------------
   var n1 = await end("door-look-pdf", "LOOK: find");
-  ok("nothing Lantern could show: said so, with the AI\u2019s word, and no finding claimed", n1.rec.final === "The AI\u2019s last reply was only a line asking Lantern to look at the PDF open in the PDF tile: \u201cfind\u201d. Lantern could show nothing for \u201cfind\u201d. Ask again in other words, or look in the PDF tile.", n1.rec.final);
-  ok("...and the conversation keeps the AI\u2019s line there (Lantern has nothing to put in its place)", n1.hist[n1.hist.length - 1].content === "LOOK: find");
+  ok("the head of a line with nothing after it is not surely a part to look at: it stays (review 11: \u201cLOOK: clip\u201d was answered \u201cthere is no clip in the film\u201d)", n1.rec.final === "LOOK: find" && !n1.rec.byLantern, n1.rec.final);
   var n2 = await end("door-look-pdf", "LOOK: <what you want to see>");
   ok("the instructions\u2019 own line copied with its < >: one round, and said to be that", n2.rec.rounds === 1 && /: \u201c<what you want to see>\u201d\. \u201c<what you want to see>\u201d is the instructions\u2019 own words, with nothing written in their place\. Ask again in other words, or look in the PDF tile\.$/.test(n2.rec.final) && !/LOOK/.test(n2.rec.final), n2.rec.final);
   var n3 = await end("door-look-pdf", "LOOK:");
@@ -159,6 +158,18 @@ B.boot(process.argv[2]).then(async function (X) {
   ok("a page that is not there: what Lantern told the model is told to the person (it was dropped: \u201ccould show nothing\u201d)", m1.rec.byLantern && /own reading, not the AI\u2019s:\nThe PDF has 12 pages, numbered 1 to 12: a page asked for is not one of them\.$/.test(m1.rec.final), m1.rec.final);
   var m2 = await end("door-look-pdf", "LOOK: video clip 2");
   ok("a tile named in the line with nothing open in it: said (the end said Lantern had not looked, the note that it had)", m2.rec.byLantern && /:\nNo video is open in the Video tile\.$/.test(m2.rec.final) && !/did not look/.test(m2.rec.final), m2.rec.final);
+  // ---- after review 11: only what the line\u2019s own < > asks for ----------------------------------------------------------
+  var r11 = ["LOOK: page 9 wiring", "LOOK: page 9 here", "LOOK: page 9.5", "LOOK: find page 9", "LOOK: find the word wiring", "LOOK: find wiring page 9", "LOOK: page"], sp11 = [];
+  for (i = 0; i < r11.length; i++) { var e4 = await end("door-look-pdf", r11[i]); if (e4.rec.final !== r11[i] || e4.rec.byLantern) sp11.push([r11[i], e4.rec.final]); }
+  ok("after page, a number and no word; after find, plain words and no number: anything else may be the answer, and stays", sp11.length === 0, sp11);
+  var s11 = ["LOOK: =11", "LOOK: =SUM(B2:B5) 11", "LOOK: =SUM(B2:B5) \u2192 11", "LOOK: =\u0022Oil\u0022", "LOOK: =TRUE", "LOOK: =2+5+3+1", "LOOK: =Qty", "LOOK: B2 5"], ss11 = [];
+  for (i = 0; i < s11.length; i++) { var e5 = await end("door-look-sheet-sum", s11[i]); if (e5.rec.final !== s11[i] || e5.rec.byLantern) ss11.push([s11[i], e5.rec.final]); }
+  ok("a formula that names no cell, or has anything standing after it, may be the answer, and stays (\u201c=25 gives 25\u201d was said as Lantern\u2019s own reading)", ss11.length === 0, ss11);
+  var v11 = ["LOOK: clip 2 garden.mp4", "LOOK: clip 2 6 seconds", "LOOK: clip number 2", "LOOK: clips and sounds", "LOOK: clip"], sv11 = [];
+  for (i = 0; i < v11.length; i++) { var e6 = await end("door-look-video", v11[i]); if (e6.rec.final !== v11[i] || e6.rec.byLantern) sv11.push([v11[i], e6.rec.final]); }
+  ok("...and a clip\u2019s number with a word after it", sv11.length === 0, sv11);
+  var g11 = await end("door-look-pdf", "LOOK: pages 1 to 6");
+  ok("six pages asked for, four read: the person is told that only the first four are shown (the note went to the model alone)", g11.rec.byLantern && /Page 4 of 12 reads:[\s\S]*\(only the first 4 of the pages asked for are shown\)/.test(g11.rec.final) && !/Page 5 of/.test(g11.rec.final) && !/LOOK/.test(g11.rec.final), g11.rec.final);
   var m3 = await end("door-look-pdf", "LOOK: page 9\nLOOK: page 10");
   ok("two lines are \u201clines\u201d", /^The AI\u2019s last reply was only lines asking Lantern to look at the PDF/.test(m3.rec.final), m3.rec.final);
 

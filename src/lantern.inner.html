@@ -69865,7 +69865,7 @@ Lantern.RFB = (function () {
     run: function (arg, question, ctx) { return look(arg, question, ctx); }
   });
   // --- a turn that ends on LOOK ---------------------------------------------------
-  // The small models' rows of lantern-1.24.44 to 1.24.46 (ten, two models): "LOOK: find wiring", "LOOK: =B2+B3+B4+B5",
+  // The small models' rows of lantern-1.24.44 to 1.24.46 (nine, two models): "LOOK: find wiring", "LOOK: =B2+B3+B4+B5",
   // "LOOK: page 1" written again after Lantern had shown what is there, and again after "That is already above", until
   // Chat stopped looking; the person was then shown the line as the answer (and the bench passed "LOOK: page 9" as
   // naming the page). Lantern knows what it found. So a last reply that holds LOOK lines and nothing else ends on
@@ -69878,9 +69878,10 @@ Lantern.RFB = (function () {
   function found(ctx, question, o) { var t = turnOf(ctx); if (!t) return; o.msgs = t.msgs; o.at = t.at; o.q = String(question || ""); FOUND.push(o); if (FOUND.length > 12) FOUND.shift(); }
   // a line of a result that is for the model (how to write the next LOOK line) is not for the person
   function forPerson(line) {
-    return String(line).replace(/\s*\x28([^\x28\x29]*)\x29/g, function (all, inner) {
+    return String(line).replace(/: use only [^.]*\./, ".").replace(/\s*\x28([^\x28\x29]*)\x29/g, function (all, inner) {
       if (!/\bLOOK\b/.test(inner)) return all;
-      var keep = inner.split(/;\s*/).filter(function (c) { return !/\bLOOK\b/.test(c); });
+      // (a clause that says how to write the next line goes; what stands before its colon stays when it is a fact of the thing)
+      var keep = inner.split(/;\s*/).map(function (c) { if (!/\bLOOK\b/.test(c)) return c; var i = c.indexOf(": "), pre = i < 0 ? "" : c.slice(0, i); return pre && !/\bLOOK\b/.test(pre) && !/\bline is$/.test(pre) ? pre : ""; }).filter(function (c) { return c; });
       return keep.length ? " (" + keep.join("; ") + ")" : "";
     });
   }
@@ -69921,17 +69922,33 @@ Lantern.RFB = (function () {
     // ...and it is written as the door\u2019s own lines are (page ..., find ..., clip ..., =...): a word alone ("LOOK: Cora",
     // "LOOK: forty", "LOOK: barn.mp4": review 10) may be the answer. Where the door\u2019s line is all the model\u2019s to
     // fill (a sheet\u2019s cells), only what Lantern looked at in this turn and found to be a part of the thing.
-    function headsOf(x) { return [x.lookLine || ""].concat((x.lookAlso || []).filter(function (l) { return /^LOOK:/.test(l); }).map(function (l) { return l.replace(/^LOOK:\s*/, ""); }))
-      .map(function (l) { return l.split("<")[0].replace(/^\s+|\s+$/g, "").toLowerCase(); }); }
+    // (review 11: after the head, only what the line\u2019s own < > asks for. "LOOK: page 3 Building", "LOOK: clip 3
+    // planks.mp4", "LOOK: =SUM(B2:B5) 108" and "LOOK: =25" were right answers, searched as words or worked as sums and
+    // then gainsaid in Lantern\u2019s name.) A number where the line says number; one to three plain words where it says
+    // word; cells where it says cells; a formula that names a cell and has nothing standing after it.
+    function templates(x) { return [x.lookLine || ""].concat((x.lookAlso || []).filter(function (l) { return /^LOOK:/.test(l); }).map(function (l) { return l.replace(/^LOOK:\s*/, ""); }))
+      .map(function (l) { var i = l.indexOf("<"); return { head: (i < 0 ? l : l.slice(0, i)).replace(/^\s+|\s+$/g, "").toLowerCase(), hole: i < 0 ? "" : l.slice(i).toLowerCase() }; }); }
+    function fills(t, rest, a) {
+      if (/formula/.test(t.hole)) return /^[A-Za-z0-9_.$:,+*\/^\x28\x29% -]+$/.test(rest) && /(?:^|[^A-Za-z0-9.])\$?[A-Za-z]{1,2}\$?\d+/.test(rest) && !/[A-Za-z0-9\x29]\s+[A-Za-z0-9\x28]/.test(rest) && !/\s:|:\s/.test(rest) &&
+        rest.split("\x28").length === rest.split("\x29").length;
+      if (/number/.test(t.hole)) return /^\d{1,4}(?:\s*(?:,|-|to|and)\s*\d{1,4}){0,3}$/.test(rest);
+      if (/cells/.test(t.hole)) return /^[A-Za-z]{1,2}\d{1,5}(?::[A-Za-z]{1,2}\d{1,5})?$/.test(rest) && mine.some(function (x) { return key(x.arg) === key(a) && !x.none && x.say.length > 0; });
+      if (/word/.test(t.hole)) return /^[A-Za-z][A-Za-z\x27-]*(?:\s+[A-Za-z][A-Za-z\x27-]*){0,2}$/.test(rest) && !/\b(?:the|word|words|page|pages|on|in|no|yes|not|none)\b/i.test(rest);
+      return false;
+    }
     function shaped(a) {
       if (!a || /<[^<>]*>/.test(a)) return true;
       // (the line may name the tile first, as look reads it: "video clip 2")
-      var low = a.toLowerCase(), first = (/^[a-z]+/.exec(low) || [""])[0], dd = d;
-      D.list().forEach(function (x) { if (first && (x.id === first || x.thing === first || x.tile.toLowerCase() === first) && /^\s+\S/.test(low.slice(first.length))) { dd = x; low = low.slice(first.length).replace(/^\s+/, ""); } });
-      var heads = headsOf(dd);
-      if (heads.some(function (h) { return h && low.indexOf(h) === 0 && (h === "=" || /^s?(?:\s+\S|$)/.test(low.slice(h.length))); })) return true;
-      if (String(dd.lookWords || "").split(" ").indexOf(low) >= 0) return true;   // a word the door says is a part
-      return heads.indexOf("") >= 0 && mine.some(function (x) { return key(x.arg) === key(a) && !x.none && x.say.length > 0; });
+      var low = a.toLowerCase(), cut = 0, first = (/^[a-z]+/.exec(low) || [""])[0], dd = d;
+      D.list().forEach(function (x) { if (first && (x.id === first || x.thing === first || x.tile.toLowerCase() === first) && /^\s+\S/.test(low.slice(first.length))) { dd = x; cut = a.length - a.slice(first.length).replace(/^\s+/, "").length; } });
+      var rest0 = a.slice(cut), l0 = rest0.toLowerCase();
+      if (String(dd.lookWords || "").split(" ").indexOf(l0) >= 0) return true;   // a word the door says is a part
+      return templates(dd).some(function (t) {
+        if (l0.indexOf(t.head) !== 0) return false;
+        var rest = rest0.slice(t.head.length);
+        if (t.head && t.head !== "=") { var m = /^(s?)\s+(\S.*)$/.exec(rest); if (!m) return false; rest = m[2]; if (m[1] && /number/.test(t.hole) && /^\d+$/.test(rest)) return false; }   // ("clips 4" may be a count)
+        return fills(t, rest, a);
+      });
     }
     if (!ls.every(function (l) { return shaped(LOOKLINE.exec(l)[1]); })) return null;
     var told = [], bare = [], unrun = [], blank = [], names = [], seen = {}, asked = {};

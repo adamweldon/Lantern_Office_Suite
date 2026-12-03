@@ -18,7 +18,13 @@ function ok(name, cond, info) { if (cond) passes++; else { fails++; console.log(
 var REVIEWS = [
   // n: its cases; verdicts as the reviewer gave them; wrong: changed since, kept; spoiled: replies it wanted left to the
   // AI that Lantern ends today; lost: turns it wanted ended by Lantern, and rightly so then, that the mends leave to the AI
-  { file: "review10_doors_1286.json", name: "review 10", n: 932, right: 723, wrong: 52, debatable: 157, changed: 22, asWanted: 21, kept: 30, spoiled: 0, lost: 40 }
+  { file: "review10_doors_1286.json", name: "review 10", n: 932, right: 723, wrong: 52, debatable: 157, changed: 22, asWanted: 20, kept: 30, spoiled: 0, lost: 66 },
+  // review 11, of the build as mended after review 10: 111 wrong, some 85 of them an answer after the word taken for a
+  // look and gainsaid ("LOOK: page 3 Building": "the words 3 building are on page 1"; "LOOK: =25": "=25 gives 25", as
+  // Lantern\u2019s own reading). All 111 read otherwise now; 13 of them end on the AI\u2019s line again, without the false
+  // sentence. Six replies it thought might be answers ("LOOK: clip 12", "LOOK: find out", "LOOK: =B2:B5"; it called each
+  // debatable) are still ended by Lantern, with what Lantern found. THE MENDS AFTER THIS REVIEW WERE TRIED BY NOBODY ELSE.
+  { file: "review11_doors_1286.json", name: "review 11", n: 1129, right: 806, wrong: 111, debatable: 212, changed: 111, asWanted: 98, kept: 0, spoiled: 6, lost: 68 }
 ];
 B.boot(process.argv[2]).then(async function (X) {
   ok("boot clean", X.errs.length === 0, X.errs);
@@ -41,7 +47,7 @@ B.boot(process.argv[2]).then(async function (X) {
     ok(RV.name + ": turns it rightly saw ended by Lantern that the mends leave on the AI’s line again, to be sure (what stands after LOOK: is not plainly a part to look at): " + RV.lost, lost.length === RV.lost, [lost.length, lost.slice(0, 5).map(function (c) { return c.replies[c.replies.length - 1]; })]);
     ok(RV.name + ": no words of Lantern’s hold the line itself, but where the thing’s own words do", cases.filter(function (c) { return by[c.id].byLantern && /LOOK/.test(by[c.id].final) && !/LOOK/.test(JSON.stringify(c.open)); }).length === 0,
       cases.filter(function (c) { return by[c.id].byLantern && /LOOK/.test(by[c.id].final) && !/LOOK/.test(JSON.stringify(c.open)); }).slice(0, 3).map(function (c) { return [c.id, by[c.id].final]; }));
-    void spoiled;
+    ok(RV.name + ": ...and none of those was called wrong", spoiled.length === spoiledRight.length && spoiled.every(function (c) { return c.verdict === "debatable"; }), spoiled.map(function (c) { return c.id; }));
   }
   console.log(passes + " passed, " + fails + " failed");
   console.log(fails ? "DOOR REVIEW 10 CHECKS FAILED" : "ALL DOOR REVIEW 10 AND 11 CHECKS PASS");
