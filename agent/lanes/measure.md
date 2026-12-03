@@ -6,7 +6,9 @@ read runs, stored replies read again, what is counted and what is not
 
 How a session of this lane begins and ends: `agent/LANES.md`, "A lane
 session". The first line under this heading that starts `IN PROGRESS since`
-is the claim (none now).
+is the claim.
+
+IN PROGRESS since 2026-12-03 02:45 UTC (item 1a, further quick sets)
 
 ## Next
 
