@@ -19,14 +19,8 @@ answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
    (e) **One tap for the noise floor.** On GitHub's Actions page, open the Lantern Bench
    run of `lantern-1.24.44` when it has finished and tap "Re-run all jobs". Two runs of
    one build say how many rows change by themselves, which nobody has counted; a session
-   cannot start a run. (f) **The 35B's place.** A second outside answer says that
-   holding the 35B at 99% before working on the small models can bend the lines toward
-   what a big model puts up with. The small models now run on every push with nobody
-   needed, so the 35B could be the reference and the teacher: its 12-minute quick run as
-   the routine check, the 70-minute run before a freeze. (The measure lane looked, 1.24.46: the quick run
-   does not stand for the full one. Answered 2026-12-02: further quick sets beside it,
-   `CLAUDE.md`, "The bench on Adam's laptop", step 6.) Still yours: is the 35B the
-   reference and the teacher, judged by its full run only until the sets exist?
+   cannot start a run. (f) (Answered 2026-12-02: "yes the 35b is the reference for now"; `CLAUDE.md`,
+   "The bench on Adam's laptop".)
    (g) **When to freeze.** Proposed: the lines have not changed for two versions; "the
    right tool used wrongly" is no longer the largest kind of failure on the 4B; and the
    first reply with one send-back reaches a mark you name, on questions nobody tuned to

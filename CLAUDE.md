@@ -342,6 +342,10 @@ replies ("do not use ice"). A claim is graded, never a word.
 
 ## The bench on Adam's laptop
 
+**The 35B is the reference for now** (Adam, 2026-12-02): what the pair can
+do is read from its full run; the small models, which run on every push, are
+read against it (a question the 4B fails that the 35B passes is the work).
+
 The 35B (Qwen3.5-35B-A3B) runs on Adam's laptop from the `D:` USB stick. A
 chat linked to that laptop through the Claude desktop app can run the bench
 with nobody clicking. This was first done on 2026-11-05.

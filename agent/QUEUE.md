@@ -53,6 +53,9 @@ were taken (the search lane has no branch yet).
   quick run "should be varied with additional sets that widen it if all
   are run" (measure, item 1a: further quick sets beside the one there is,
   not one longer run).
+- *Adam, 2026-12-02:* "the 35b is the reference for now". He took
+  `Lantern.zip` of 1.24.46 to run on the laptop himself: its rows, when he
+  sends them, are the first 35B replies to the doors (1.24.44 on).
 
 **The lanes' first night (1.24.45, 2026-12-01).** All three were taken.
 - *content:* the Farming tile audited (done; the table below). Next: the
