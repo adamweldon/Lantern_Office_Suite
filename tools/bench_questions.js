@@ -3,7 +3,9 @@
 //
 //   node tools/bench_questions.js [src/lantern.inner.html] > questions.json
 //
-// {"lantern": "1.24.45", "sets": {"a": [{"id", "cat", "kind", "quick"}], "b": [...]}}
+// {"lantern": "1.24.45", "sets": {"a": [{"id", "cat", "kind", "quick"}], "b": [...]},
+//  "quick_sets": {"a": {"2": [ids], "3": [ids]}, "b": {...}}}   the further quick sets, when the build names any
+//                                                               (Lantern.aiBenchQuickSets), as it names them
 // "kind" is the question's kind in plain words, finer than its category: a thing made is named by what is made
 // ("make schematic", "make video edit"), a conversation by what it is about ("chat about a document", "chat look
 // (sheet)", "chat with the library"), a fact from a shelf of its own is "fact (shelf)".
@@ -23,5 +25,6 @@ function kindOf(q) {
 ["a", "b"].forEach(function (s) {
   out.sets[s] = B.questions(s).map(function (q) { return { id: q.id, cat: q.cat, kind: kindOf(q), quick: !!q.quick }; });
 });
+if (o.L.aiBenchQuickSets) out.quick_sets = o.L.aiBenchQuickSets;
 process.stdout.write(JSON.stringify(out) + "\n");
 process.exit(0);

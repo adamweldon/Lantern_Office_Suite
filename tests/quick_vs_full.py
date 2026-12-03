@@ -276,6 +276,19 @@ KEPT = {   # "<review>/<case>": why the tool's answer stands
                                             "quick run of the same instant. Two files of one instant with other verdicts are now two runs, and noted on the second",
     "2/verdict-written-as-text-and-no-summary": "the reviewer allowed either answer (two failures, or the file left out with a reason) and recorded the first; "
                                                 "the tool leaves the file out and says two of its rows could not be read",
+    # review 4 (the further quick sets, 2026-12-03)
+    "4/w-alone-named": "the reviewer counted a question that is not scored (a puzzle asked of the model alone) as a question of the set; the tool leaves it out with a note, as it leaves it out of the quick run, and its words now say so",
+    "4/w-alone-only": "the reviewer counted a question that is not scored (a puzzle asked of the model alone) as a question of the set; the tool leaves it out with a note, as it leaves it out of the quick run, and its words now say so",
+    "4/w-everything-else": "the reviewer counted a question that is not scored (a puzzle asked of the model alone) as a question of the set; the tool leaves it out with a note, as it leaves it out of the quick run, and its words now say so",
+    "4/w-alone-failed": "the reviewer counted a question that is not scored (a puzzle asked of the model alone) as a question of the set; the tool leaves it out with a note, as it leaves it out of the quick run, and its words now say so",
+    "4/w-quick-run-beside": "the reviewer read a kept quick run's times into a question's median; the tool reads times from whole full runs only, as for every other figure, and its words now say so",
+    "4/f-a-list": "the reviewer guessed exit 0 for quick sets in a form that cannot be read (the words then said nothing); the tool refuses them whole with the reason, exit 2, and its words now say so",
+    "4/f-a-word": "the reviewer guessed exit 0 for quick sets in a form that cannot be read (the words then said nothing); the tool refuses them whole with the reason, exit 2, and its words now say so",
+    "4/f-set-is-list": "the reviewer guessed exit 0 for quick sets in a form that cannot be read (the words then said nothing); the tool refuses them whole with the reason, exit 2, and its words now say so",
+    "4/f-ids-are-a-word": "the reviewer guessed exit 0 for quick sets in a form that cannot be read (the words then said nothing); the tool refuses them whole with the reason, exit 2, and its words now say so",
+    "4/f-ids-are-an-object": "the reviewer guessed exit 0 for quick sets in a form that cannot be read (the words then said nothing); the tool refuses them whole with the reason, exit 2, and its words now say so",
+    "4/f-id-is-a-number": "the reviewer guessed exit 0 for quick sets in a form that cannot be read (the words then said nothing); the tool refuses them whole with the reason, exit 2, and its words now say so",
+    "4/f-ids-null": "the reviewer guessed exit 0 for quick sets in a form that cannot be read (the words then said nothing); the tool refuses them whole with the reason, exit 2, and its words now say so",
 }
 
 

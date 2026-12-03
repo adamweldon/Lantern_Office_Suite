@@ -24,7 +24,25 @@ every full run of a model this prints what the whole run scored and what its qui
   - the kinds of question, and for each: how many the bench has, how many are quick, how often they failed.
     A kind with none in the quick run is named, with the question of it to add (the one that failed in the
     most kept runs; where none failed, the first);
-  - the quick runs that were kept themselves, beside the full runs before and after them.
+  - the quick runs that were kept themselves, beside the full runs before and after them;
+  - THE FURTHER QUICK SETS, when the build names any (Lantern.aiBenchQuickSets: quick sets 2, 3, ... of each
+    bench set, other questions that stand beside the quick run; the quick run's own questions are quick set 1).
+    For each quick set of each bench set (quick set 1 first, then the others in the order the build names
+    them, their questions in the order it names them): how many questions it has and of how many kinds; how
+    long this model took over them (the sum of each question's median time in the whole FULL runs that timed
+    it, as everywhere here: a kept quick run's times are not read; and how many of them were timed); in how many of the kept full runs OF THAT BENCH SET that had a failure a question of it
+    failed, and how many failed rows were on it. Then for the quick sets of a bench set together, and for all
+    of both bench sets together (over every kept full run with a failure), the same; and the scored kinds of
+    the bench set that no quick set has a question for (a kind is scored in a bench set when a question of
+    that set has it and is scored; they are named in the order that set's questions come in).
+    Left out of the counts, each with a note: a name that is not a question of today's bench, a question of
+    the other bench set, an id written twice in one quick set (counted once), a question that is not scored (a
+    puzzle asked of the model alone), a further set named "1" (that is the quick run), and the sets of a bench
+    set today's bench does not have. A question in two quick sets of one bench set is counted in each, once in
+    "together", and noted. An empty set is a set of no questions.
+    Quick sets in a form that cannot be read (not {"a": {"2": [ids]}}: a list where a name is wanted, an id
+    that is not text) are refused whole, with the reason, and nothing is printed (exit 2); a bench set given
+    as null names no set.
 
 Which questions are quick is read from TODAY's build (src/lantern.inner.html, through tools/bench_questions.js):
 the answer wanted is about the quick run as it is now. A question a run asked that today's bench no longer has is
@@ -133,7 +151,21 @@ def load_questions(path=None, src=None):
             order.append(q["id"])
     if not by_id:
         raise Nothing("the questions hold no question")
-    return {"lantern": doc.get("lantern"), "by_id": by_id, "order": order}
+    qsets, raw = {}, doc.get("quick_sets")
+    if raw is not None:                     # the further quick sets the build names: {"a": {"2": [ids], "3": [ids]}, "b": {...}}
+        if not isinstance(raw, dict):
+            raise Nothing("the questions' quick_sets are not in the form tools/bench_questions.js writes ({\"a\": {\"2\": [ids]}})")
+        for s in raw:
+            if raw[s] is None:
+                continue
+            if not isinstance(raw[s], dict):
+                raise Nothing("the quick sets of set %s are not given by name ({\"2\": [ids]})" % s)
+            for n in raw[s]:
+                ids = raw[s][n]
+                if not isinstance(ids, list) or not all(isinstance(i, str) and i for i in ids):
+                    raise Nothing("quick set %s of set %s is not a list of question ids" % (n, s))
+                qsets.setdefault(s, {})[n] = list(ids)
+    return {"lantern": doc.get("lantern"), "by_id": by_id, "order": order, "quick_sets": qsets}
 
 
 def _text(path):
@@ -543,6 +575,7 @@ def _one_model(name, runs, Q, quick_ids):
     m["with_those_added"] = {"runs_with_a_failure": with_fail, "of_them_seen": len([r for r in full if any(i in wider for i in r["failed"])]),
                              "failures_on_them": len([i for r in full for i in r["failed"] if i in wider]),      # on the quick and the added together
                              "failures_on_the_added_alone": len([i for r in full for i in r["failed"] if i in added])}
+    m["quick_sets"] = _quick_sets(Q, quick_ids, full, times, median, ks)
     # the quick runs that were kept, beside the full runs before and after them
     for r in quick:
         s = r["set"]
@@ -561,6 +594,102 @@ def _one_model(name, runs, Q, quick_ids):
         m["quick_runs"].append({"file": r["source"], "lantern": r["lantern"], "set": s, "when": r["when"], "passed": len(ids) - len(r["failed"]), "scored": len(ids),
                                 "minutes": r["minutes"], "failed": r["failed"], "not_marked_quick_today": [i for i in ids if i not in quick_ids], "near": near})
     return m
+
+
+def _quick_sets(Q, quick_ids, full, times, median, kinds):
+    """The further quick sets the build names, each held against the kept full runs of its bench set; None when it names none."""
+    named = Q.get("quick_sets") or {}
+    if not any(named.get(s) for s in named):
+        return None
+    by_id = Q["by_id"]
+    out = {"sets": [], "together": [], "notes": []}
+    every = set()
+
+    def held(ids, runs):
+        with_fail = [r for r in runs if r["failed"]]
+        return len(with_fail), len([r for r in with_fail if any(i in ids for i in r["failed"])]), len([i for r in runs for i in r["failed"] if i in ids])
+    bench_sets = sorted(set(q["set"] for q in by_id.values()))
+    for s in named:
+        if s not in bench_sets and named[s]:
+            out["notes"].append("quick sets are named for a set %s, which today's bench does not have: left out" % s.upper())
+    for s in bench_sets:
+        runs = [r for r in full if r["set"] == s]
+        scored_kinds = []                   # the kinds this bench set scores, in the order its questions come in
+        for i in Q["order"]:
+            if by_id[i]["set"] == s and by_id[i]["cat"] != "alone" and by_id[i]["kind"] not in scored_kinds:
+                scored_kinds.append(by_id[i]["kind"])
+        lists = [("1", sorted((i for i in quick_ids if by_id[i]["set"] == s), key=lambda i: by_id[i]["at"]))]
+        for n in (named.get(s) or {}):
+            if n.strip() == "1":
+                out["notes"].append("a further quick set of set %s is named %r: quick set 1 is the questions marked quick: left out" % (s.upper(), n))
+                continue
+            ids, seen = [], set()
+            for i in named[s][n]:
+                if i not in by_id:
+                    out["notes"].append("quick set %s of set %s names %s, which is not a question of today's bench: left out" % (n, s.upper(), i))
+                elif by_id[i]["set"] != s:
+                    out["notes"].append("quick set %s of set %s names %s, a question of set %s: left out" % (n, s.upper(), i, by_id[i]["set"].upper()))
+                elif i in seen:
+                    out["notes"].append("quick set %s of set %s names %s twice: counted once" % (n, s.upper(), i))
+                elif by_id[i]["cat"] == "alone":
+                    out["notes"].append("quick set %s of set %s names %s, which is not scored: left out" % (n, s.upper(), i))
+                else:
+                    seen.add(i)
+                    ids.append(i)
+            lists.append((n, ids))
+        if len(lists) == 1 and not lists[0][1]:
+            continue
+        where = {}
+        for n, ids in lists:
+            for i in ids:
+                where.setdefault(i, []).append(n)
+        for i in sorted(where, key=lambda i: by_id[i]["at"]):
+            if len(where[i]) > 1:
+                out["notes"].append("%s is in quick sets %s of set %s: counted in each, and once together" % (i, " and ".join(where[i]), s.upper()))
+        for n, ids in lists:
+            w, saw, rows = held(set(ids), runs)
+            secs = [median(times[i]) for i in ids if times.get(i)]
+            out["sets"].append({"set": s, "quick_set": n, "questions": len(ids), "ids": ids, "kinds": len(set(by_id[i]["kind"] for i in ids)),
+                                "timed": len(secs), "median_minutes": round(sum(secs) / 60.0, 1) if secs else None,
+                                "full_runs": len(runs), "runs_with_a_failure": w, "of_them_seen": saw, "failures_on_it": rows})
+        union = set(where)
+        every |= union
+        w, saw, rows = held(union, runs)
+        has = set(by_id[i]["kind"] for i in union)
+        out["together"].append({"set": s, "quick_sets": [n for n, _ in lists], "questions": len(union), "kinds": len(has), "scored_kinds": len(scored_kinds),
+                                "kinds_without": [k for k in scored_kinds if k not in has],
+                                "full_runs": len(runs), "runs_with_a_failure": w, "of_them_seen": saw, "failures_on_them": rows})
+    w, saw, rows = held(every, full)
+    out["all"] = {"questions": len(every), "full_runs": len(full), "runs_with_a_failure": w, "of_them_seen": saw, "failures_on_them": rows}
+    return out
+
+
+def _quick_set_lines(out, m):
+    q = m.get("quick_sets")
+    if not q:
+        return
+    out.append("")
+    out.append("THE FURTHER QUICK SETS (the build names them: Lantern.aiBenchQuickSets; quick set 1 is the quick run). For")
+    out.append("each: its questions and their kinds; this model's time over them (each question's median, summed); and in")
+    out.append("how many of the kept full runs of its bench set that had a failure a question of it failed:")
+    for x in q["sets"]:
+        t = "never timed" if x["median_minutes"] is None else "%4.1f minutes%s" % (x["median_minutes"], "" if x["timed"] == x["questions"] else " for the %d timed" % x["timed"])
+        out.append("  set %s quick set %-3s %2d question%s of %2d kind%s  %-30s failed in %2d of %2d runs; %d failed row%s on it" % (
+            x["set"].upper(), x["quick_set"], x["questions"], " " if x["questions"] == 1 else "s", x["kinds"], " " if x["kinds"] == 1 else "s", t,
+            x["of_them_seen"], x["runs_with_a_failure"], x["failures_on_it"], "" if x["failures_on_it"] == 1 else "s"))
+    for x in q["together"]:
+        out.append("  set %s, quick sets %s together: %d questions of %d of the set's %d scored kinds; a question of them failed in" % (
+            x["set"].upper(), ", ".join(x["quick_sets"]), x["questions"], x["kinds"], x["scored_kinds"]))
+        out.append("    %d of the %d runs of set %s that had a failure; %d failed row%s on them.%s" % (
+            x["of_them_seen"], x["runs_with_a_failure"], x["set"].upper(), x["failures_on_them"], "" if x["failures_on_them"] == 1 else "s",
+            " No question for: %s." % ", ".join(x["kinds_without"]) if x["kinds_without"] else " Every scored kind has a question."))
+    a = q["all"]
+    out.append("  All the quick sets of every bench set: %d questions; a question of them failed in %d of the %d full runs that had a" % (a["questions"], a["of_them_seen"], a["runs_with_a_failure"]))
+    out.append("  failure (the quick run alone: %d); %d of the %d failed rows were on them." % (m["of_them_a_quick_question_failed"], a["failures_on_them"], m["failures"]))
+    out.append("  A set chosen from the questions these runs failed is flattered by its count here (the module that names the")
+    out.append("  sets says how they were chosen): what it sees is known from runs made after it was chosen.")
+    for n in q["notes"]:
+        out.append("  note: %s" % n)
 
 
 def _p(p):
@@ -700,6 +829,7 @@ def report(res):
             out.append("Every scored kind has a question in the quick run.")
         out.append("")
         _quick_lines(out, m)
+        _quick_set_lines(out, m)
     if res["files_of_other_models"]:
         out.append("")
         out.append("Files of other models, not read further: %d (only runs of a model named like %s were asked for)." % (res["files_of_other_models"], res["model_asked"]))

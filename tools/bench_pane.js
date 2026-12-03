@@ -10,6 +10,8 @@
 //
 //   lanternBench.start()                     the full run
 //   lanternBench.start({ quick: true })      the quick run
+//   lanternBench.start({ quick: 2 })         a further quick set (2, 3: Lantern.aiBenchQuickSets): other questions,
+//                                            about as long; the three together ask every kind of question
 //   lanternBench.start({ ids: ["doc-fault-code", "code-ladder-start-stop"] })
 //                                            only these questions, in bench order
 //   lanternBench.start({ match: "^make-music" })   ids that match
@@ -39,11 +41,19 @@
     // (1.24.44) the questions added to a set since 1.24.43 are asked with it (Lantern.aiBenchAdded)
     var own = L[KEY] || [], AD = L.aiBenchAdded || null, SET = setB ? "b" : "a", more = (AD && AD[SET]) || [];
     var all = own.concat(more), re = opts.match ? new RegExp(opts.match) : null, ids = opts.ids || null;
+    // a further quick set, by its number (2, "2"): the questions the build names for it, started as chosen questions
+    // are. true, 1 and "1" are the quick run itself, by its marks. Ids or a pattern given with it are what is run.
+    // (review 1) 0 asks for a set by number and there is none: it had started the full run, an hour's work.
+    var QS = (L.aiBenchQuickSets || {})[SET] || {}, qn = opts.quick === true || opts.quick === 1 || opts.quick === "1" || (!opts.quick && opts.quick !== 0) ? "" : String(opts.quick), qset = false;
+    if (qn && !ids && !re) {
+      if (!Object.prototype.hasOwnProperty.call(QS, qn) || !QS[qn] || !QS[qn].length) return { error: "no such quick set", asked: qn, sets: ["1"].concat(Object.keys(QS)) };
+      ids = QS[qn].slice(); qset = true;
+    }
     var sub = ids || re ? all.filter(function (q) { return (ids && ids.indexOf(q.id) >= 0) || (re && re.test(q.id)); }) : null;
     var missing = ids ? ids.filter(function (id) { return !all.some(function (q) { return q.id === id; }); }) : [];
     if (missing.length) return { error: "no such question", missing: missing };
     if (sub && !sub.length) return { error: "no question matches" };
-    S = { state: "running", kind: (setB ? "set B " : "") + (sub ? "chosen" : opts.quick ? "quick" : "full"), set: setB ? "b" : "a", lantern: L.version, t0: Date.now(), done: 0, total: null, rows: [], fails: [], report: null, error: null,
+    S = { state: "running", kind: (setB ? "set B " : "") + (qset ? "quick " + qn : sub ? "chosen" : opts.quick ? "quick" : "full"), set: setB ? "b" : "a", lantern: L.version, t0: Date.now(), done: 0, total: null, rows: [], fails: [], report: null, error: null,
       stopper: typeof w.AbortController === "function" ? new w.AbortController() : null };
     try { w.localStorage.removeItem(KEY_ROWS); w.localStorage.removeItem(KEY_REP); } catch (e) { }
     if (sub) { L[KEY] = sub; if (AD) AD[SET] = []; }
@@ -52,7 +62,7 @@
       S.done = i; S.total = total; S.rows.push(row);
       if (!row.pass) S.fails.push(row.id);
       keep(KEY_ROWS, S.rows);
-    } }).then(function (rep) { S.report = rep; S.state = "done"; keep(KEY_REP, rep); done(); },
+    } }).then(function (rep) { if (qset && rep) rep.quickSet = qn; S.report = rep; S.state = "done"; keep(KEY_REP, rep); done(); },
       function (e) { S.error = String((e && e.message) || e); S.state = "error"; done(); });
     return { started: true, kind: S.kind, set: S.set, lantern: L.version, model: L.ai && L.ai.describe ? L.ai.describe() : null, questions: sub ? sub.map(function (q) { return q.id; }) : (opts.quick ? "quick" : all.length + " in the bench") };
   }

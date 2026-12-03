@@ -8,7 +8,7 @@ the page, starts a run, follows it, and writes what it found. It is what the
 the same on any computer where Start Lantern is running.
 
   python3 tools/bench_headless.py [--url http://127.0.0.1:8080/] [--out bench-out]
-      [--quick | --ids id,id | --match REGEX]   which questions (default: all)
+      [--quick | --quick-set N | --ids id,id | --match REGEX]   which questions (default: all)
       [--set a|b]          set A, the usual questions (default), or set B (1.24.16): the same
                            kinds of question asking for other things
       [--minutes 330]      stop asking after this long and keep what there is
@@ -130,6 +130,7 @@ def main():
     ap.add_argument("--url", default="http://127.0.0.1:8080/")
     ap.add_argument("--out", default="bench-out")
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--quick-set", default="", help="a further quick set by its number (2, 3: Lantern.aiBenchQuickSets); 1 is --quick")
     ap.add_argument("--ids", default="")
     ap.add_argument("--match", default="")
     ap.add_argument("--set", default="a", choices=["a", "b"], help="set A (the usual questions) or set B (the same kinds, other questions)")
@@ -162,8 +163,10 @@ def main():
     from playwright.sync_api import sync_playwright
     pane = open(os.path.join(ROOT, "tools", "bench_pane.js"), encoding="utf-8").read()
     opts = {}
-    if a.quick:
+    if a.quick or a.quick_set.strip() == "1":
         opts["quick"] = True
+    elif a.quick_set.strip():
+        opts["quick"] = a.quick_set.strip()
     if a.ids:
         opts["ids"] = [s.strip() for s in a.ids.split(",") if s.strip()]
     if a.match:
