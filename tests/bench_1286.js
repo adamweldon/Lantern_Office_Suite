@@ -69,7 +69,7 @@ B.boot(process.argv[2]).then(async function (X) {
   ok("each is still four rounds (Chat looks, says \u201cThat is already above\u201d twice, and stops): nothing was changed in what the model is sent",
     now.every(function (n) { return n.rounds === 4; }), now.map(function (n) { return n.rounds; }));
   ok("each ends on Lantern\u2019s own words: who asked what, then what Lantern found, said to be Lantern\u2019s reading and not the AI\u2019s",
-    now.every(function (n) { return LEAD.test(n.final) && / It is Lantern\u2019s own reading of the (sheet|PDF), not the AI\u2019s:\n/.test(n.final) && n.rec.byLantern === true && n.rec.aiLast === n.reply; }), now.map(function (n) { return n.final; }));
+    now.every(function (n) { return LEAD.test(n.final) && / This is what Lantern found when it looked for this question\. It is Lantern\u2019s own reading, not the AI\u2019s:\n/.test(n.final) && n.rec.byLantern === true && n.rec.aiLast === n.reply; }), now.map(function (n) { return n.final; }));
   ok("...and never on the line: no LOOK anywhere in what the turn ends on, and what the AI asked for is in quotation marks",
     now.every(function (n) { return !/LOOK/.test(n.final) && n.final.indexOf("\u201c" + n.reply.replace(/^LOOK: /, "") + "\u201d") > 0; }), now.map(function (n) { return n.final; }));
   function fin(reply) { return now.filter(function (n) { return n.reply === reply; })[0]; }
@@ -143,12 +143,24 @@ B.boot(process.argv[2]).then(async function (X) {
   // ---- a change question that ends on LOOK ----------------------------------------------------------------------------
   var c1 = await turn("door-pdf-find", ["LOOK: find warranty"]);
   ok("asked for a change: Lantern says that no plan was written, what it found, and (as before) that nothing was changed",
-    c1.rec.final === "The AI\u2019s last reply was only a line asking Lantern to look at the PDF open in the PDF tile: \u201cfind warranty\u201d. It wrote no plan for the change. This is what Lantern found there when it looked for this question. It is Lantern\u2019s own reading of the PDF, not the AI\u2019s:\nThe word \u201cwarranty\u201d is on page 4." &&
+    c1.rec.final === "The AI\u2019s last reply was only a line asking Lantern to look at the PDF open in the PDF tile: \u201cfind warranty\u201d. It wrote no plan for the change. This is what Lantern found when it looked for this question. It is Lantern\u2019s own reading, not the AI\u2019s:\nThe word \u201cwarranty\u201d is on page 4." &&
     c1.log.filter(function (e) { return e[0] === "view" && /Nothing in the PDF was changed/.test(e[1]); }).length === 1, [c1.rec.final, c1.log.map(function (e) { return e.slice(0, 2); })]);
   var c2 = await turn("door-sheet-change", ["MAKE SHEET EDIT: the price\nset C3 0.95\nEND"]);
   ok("a change question answered with its block is as before", !c2.rec.byLantern && !!c2.rec.made && c2.rec.made.ok === true, [c2.rec.final, c2.rec.made && c2.rec.made.problems]);
-  var c3 = await turn("door-sheet-change", ["MAKE SHEET EDIT: the price\nset Z0 1\nEND", "LOOK: C3"]);
-  ok("a plan Lantern sent back, answered only with LOOK: nothing is said about there being no plan (one was written)", c3.rec.byLantern ? !/wrote no plan/.test(c3.rec.final) : true, c3.rec.final);
+  var c3 = await turn("door-sheet-change", ["MAKE SHEET EDIT: the price\nfrobnicate C3\nEND", "LOOK: C3"]);
+  ok("a plan Lantern sent back, answered only with LOOK: said to be a plan that could not be carried out, with no other after it, and nothing changed (review 10: nothing said so)",
+    c3.rec.byLantern && /: \u201cC3\u201d\. The plan it wrote before that could not be carried out, and it wrote no other: nothing in the sheet was changed\. This is what Lantern found/.test(c3.rec.final) && !/wrote no plan for/.test(c3.rec.final), c3.rec.final);
+
+  // ---- after review 10 (tests/review10_doors_1286.js replays its 932 cases) ---------------------------------------------
+  var bareAns = ["LOOK: 750", "LOOK: 11", "LOOK: No", "LOOK: yes", "LOOK: none", "LOOK: 6 seconds", "LOOK: =SUM(B2:B5) = 11", "LOOK: =SUM(B2:B5) gives 11", "LOOK: B2:B5 (the Qty column)", "LOOK: E3: 530", "LOOK: page 3 -> wiring"], spoiled = [];
+  for (i = 0; i < bareAns.length; i++) { var e3 = await end("door-look-sheet-sum", bareAns[i]); if (e3.rec.final !== bareAns[i] || e3.rec.byLantern) spoiled.push([bareAns[i], e3.rec.final]); }
+  ok("what may be a bare answer after the word (a figure, a figure and its unit, yes or no, a formula with its result, a remark in brackets) stays as the AI wrote it", spoiled.length === 0, spoiled);
+  var m1 = await end("door-look-pdf", "LOOK: page 99");
+  ok("a page that is not there: what Lantern told the model is told to the person (it was dropped: \u201ccould show nothing\u201d)", m1.rec.byLantern && /own reading, not the AI\u2019s:\nThe PDF has 12 pages, numbered 1 to 12: a page asked for is not one of them\.$/.test(m1.rec.final), m1.rec.final);
+  var m2 = await end("door-look-pdf", "LOOK: video clip 2");
+  ok("a tile named in the line with nothing open in it: said (the end said Lantern had not looked, the note that it had)", m2.rec.byLantern && /:\nNo video is open in the Video tile\.$/.test(m2.rec.final) && !/did not look/.test(m2.rec.final), m2.rec.final);
+  var m3 = await end("door-look-pdf", "LOOK: page 9\nLOOK: page 10");
+  ok("two lines are \u201clines\u201d", /^The AI\u2019s last reply was only lines asking Lantern to look at the PDF/.test(m3.rec.final), m3.rec.final);
 
   // ---- the thing, the question and the turn it was found in -------------------------------------------------------------
   var itp = item("door-look-pdf"), up = setup(itp), hist2 = [];

@@ -69846,15 +69846,16 @@ Lantern.RFB = (function () {
     D.list().forEach(function (x) { if (first && (x.id === first || x.thing === first || x.tile.toLowerCase() === first)) { d = x; a = a.slice(first.length).replace(/^\s+/, ""); } });
     if (!d) return Promise.resolve({ prompt: "Lantern has nothing open to look at for this question. Answer the QUESTION now.\n\nQUESTION: " + question });
     var th = D.thing(d);
-    if (!th) return Promise.resolve({ prompt: d.none + " Tell the person so, and that they should open it in the " + d.tile + " tile first.\n\nQUESTION: " + question });
-    var got = null, hole = /<[^<>]*>/.test(a), none = false;
+    if (!th) { found(ctx, question, { door: d, th: th, arg: raw, lines: [d.none], none: true }); return Promise.resolve({ prompt: d.none + " Tell the person so, and that they should open it in the " + d.tile + " tile first.\n\nQUESTION: " + question }); }
+    var got = null, hole = /<[^<>]*>/.test(a), none = false, said = [];
     try { got = hole ? null : d.look ? d.look(th, a) : null; } catch (e) { got = null; }
     return Promise.resolve(got).then(function (ls) {
       if (ls && ls.length === 1 && /^Lantern cannot show that\b/.test(ls[0])) none = true;
       if (!ls || !ls.length || ls.none) none = true;
+      said = ls && ls.length ? [].concat(ls) : [];   // the door\u2019s own words, before the description stands in for none
       if (!ls || !ls.length) ls = D.seen(d, th).concat([hole ? "(In the LOOK line, write what you want to see where the < > are: LOOK: " + (d.lookLine || "") + ")" : "(Lantern could not read " + q(a) + " as something to look at: " + (d.lookLine ? "the line is LOOK: " + d.lookLine : "ask for a part it has") + ")"]).concat(hole || !d.lookAlso ? [] : d.lookAlso);
       var change = D.asked(d, question) === "change";
-      found(ctx, question, { door: d, th: th, arg: raw, lines: none ? [] : [].concat(ls), none: none });
+      found(ctx, question, { door: d, th: th, arg: raw, lines: said, none: none });
       if (D.looked) D.looked(d, question, ls);
       return { prompt: "LOOK RESULTS (the " + d.thing + " open in the " + d.tile + " tile):\n" + ls.join("\n") + "\n\nNow " + (change ? "reply with your MAKE " + d.kind + " block for the QUESTION." : "answer the QUESTION from this, in plain words.") + "\n\nQUESTION: " + question,
         note: none ? "The AI asked to see " + q(a) + " of the " + d.thing + " open in the " + d.tile + " tile; there is no such part, and Lantern told it so."
@@ -69895,37 +69896,69 @@ Lantern.RFB = (function () {
   function stated(a) {
     var s = String(a || "").replace(/<[^<>]*>/g, " ").replace(/^\s+|\s+$/g, "");
     if (/[.!]$/.test(s) && !/\.[A-Za-z0-9]{2,4}$/.test(s)) return true;
-    if (/\b(?:is|are|was|were|am|be|has|have|had|adds?|gives?|equals?|contains?|shows?|costs?|means?|makes?|will|would|should|can|cannot|there|it|its|they|them|you|your|i|we|so|because|answer|total|sum)\b/i.test(s) && !/^=/.test(s)) return true;
+    if (/\b(?:is|are|was|were|am|be|has|have|had|adds?|gives?|equals?|contains?|shows?|costs?|means?|makes?|says?|will|would|should|can|cannot|there|it|its|they|them|you|your|i|we|so|because|answer|total|sum|please)\b/i.test(s) && !/^=/.test(s)) return true;
     return (s.match(/[A-Za-z]{3,}/g) || []).length > 5;
+  }
+  // plain(a) -> what stands after LOOK: can only be a part to look at (review 10: "LOOK: 750", "LOOK: No", "LOOK: page 3
+  // (the wiring diagram)" and "LOOK: =SUM(B2:B4) = 750" are answers a small model wrote after the word, and Lantern\u2019s
+  // search for their words under them was no reading of anything). Short; a formula with nothing after it; or a few
+  // words with no mark of a remark in them, that are not a bare figure, a figure and its unit, or a yes or a no.
+  function plain(a) {
+    var s = String(a || "");
+    if (!s || /<[^<>]*>/.test(s)) return true;   // nothing, or the guide\u2019s own < >: said as that
+    if (s.length > 60 || stated(s)) return false;
+    if (/^=/.test(s)) return !/[=<>]/.test(s.slice(1)) && !/\s[A-Za-z]+(?:\s|$)/.test(s);
+    if (/[^A-Za-z0-9 ,._$-]/.test(s.replace(/\b[A-Za-z]{1,2}\d+:[A-Za-z]{1,2}\d+\b/g, "A1"))) return false;
+    if (s.split(/\s+/).length > 4 || /^[-+]?[\d.,]+(?:\s+[A-Za-z%]+)?$/.test(s)) return false;
+    return !/^(?:yes|no|none|nothing|ok|okay|done|n\/a|na|see above|above|true|false|unknown)$/i.test(s);
   }
   function lookEnd(question, rec, ctx) {
     var f = D.forQuestion(question), d = f && f.door, th = d && D.thing(d), t = turnOf(ctx);
     if (!d || !th || !rec) return null;
     var ls = String(rec.final || "").replace(/\r/g, "").split("\n").filter(function (l) { return /\S/.test(l); });
     if (!ls.length || !ls.every(function (l) { return LOOKLINE.test(l); })) return null;
-    // ...and none of them a sentence after the word ("LOOK: The wiring diagram is on page 9." may be the AI\u2019s answer,
-    // and Lantern\u2019s search for its words under it would only cast doubt on it): that reply stays as the AI wrote it
-    if (ls.some(function (l) { return stated(LOOKLINE.exec(l)[1]); })) return null;
+    // ...and what stands after the word can be nothing but a part to look at: anything else may be the AI\u2019s answer
+    // ("LOOK: The wiring diagram is on page 9."), and that reply stays as the AI wrote it
+    if (!ls.every(function (l) { return plain(LOOKLINE.exec(l)[1]); })) return null;
     function key(s) { return String(s).replace(/\s+/g, " ").toLowerCase(); }
-    // what LOOK brought in this turn, of a thing that is still the one open
+    // what LOOK brought in this turn, of a thing that is still the one open (or of a tile with nothing open in it)
     var mine = FOUND.filter(function (x) { return t && x.msgs === t.msgs && x.at === t.at && x.q === String(question || "") && x.th === D.thing(x.door); });
-    var good = [], bare = [], unrun = [], blank = [], names = [], seen = {}, asked = {};
-    mine.forEach(function (x) { var k = key(x.arg); if (seen[k]) return; seen[k] = 1; (x.none ? bare : good).push(x); });
-    // what the last reply asks for (names), and of that what Lantern never looked at: the guide\u2019s own line with its < >
-    // still in it (blank), and what came after Lantern had looked its three times, or on a reply\u2019s second line (unrun)
-    ls.forEach(function (l) { var a = LOOKLINE.exec(l)[1], k = key(a); if (!a || asked[k]) return; asked[k] = 1; names.push(a); if (!seen[k]) (/<[^<>]*>/.test(a) ? blank : unrun).push(a); });
-    // (said of what the last reply asked for: what an earlier reply asked and Lantern could not show was said then)
-    bare = bare.filter(function (x) { return asked[key(x.arg)]; });
+    // what Lantern has to say of each: the door\u2019s own lines, without those that tell the model what to write next
+    mine.forEach(function (x) { x.say = x.lines.map(forPerson).filter(function (l) { return !/\bLOOK\b/.test(l) && /\S/.test(l); }); });
+    // ...and it is written as the door\u2019s own lines are (page ..., find ..., clip ..., =...): a word alone ("LOOK: Cora",
+    // "LOOK: forty", "LOOK: barn.mp4": review 10) may be the answer. Where the door\u2019s line is all the model\u2019s to
+    // fill (a sheet\u2019s cells), only what Lantern looked at in this turn and found to be a part of the thing.
+    function headsOf(x) { return [x.lookLine || ""].concat((x.lookAlso || []).filter(function (l) { return /^LOOK:/.test(l); }).map(function (l) { return l.replace(/^LOOK:\s*/, ""); }))
+      .map(function (l) { return l.split("<")[0].replace(/^\s+|\s+$/g, "").toLowerCase(); }); }
+    function shaped(a) {
+      if (!a || /<[^<>]*>/.test(a)) return true;
+      // (the line may name the tile first, as look reads it: "video clip 2")
+      var low = a.toLowerCase(), first = (/^[a-z]+/.exec(low) || [""])[0], dd = d;
+      D.list().forEach(function (x) { if (first && (x.id === first || x.thing === first || x.tile.toLowerCase() === first) && /^\s+\S/.test(low.slice(first.length))) { dd = x; low = low.slice(first.length).replace(/^\s+/, ""); } });
+      var heads = headsOf(dd);
+      if (heads.some(function (h) { return h && low.indexOf(h) === 0 && (h === "=" || /^s?(?:\s+\S|$)/.test(low.slice(h.length))); })) return true;
+      if (String(dd.lookWords || "").split(" ").indexOf(low) >= 0) return true;   // a word the door says is a part
+      return heads.indexOf("") >= 0 && mine.some(function (x) { return key(x.arg) === key(a) && !x.none && x.say.length > 0; });
+    }
+    if (!ls.every(function (l) { return shaped(LOOKLINE.exec(l)[1]); })) return null;
+    var told = [], bare = [], unrun = [], blank = [], names = [], seen = {}, asked = {};
+    ls.forEach(function (l) { var a = LOOKLINE.exec(l)[1], k = key(a); if (!a || asked[k]) return; asked[k] = 1; names.push(a); });
+    // (found: all of it; a part that is not there: said only of what the last reply asked for -- of an earlier reply\u2019s it
+    // was said then)
+    mine.forEach(function (x) { var k = key(x.arg); if (seen[k]) return; seen[k] = 1; if (x.none && !asked[k]) return; (x.say.length ? told : bare).push(x); });
+    // of what the last reply asks for, what Lantern never looked at: the guide\u2019s own line with its < > still in it
+    // (blank), and what came after Lantern had looked its three times, or on a reply\u2019s second line (unrun)
+    names.forEach(function (a) { if (!seen[key(a)]) (/<[^<>]*>/.test(a) ? blank : unrun).push(a); });
     function say(list) { var o = list.map(q); return o.length > 1 ? o.slice(0, -1).join(", ") + " and " + o[o.length - 1] : o[0]; }
-    var mades = (rec.mades || []).concat(rec.made ? [rec.made] : []), change = !!changeAsked(question);
-    var lead = "The AI\u2019s last reply was only a line asking Lantern to look at the " + d.thing + " open in the " + d.tile + " tile" + (names.length ? ": " + say(names) + "." : ", with nothing said to look at.") +
-      (!mades.length && change ? " It wrote no plan for the change." : "");
-    var body = good.map(function (x) { return x.lines.map(forPerson).filter(function (l, i, all) { return /\S/.test(l) || /\S/.test(all[i] === l ? x.lines[i] : ""); }).join("\n"); }).join("\n\n"), tail = [];
-    if (good.length) lead += " This is what Lantern found there when it looked for this question. It is Lantern\u2019s own reading of the " + d.thing + ", not the AI\u2019s:";
+    var mades = (rec.mades || []).concat(rec.made ? [rec.made] : []), change = !!changeAsked(question), planned = mades.some(function (m) { return m && m.ok; });
+    var lead = "The AI\u2019s last reply was only " + (ls.length > 1 ? "lines" : "a line") + " asking Lantern to look at the " + d.thing + " open in the " + d.tile + " tile" + (names.length ? ": " + say(names) + "." : ", with nothing said to look at.") +
+      (!change || planned ? "" : mades.length ? " The plan it wrote before that could not be carried out, and it wrote no other: nothing in the " + d.thing + " was changed." : " It wrote no plan for the change.");
+    var body = told.map(function (x) { return x.say.join("\n"); }).join("\n\n"), tail = [];
+    if (told.length) lead += " This is what Lantern found when it looked for this question. It is Lantern\u2019s own reading, not the AI\u2019s:";
     if (bare.length) tail.push("Lantern could show nothing for " + say(bare.map(function (x) { return x.arg; })) + ".");
     if (blank.length) tail.push(say(blank) + (blank.length > 1 ? " are" : " is") + " the instructions\u2019 own words, with nothing written in their place.");
-    if (unrun.length) tail.push(mine.length ? "Lantern looked at no more than that for this question, so " + say(unrun) + (unrun.length > 1 ? " are" : " is") + " not shown." : "Lantern did not look at " + say(unrun) + ".");
-    if (!good.length) tail.push("Ask again in other words, or look in the " + d.tile + " tile.");
+    if (unrun.length) tail.push(told.length ? "Lantern looked at no more than that for this question, so " + say(unrun) + (unrun.length > 1 ? " are" : " is") + " not shown." : "Lantern did not look at " + say(unrun) + ".");
+    if (!told.length) tail.push("Ask again in other words, or look in the " + d.tile + " tile.");
     var end = tail.join(" ");
     return { text: lead + (body ? "\n" + body : "") + (end ? (body ? "\n" : " ") + end : ""), keep: body || null,
       view: function () {
@@ -70224,7 +70257,10 @@ Lantern.RFB = (function () {
     loose: "caption|label|title|play|close|start|end|begin|finish",
     cue: /\b(seconds?|secs?|minutes?|mins?|clips?|titles?|captions?|credits?|fade|fades|dissolve|crossfade|music|sound|audio|volume|louder|quieter|silent|speed|faster|slower|slow motion|shorter|longer|long|starts?|ends?|ending|beginning|intro|outro|gap|half|twice|double)\b|\d\s*s\b/i, needsCue: "the",
     none: "No video is open in the Video tile.", undo: "Edit > Undo in the Video tile (Ctrl+Z) takes them back.",
-    lookLine: "clip <its number>", keeps: "Every clip number and every time in your lines means the film as it is in this list, whatever the lines before did: Lantern follows the changes.",
+    lookLine: "clip <its number>",
+    // (the words look reads as the whole film or as all of a kind: a turn that ends on "LOOK: sounds" is asking, not answering -- AI_DOOR_ACT\u2019s lookEnd)
+    lookWords: "all everything film video timeline clips title titles caption captions sound sounds music song songs",
+    keeps: "Every clip number and every time in your lines means the film as it is in this list, whatever the lines before did: Lantern follows the changes.",
     open: function () {
       var v = V(), A = v && v.app;
       if (!A || !v.seq || !v.edit) return null;
