@@ -142,6 +142,9 @@
 //    Lantern.chatShown = [fn(question, rec) -> true] -- the answer is about
 //      a thing Lantern put in front of the AI (AI_DOORS), so Chat does not
 //      label it "from the AI's own knowledge".
+//    Lantern.chatLast = [fn(question, rec, {msgs}) -> {text, keep, view()}|
+//      null] -- a turn that ends on a command's own line and no answer: what
+//      Lantern found is said in its place, as Lantern's (AI_DOOR_ACT: LOOK).
 //    Lantern.chatTools = [{label, title, run(api), init(api)}] -- buttons
 //      beside Chat's Send (init runs when Chat opens; one with no label
 //      has no button, only its init); api = {input,
@@ -21595,7 +21598,7 @@ Lantern.RFB = (function () {
 // Exports: Lantern.CHAT (buildSystem, parseProposals, trimHistory, turn,
 //          converse, askSearch, toolText, forgetPictures), registers "chat"
 //          app; reads the hooks Lantern.chatSystem, chatAbout, chatContext,
-//          chatCommands, chatPictures and chatNoBlock (see the header, rule 10)
+//          chatCommands, chatPictures, chatNoBlock and chatLast (see the header, rule 10)
 // ===========================================================================
 // The inverted flow: the person talks to the model, and the model drives
 // Lantern. Each model turn may contain = lines (run here on the real engine,
@@ -22628,6 +22631,18 @@ Lantern.RFB = (function () {
     }
     // (1.24.34, the first review) the reply's other blocks held across a correction that came back in prose: shown now
     if (restHeld && restHeld.length) { restHeld.forEach(function (m3) { (rec.moreMade = rec.moreMade || []).push(m3); show(function () { return window.Lantern.aiAct.view(m3); }); }); restHeld = null; }
+    // (the doors lane) a turn that ends on a command\u2019s own line and nothing else ("LOOK: find wiring", written four times
+    // with what Lantern found in front of the model, and shown to the person as the answer): the module whose line it is
+    // may say what Lantern found, as Lantern\u2019s -- Lantern.chatLast = [fn(question, rec, {msgs}) -> {text, keep, view()}
+    // |null]. text is what the turn ends on (rec.final; the AI\u2019s own last reply stays in rec.aiLast and rec.byLantern
+    // says whose the words are), keep what stays in the conversation in the line\u2019s place.
+    var CLH = window.Lantern.chatLast || [], clr = null;
+    for (var cli = 0; cli < CLH.length && !clr; cli++) { try { clr = CLH[cli](q, rec, { msgs: msgs }); } catch (e) { clr = null; } }
+    if (clr && clr.text) {
+      rec.aiLast = rec.final; rec.final = String(clr.text); rec.byLantern = true; parsed = null;
+      if (clr.keep) for (var clm = msgs.length - 1; clm >= 0; clm--) if (msgs[clm].role === "assistant") { msgs[clm].content = String(clr.keep); break; }
+      if (clr.view) show(clr.view); else if (ui.answer) ui.answer(rec.final);
+    }
     if (ownWords && !sources && !rec.made && !parsed.exprText)
       note(rec.catalog ? "\u25e6 Answered from Lantern\u2019s own catalog (above), read from its modules \u2014 tap an entry to open it." :
         "\u25e6 Answered from the AI\u2019s own reasoning \u2014 not from the library or the formula engine. Weigh it yourself.");
@@ -69515,10 +69530,10 @@ Lantern.RFB = (function () {
 // ===========================================================================
 // MODULE: AI_DOOR_ACT - START
 // Depends: AI_DOORS (Lantern.aiDoors), AI_DOOR_READ (Lantern.aiDoorRead); fills the hooks Lantern.aiActions and
-//          Lantern.aiActReads (AI_ACTIONS) and Lantern.chatCommands, chatNoBlock, chatReplyViews and chatTools
-//          (ASSIST_CHAT) -- all feature-detected
-// Exports: Lantern.aiDoorAct = {guide(door, question) -> lines, build(door, block, ctx) -> result, look(arg, question)
-//          -> Promise<{prompt}>}
+//          Lantern.aiActReads (AI_ACTIONS) and Lantern.chatCommands, chatNoBlock, chatReplyViews, chatLast and
+//          chatTools (ASSIST_CHAT) -- all feature-detected
+// Exports: Lantern.aiDoorAct = {guide(door, question) -> lines, build(door, block, ctx) -> result, look(arg, question,
+//          ctx) -> Promise<{prompt}>, lookEnd(question, rec, ctx) -> {text, keep, view()}|null}
 // ===========================================================================
 // A door's block and its LOOK line (1.24.44). For a change asked of the thing
 // a person has open, the AI writes one block in the shape it already knows:
@@ -69540,7 +69555,8 @@ Lantern.RFB = (function () {
 // block once, and if none comes Lantern says under it that nothing changed.
 // A plan not yet applied is shown again when the person comes back to Chat.
 // LOOK: <what> asks Lantern what is there (a clip, a range of cells, a page's
-// words) before answering or changing it.
+// words) before answering or changing it. A turn that ends on LOOK lines and
+// nothing else ends on what Lantern found, said as Lantern's (lookEnd).
 (function () {
   var L = window.Lantern;
   if (!L || !L.aiDoors || !L.aiDoorRead) return;
@@ -69807,7 +69823,7 @@ Lantern.RFB = (function () {
     // (the answer in plain words too, without ANSWER: before it: review 3 found those standing with nothing under them)
     var f = D.forQuestion(question), text = rec ? String(rec.answerText || rec.answer || rec.final || "") : "";
     if (!f || f.how !== "look" || !D.thing(f.door) || !rec || rec.declined || !text.replace(/\s+/g, "")) return null;
-    if (rec.made || (rec.mades && rec.mades.length) || /^\s*(LOOK|MAKE)\b/.test(text)) return null;
+    if (rec.made || (rec.mades && rec.mades.length) || rec.byLantern || /^\s*(LOOK|MAKE)\b/.test(text)) return null;
     // a number Lantern never showed: after ANSWER: Chat marks it itself (its numbers are the AI's alone), and that
     // stands by itself; under plain words it is said here
     // (what the answer SAYS of the thing is checked: a clause of advice, "you should cut 10 seconds", is left out, so
@@ -69817,8 +69833,8 @@ Lantern.RFB = (function () {
     return L.el("p", { "class": "muted", text: "The AI answered from what Lantern showed it of the " + f.door.thing + " open in the " + f.door.tile + " tile; Lantern has not checked its reading. Check it there before you rely on it." });
   } });
   // --- LOOK -------------------------------------------------------------------
-  function look(arg, question) {
-    var f = D.forQuestion(question), d = f && f.door, a = String(arg || "").replace(/^\s+|\s+$/g, ""), first = (/^[a-z]+/i.exec(a) || [""])[0].toLowerCase();
+  function look(arg, question, ctx) {
+    var f = D.forQuestion(question), d = f && f.door, a = String(arg || "").replace(/^\s+|\s+$/g, ""), first = (/^[a-z]+/i.exec(a) || [""])[0].toLowerCase(), raw = a;
     // the line may name the tile ("LOOK: video clip 2"); else it is the door the question is about
     D.list().forEach(function (x) { if (first && (x.id === first || x.thing === first || x.tile.toLowerCase() === first)) { d = x; a = a.slice(first.length).replace(/^\s+/, ""); } });
     if (!d) return Promise.resolve({ prompt: "Lantern has nothing open to look at for this question. Answer the QUESTION now.\n\nQUESTION: " + question });
@@ -69831,19 +69847,88 @@ Lantern.RFB = (function () {
       if (!ls || !ls.length || ls.none) none = true;
       if (!ls || !ls.length) ls = D.seen(d, th).concat([hole ? "(In the LOOK line, write what you want to see where the < > are: LOOK: " + (d.lookLine || "") + ")" : "(Lantern could not read " + q(a) + " as something to look at: " + (d.lookLine ? "the line is LOOK: " + d.lookLine : "ask for a part it has") + ")"]).concat(hole || !d.lookAlso ? [] : d.lookAlso);
       var change = D.asked(d, question) === "change";
+      found(ctx, question, { door: d, th: th, arg: raw, lines: none ? [] : [].concat(ls), none: none });
       if (D.looked) D.looked(d, question, ls);
       return { prompt: "LOOK RESULTS (the " + d.thing + " open in the " + d.tile + " tile):\n" + ls.join("\n") + "\n\nNow " + (change ? "reply with your MAKE " + d.kind + " block for the QUESTION." : "answer the QUESTION from this, in plain words.") + "\n\nQUESTION: " + question,
         note: none ? "The AI asked to see " + q(a) + " of the " + d.thing + " open in the " + d.tile + " tile; there is no such part, and Lantern told it so."
           : "Lantern showed the AI " + (a ? q(a) + " of " : "") + "the " + d.thing + " open in the " + d.tile + " tile" + (ls.missing && ls.missing.length ? " (there is no " + ls.missing.map(q).join(" or ") + " in it, and Lantern told it so)." : ".") };
     }, function () { return { prompt: "Lantern could not read that part of the " + d.thing + ". Answer the QUESTION with what you have, and say what you could not see.\n\nQUESTION: " + question }; });
   }
+  // a LOOK line at the end of a turn: the word in capitals, as the instructions write it ("Look: page 9 is the one" is a sentence)
+  var LOOKLINE = /^[ \t*]*LOOK[ \t*]*:[ \t*]*(.*?)[ \t*]*$/;
   var CMD = window.Lantern.chatCommands = window.Lantern.chatCommands || [];
   if (!CMD.some(function (c) { return c && c.id === "look"; })) CMD.push({
     id: "look", verb: "LOOK", usage: "LOOK: <what you want to see>", desc: "see more of the video, sheet or PDF the person has open in its tile",
-    test: function (reply) { var m = /^[ \t*]*LOOK[ \t]*:[ \t]*(.{0,120}?)[ \t*]*$/im.exec(String(reply || "")); return m && !/^<[^<>]*>$/.test(m[1]) ? m[1] : null; },
-    run: function (arg, question) { return look(arg, question); }
+    // (the word in bold, "**LOOK:** page 4", is the word: the 2B, lantern-1.24.45; its stars were looked for as "** page 4")
+    test: function (reply) { var m = /^[ \t*]*LOOK[ \t*]*:[ \t*]*(.{0,120}?)[ \t*]*$/im.exec(String(reply || "")); return m && !/^<[^<>]*>$/.test(m[1]) ? m[1] : null; },
+    run: function (arg, question, ctx) { return look(arg, question, ctx); }
   });
-  window.Lantern.aiDoorAct = { guide: guide, build: build, look: look };
+  // --- a turn that ends on LOOK ---------------------------------------------------
+  // The small models' rows of lantern-1.24.44 to 1.24.46 (ten, two models): "LOOK: find wiring", "LOOK: =B2+B3+B4+B5",
+  // "LOOK: page 1" written again after Lantern had shown what is there, and again after "That is already above", until
+  // Chat stopped looking; the person was then shown the line as the answer (and the bench passed "LOOK: page 9" as
+  // naming the page). Lantern knows what it found. So a last reply that holds LOOK lines and nothing else ends on
+  // that, said as Lantern\u2019s (design rule 2), and never on the line. Only then: a reply with a sentence of its own in it
+  // is the AI\u2019s and stays (rule 7). What the AI wrote after LOOK: is said in its own words, and nothing is said of
+  // whether it meant them as its answer ("LOOK: page 9" may be one): only that no plan was written, where one was asked.
+  // FOUND: what LOOK brought, by the conversation and the question it was asked in (the last 12).
+  var FOUND = [];
+  function turnOf(ctx) { var m = ctx && ctx.msgs; return m ? { msgs: m, at: m.turnStart === undefined ? -1 : m.turnStart } : null; }
+  function found(ctx, question, o) { var t = turnOf(ctx); if (!t) return; o.msgs = t.msgs; o.at = t.at; o.q = String(question || ""); FOUND.push(o); if (FOUND.length > 12) FOUND.shift(); }
+  // a line of a result that is for the model (how to write the next LOOK line) is not for the person
+  function forPerson(line) {
+    return String(line).replace(/\s*\x28([^\x28\x29]*)\x29/g, function (all, inner) {
+      if (!/\bLOOK\b/.test(inner)) return all;
+      var keep = inner.split(/;\s*/).filter(function (c) { return !/\bLOOK\b/.test(c); });
+      return keep.length ? " (" + keep.join("; ") + ")" : "";
+    });
+  }
+  // stated(a) -> what stands after LOOK: reads as something said, not as a part to look at: it ends as a sentence does,
+  // has a word a statement has and a part\u2019s name has not, or runs to more than five words
+  function stated(a) {
+    var s = String(a || "").replace(/<[^<>]*>/g, " ").replace(/^\s+|\s+$/g, "");
+    if (/[.!]$/.test(s) && !/\.[A-Za-z0-9]{2,4}$/.test(s)) return true;
+    if (/\b(?:is|are|was|were|am|be|has|have|had|adds?|gives?|equals?|contains?|shows?|costs?|means?|makes?|will|would|should|can|cannot|there|it|its|they|them|you|your|i|we|so|because|answer|total|sum)\b/i.test(s) && !/^=/.test(s)) return true;
+    return (s.match(/[A-Za-z]{3,}/g) || []).length > 5;
+  }
+  function lookEnd(question, rec, ctx) {
+    var f = D.forQuestion(question), d = f && f.door, th = d && D.thing(d), t = turnOf(ctx);
+    if (!d || !th || !rec) return null;
+    var ls = String(rec.final || "").replace(/\r/g, "").split("\n").filter(function (l) { return /\S/.test(l); });
+    if (!ls.length || !ls.every(function (l) { return LOOKLINE.test(l); })) return null;
+    // ...and none of them a sentence after the word ("LOOK: The wiring diagram is on page 9." may be the AI\u2019s answer,
+    // and Lantern\u2019s search for its words under it would only cast doubt on it): that reply stays as the AI wrote it
+    if (ls.some(function (l) { return stated(LOOKLINE.exec(l)[1]); })) return null;
+    function key(s) { return String(s).replace(/\s+/g, " ").toLowerCase(); }
+    // what LOOK brought in this turn, of a thing that is still the one open
+    var mine = FOUND.filter(function (x) { return t && x.msgs === t.msgs && x.at === t.at && x.q === String(question || "") && x.th === D.thing(x.door); });
+    var good = [], bare = [], unrun = [], blank = [], names = [], seen = {}, asked = {};
+    mine.forEach(function (x) { var k = key(x.arg); if (seen[k]) return; seen[k] = 1; (x.none ? bare : good).push(x); });
+    // what the last reply asks for (names), and of that what Lantern never looked at: the guide\u2019s own line with its < >
+    // still in it (blank), and what came after Lantern had looked its three times, or on a reply\u2019s second line (unrun)
+    ls.forEach(function (l) { var a = LOOKLINE.exec(l)[1], k = key(a); if (!a || asked[k]) return; asked[k] = 1; names.push(a); if (!seen[k]) (/<[^<>]*>/.test(a) ? blank : unrun).push(a); });
+    // (said of what the last reply asked for: what an earlier reply asked and Lantern could not show was said then)
+    bare = bare.filter(function (x) { return asked[key(x.arg)]; });
+    function say(list) { var o = list.map(q); return o.length > 1 ? o.slice(0, -1).join(", ") + " and " + o[o.length - 1] : o[0]; }
+    var mades = (rec.mades || []).concat(rec.made ? [rec.made] : []), change = !!changeAsked(question);
+    var lead = "The AI\u2019s last reply was only a line asking Lantern to look at the " + d.thing + " open in the " + d.tile + " tile" + (names.length ? ": " + say(names) + "." : ", with nothing said to look at.") +
+      (!mades.length && change ? " It wrote no plan for the change." : "");
+    var body = good.map(function (x) { return x.lines.map(forPerson).filter(function (l, i, all) { return /\S/.test(l) || /\S/.test(all[i] === l ? x.lines[i] : ""); }).join("\n"); }).join("\n\n"), tail = [];
+    if (good.length) lead += " This is what Lantern found there when it looked for this question. It is Lantern\u2019s own reading of the " + d.thing + ", not the AI\u2019s:";
+    if (bare.length) tail.push("Lantern could show nothing for " + say(bare.map(function (x) { return x.arg; })) + ".");
+    if (blank.length) tail.push(say(blank) + (blank.length > 1 ? " are" : " is") + " the instructions\u2019 own words, with nothing written in their place.");
+    if (unrun.length) tail.push(mine.length ? "Lantern looked at no more than that for this question, so " + say(unrun) + (unrun.length > 1 ? " are" : " is") + " not shown." : "Lantern did not look at " + say(unrun) + ".");
+    if (!good.length) tail.push("Ask again in other words, or look in the " + d.tile + " tile.");
+    var end = tail.join(" ");
+    return { text: lead + (body ? "\n" + body : "") + (end ? (body ? "\n" : " ") + end : ""), keep: body || null,
+      view: function () {
+        var kids = [L.el("p", { "class": "muted", text: lead + (body ? "" : " " + end) })];
+        if (body) { kids.push(L.el("div", { "class": "physresult", style: "white-space:pre-wrap;margin:6px 0", text: body })); if (end) kids.push(L.el("p", { "class": "muted", text: end })); }
+        return L.el("div", {}, kids);
+      } };
+  }
+  (window.Lantern.chatLast = window.Lantern.chatLast || []).push(lookEnd);
+  window.Lantern.aiDoorAct = { guide: guide, build: build, look: look, lookEnd: lookEnd };
 })();
 // MODULE: AI_DOOR_ACT - END
 // ===========================================================================
