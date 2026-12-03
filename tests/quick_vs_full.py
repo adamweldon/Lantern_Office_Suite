@@ -289,6 +289,8 @@ KEPT = {   # "<review>/<case>": why the tool's answer stands
     "4/f-ids-are-an-object": "the reviewer guessed exit 0 for quick sets in a form that cannot be read (the words then said nothing); the tool refuses them whole with the reason, exit 2, and its words now say so",
     "4/f-id-is-a-number": "the reviewer guessed exit 0 for quick sets in a form that cannot be read (the words then said nothing); the tool refuses them whole with the reason, exit 2, and its words now say so",
     "4/f-ids-null": "the reviewer guessed exit 0 for quick sets in a form that cannot be read (the words then said nothing); the tool refuses them whole with the reason, exit 2, and its words now say so",
+    # review 5 (the further quick sets after the mends for review 4, 2026-12-03)
+    "5/e-quick-puzzle": "the reviewer wanted a note for a puzzle marked quick that is not in quick set 1; quick set 1 is the scored questions marked quick, as everywhere in this tool, and its words now say so",
 }
 
 
@@ -341,6 +343,13 @@ def check_case(c, code, out, err):
                 return "%s is not there" % "/".join(str(p) for p in path)
             if not same(got, want):
                 return "%s is %r, expected %r" % ("/".join(str(p) for p in path), got, want)
+    for path, n in c.get("count", []):          # (review 5) how many items a list holds
+        try:
+            got = dig(json.loads(out), path)
+        except (KeyError, IndexError, TypeError, ValueError):
+            return "%s is not there" % "/".join(str(p) for p in path)
+        if not isinstance(got, list) or len(got) != n:
+            return "%s holds %r, expected %d items" % ("/".join(str(p) for p in path), got, n)
     return None
 
 

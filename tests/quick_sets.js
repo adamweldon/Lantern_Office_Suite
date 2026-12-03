@@ -158,6 +158,7 @@ var START = "// MODULE: AI_BENCH_QUICK_SETS - START", END = "// MODULE: AI_BENCH
       if (!why && e.kind !== undefined && got.kind !== e.kind) why = "kind " + JSON.stringify(got.kind) + ", not " + JSON.stringify(e.kind);
       if (!why && e.questions !== undefined && JSON.stringify(got.questions) !== JSON.stringify(e.questions)) why = "questions " + JSON.stringify(got.questions).slice(0, 300);
       if (!why && e.missing !== undefined && JSON.stringify(got.missing) !== JSON.stringify(e.missing)) why = "missing " + JSON.stringify(got.missing);
+      if (!why && e.asked !== undefined && got.asked !== e.asked) why = "asked " + JSON.stringify(got.asked);
       if (!why && e.sets !== undefined && JSON.stringify(got.sets) !== JSON.stringify(e.sets)) why = "sets " + JSON.stringify(got.sets);
       if (!why && !back()) why = "the bench's lists were not put back";
       if (put) for (s2 in put) for (key in put[s2]) delete QS[s2][key];

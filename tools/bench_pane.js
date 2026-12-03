@@ -11,7 +11,8 @@
 //   lanternBench.start()                     the full run
 //   lanternBench.start({ quick: true })      the quick run
 //   lanternBench.start({ quick: 2 })         a further quick set (2, 3: Lantern.aiBenchQuickSets): other questions,
-//                                            about as long; the three together ask every kind of question
+//                                            about as long; the three together ask every kind of question.
+//                                            Ids or a pattern given with quick are what is run, whatever quick says
 //   lanternBench.start({ ids: ["doc-fault-code", "code-ladder-start-stop"] })
 //                                            only these questions, in bench order
 //   lanternBench.start({ match: "^make-music" })   ids that match
@@ -44,9 +45,13 @@
     // a further quick set, by its number (2, "2"): the questions the build names for it, started as chosen questions
     // are. true, 1 and "1" are the quick run itself, by its marks. Ids or a pattern given with it are what is run.
     // (review 1) 0 asks for a set by number and there is none: it had started the full run, an hour's work.
-    var QS = (L.aiBenchQuickSets || {})[SET] || {}, qn = opts.quick === true || opts.quick === 1 || opts.quick === "1" || (!opts.quick && opts.quick !== 0) ? "" : String(opts.quick), qset = false;
+    var QS = (L.aiBenchQuickSets || {})[SET] || {}, qv = opts.quick, qn = "", qset = false;
+    var have = ["1"].concat(Object.keys(QS).filter(function (k) { return QS[k] && QS[k].length; }));
+    // (review 2) a quick that is neither true, a number nor text (a list, an object) is no set: [] had started the quick run
+    if (qv !== undefined && qv !== null && qv !== false && qv !== "" && qv !== true && typeof qv !== "number" && typeof qv !== "string") return { error: "no such quick set", asked: String(qv), sets: have };
+    if (!(qv === true || qv === 1 || qv === "1" || (!qv && qv !== 0))) qn = String(qv);
     if (qn && !ids && !re) {
-      if (!Object.prototype.hasOwnProperty.call(QS, qn) || !QS[qn] || !QS[qn].length) return { error: "no such quick set", asked: qn, sets: ["1"].concat(Object.keys(QS)) };
+      if (!Object.prototype.hasOwnProperty.call(QS, qn) || !QS[qn] || !QS[qn].length) return { error: "no such quick set", asked: qn, sets: have };
       ids = QS[qn].slice(); qset = true;
     }
     var sub = ids || re ? all.filter(function (q) { return (ids && ids.indexOf(q.id) >= 0) || (re && re.test(q.id)); }) : null;

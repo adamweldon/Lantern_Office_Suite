@@ -130,7 +130,7 @@ try:
     # all: 8 questions; 7 runs, 6 with a failure; seen in R1, R2, R5, R7 = 4; 5 + 2 = 7 failed rows (of 10: f01, f02 and d1-b beside)
     ok(qs["all"] == {"questions": 8, "full_runs": 7, "runs_with_a_failure": 6, "of_them_seen": 4, "failures_on_them": 7} and m.get("failures") == 10, "all together: 8 questions, seen in 4 of 6, 7 of the 10 failed rows (%s)" % qs["all"])
     notes = qs["notes"]
-    ok(len(notes) == 5 and "zz-gone" in notes[0] and "not a question" in notes[0] and "t1-b" in notes[1] and "set B" in notes[1] and "d1 twice" in notes[2] and
+    ok(len(notes) == 5 and "zz-gone" in notes[0] and "not a question" in notes[0] and "t1-b" in notes[1] and "set B" in notes[1] and "d1 again" in notes[2] and
        "r1-alone" in notes[3] and "not scored" in notes[3] and notes[4].startswith("d1 is in quick sets 2 and 3 of set A"), "the five notes, each naming what it is about (%s)" % notes)
     code, text, err = run(files, ["--questions", qfile, "--model", "35B"], as_json=False)
     ok(code == 0 and "THE FURTHER QUICK SETS" in text, "the report has the section")
@@ -162,7 +162,7 @@ try:
     code, out4, err = run(files, ["--questions", put("odd.json", dict(plain, quick_sets={"a": {"3": ["d2"], "1": ["n1"], "2": ["n1"]}, "b": None, "c": {"2": ["n1"]}})), "--model", "35B"])
     q4 = json.loads(out4)["models"][0]["quick_sets"] if code == 0 else {"sets": [], "notes": [], "together": []}
     ok([(x["set"], x["quick_set"]) for x in q4["sets"]] == [("a", "1"), ("a", "3"), ("a", "2"), ("b", "1")], "quick set 1 first, then as named; none named 1, none for set C, none for a null (%s)" % [(x["set"], x["quick_set"]) for x in q4["sets"]])
-    ok(len(q4["notes"]) == 2 and "set C" in q4["notes"][0] and "does not have" in q4["notes"][0] and "named '1'" in q4["notes"][1], "and the two notes (%s)" % q4["notes"])
+    ok(len(q4["notes"]) == 2 and "'c'" in q4["notes"][0] and "does not have" in q4["notes"][0] and "named '1'" in q4["notes"][1], "and the two notes (%s)" % q4["notes"])
     mixed = dict(plain, sets={"a": QA, "b": [q("t1-b", "tool", "tool", True), q("n1-b", "alone", "need"), q("d1-b", "make", "make drawing"), q("n2-b", "chat", "chat")] + QB[3:]}, quick_sets={"b": {"2": ["d1-b"]}})
     code, out5, err = run(files, ["--questions", put("mixed.json", mixed), "--model", "35B"])
     t5 = [x for x in json.loads(out5)["models"][0]["quick_sets"]["together"] if x["set"] == "b"][0] if code == 0 else {}
