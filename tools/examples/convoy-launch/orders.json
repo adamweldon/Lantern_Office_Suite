@@ -1,0 +1,571 @@
+{
+ "request": "A new level where big rigs drive ahead of you with their ramps down; driving up one loads you into a starfighter that launches off the back of the rig, and a space level opens with police pursuers or escaping racers who dogfight you while everyone races through marker gates to a goal.",
+ "expect": {
+  "probeChanges": [
+   "levels",
+   "levelsBuild",
+   "rules",
+   "space"
+  ],
+  "bisect": false
+ },
+ "create": [
+  {
+   "name": "STYLES_SPACE",
+   "after": "STYLES_PANEL",
+   "depends": [],
+   "exports": [],
+   "stub": "/* stub: styles for the flight HUD (#spaceHud) and the #stage.flight rules that hide the driving HUD */"
+  },
+  {
+   "name": "LEVEL_CONVOY",
+   "after": "LEVEL_MESA",
+   "depends": [
+    "LEVELS"
+   ],
+   "exports": [],
+   "stub": "/* stub: defineLevel('convoy', ...) goes here */"
+  },
+  {
+   "name": "RIGS",
+   "after": "RULE_SPIKES",
+   "depends": [
+    "MATH",
+    "LEVELS",
+    "TRACK",
+    "GAME",
+    "RULES"
+   ],
+   "exports": [
+    "RIG_DEFAULTS",
+    "RIGS",
+    "rigsReset",
+    "rigsStep",
+    "rigRampHit"
+   ],
+   "boundary": "rigsStep(dt, cfg) -> moves the convoy, emits 'boarded' when the player drives up a ramp",
+   "stub": "/* The convoy: big rigs cruising one lane with their ramps down. count 0 = a level without rigs.\n   d = lane offset (trackPoint's d), speed m/s, first = metres ahead of the start line to the first rig,\n   gap = metres between rigs. length/cab/width/deckH = trailer and cab size, rampLen/rampWidth = the ramp. */\nconst RIG_DEFAULTS = { count: 0, d: -5.4, speed: 24, first: 220, gap: 260, length: 15, cab: 5, width: 2.6, deckH: 1.25, rampLen: 6.5, rampWidth: 3 };\nconst RIGS = { list: [], cfg: RIG_DEFAULTS, boarded: false };   // list: [{ s, d, x, y, z, psi, speed }], see SPACE_SPEC.md\nfunction rigsReset(cfg) { RIGS.list.length = 0; RIGS.cfg = cfg || RIG_DEFAULTS; RIGS.boarded = false; }\nfunction rigsStep(dt, cfg) { }\n/** Is a car at (px, pz) heading ppsi on this rig's ramp? */\nfunction rigRampHit(rig, px, pz, ppsi) { return false; }"
+  },
+  {
+   "name": "SHIPSIM",
+   "after": "RIGS",
+   "depends": [
+    "MATH"
+   ],
+   "exports": [
+    "SHIP_TUNE",
+    "ShipSim",
+    "shipSteerTo"
+   ],
+   "boundary": "ShipSim.step(controls, dt) -> one ship's flight; shipSteerTo(ship, x, y, z) -> controls toward a point",
+   "stub": "const SHIP_TUNE = { cruise: 150, boostSpeed: 250, accel: 60, yawRate: 1.15, pitchRate: 0.95, pitchMax: 1.2, rollMax: 0.9, boostDrain: 0.22, boostFill: 0.08 };\nclass ShipSim {\n  constructor(opts = {}) {\n    this.kind = opts.kind || 'player';            // 'player' | 'police' | 'racer'\n    this.x = 0; this.y = 0; this.z = 0;           // metres, y up\n    this.yaw = 0; this.pitch = 0; this.roll = 0;  // radians; see forward()\n    this.speed = 0; this.vx = 0; this.vy = 0; this.vz = 0;\n    this.boost = 1; this.boosting = false;        // boost charge 0..1, and whether it is burning now\n    this.shield = 1; this.alive = true;           // shield 1..0; alive goes false at 0\n    this.cool = 0;                                // seconds until the guns can fire again\n    this.radius = opts.radius || 5;               // hit sphere, metres\n    this.topSpeed = opts.topSpeed || 0;           // cruise speed override when > 0\n  }\n  reset(x, y, z, yaw, speed) { }\n  /** controls = { pitch, yaw, throttle, boost, fire } as in SPACE_SPEC.md */\n  step(controls, dt) { }\n  /** Unit vector the nose points along: [sin yaw cos pitch, sin pitch, cos yaw cos pitch]. */\n  forward() { return [0, 0, 1]; }\n}\n/** The { pitch, yaw } controls (each -1..1) that turn this ship toward a point. */\nfunction shipSteerTo(ship, tx, ty, tz) { return { pitch: 0, yaw: 0 }; }"
+  },
+  {
+   "name": "SPACE_COURSE",
+   "after": "SHIPSIM",
+   "depends": [
+    "MATH"
+   ],
+   "exports": [
+    "COURSE_DEFAULTS",
+    "makeCourse",
+    "gateCross"
+   ],
+   "boundary": "makeCourse(opts) -> gates in flying order; gateCross(gate, a, b) -> 1 through, -1 missed, 0 not crossed",
+   "stub": "const COURSE_DEFAULTS = { gates: 12, spacing: 420, radius: 28, wander: 0.5, seed: 7 };\n/** { gates: [{ x, y, z, nx, ny, nz, r, passed }], start: { x, y, z, yaw } }; the last gate is the goal. */\nfunction makeCourse(opts = {}) { return { gates: [], start: { x: 0, y: 0, z: 0, yaw: 0 } }; }\n/** Segment a -> b against gate g: 1 = through the ring, -1 = crossed its plane outside the ring, 0 = did not cross. */\nfunction gateCross(g, ax, ay, az, bx, by, bz) { return 0; }"
+  },
+  {
+   "name": "SPACE_COMBAT",
+   "after": "SPACE_COURSE",
+   "depends": [
+    "MATH",
+    "SHIPSIM"
+   ],
+   "exports": [
+    "COMBAT_DEFAULTS",
+    "BOLTS",
+    "boltsReset",
+    "boltFire",
+    "boltsStep"
+   ],
+   "boundary": "boltFire(ship) -> a bolt leaves; boltsStep(dt, ships) -> the hits this step, damage already applied",
+   "stub": "const COMBAT_DEFAULTS = { boltSpeed: 520, boltLife: 1.5, cooldown: 0.16, damage: 0.12, policeDamage: 0.05, max: 96 };\nconst BOLTS = { list: [] };   // [{ x, y, z, vx, vy, vz, life, owner, kind }]\nfunction boltsReset() { BOLTS.list.length = 0; }\n/** Fire from the ship's nose if its guns are cool; true when a bolt left. */\nfunction boltFire(ship) { return false; }\n/** Move the bolts and test them against every living ship but their owner. Returns [{ ship, by, x, y, z, destroyed }]. */\nfunction boltsStep(dt, ships) { return []; }"
+  },
+  {
+   "name": "SPACE_RIVALS",
+   "after": "SPACE_COMBAT",
+   "depends": [
+    "MATH",
+    "SHIPSIM",
+    "SPACE_COURSE"
+   ],
+   "exports": [
+    "RIVAL_DEFAULTS",
+    "rivalsSpawn",
+    "rivalInput"
+   ],
+   "boundary": "rivalInput(rival, player, course, dt) -> that rival's controls this step",
+   "stub": "const RIVAL_DEFAULTS = { skill: 0.7, fireRange: 650, fireCone: 0.08 };\n/** New ShipSim list for a flight: mode 'police' (behind the player, they shoot) or 'racers' (ahead, running the gates). */\nfunction rivalsSpawn(mode, count, course, player, seed = 1) { return []; }\n/** One AI decision: ship controls { pitch, yaw, throttle, boost, fire }. */\nfunction rivalInput(rival, player, course, dt) { return { pitch: 0, yaw: 0, throttle: 1, boost: false, fire: false }; }"
+  },
+  {
+   "name": "SPACE",
+   "after": "SPACE_RIVALS",
+   "depends": [
+    "MATH",
+    "RULES",
+    "SHIPSIM",
+    "SPACE_COURSE",
+    "SPACE_COMBAT",
+    "SPACE_RIVALS"
+   ],
+   "exports": [
+    "SPACE_DEFAULTS",
+    "SPACE",
+    "spaceInput",
+    "spaceReset",
+    "spaceEnter",
+    "spaceStep"
+   ],
+   "boundary": "spaceStep(inp, dt) -> one fixed step of the flight; phases idle > launch > fly > won|lost > done",
+   "stub": "const SPACE_DEFAULTS = { mode: 'police', rivals: 3, gates: 12, seed: 7, launchTime: 2.2, endTime: 3.5 };\nconst SPACE = { active: false, phase: 'idle', t: 0, time: 0, cfg: SPACE_DEFAULTS, ship: null, rivals: [], course: null, gate: 0, missed: 0, kills: 0, place: 1, from: null };\n/** The game's driving input frame -> ship controls (see SPACE_SPEC.md). */\nfunction spaceInput(inp) { return { pitch: 0, yaw: 0, throttle: 1, boost: false, fire: false }; }\n/** Rule reset: leave space and clear everything. cfg = SPACE_DEFAULTS with the level's rules.space over it. */\nfunction spaceReset(cfg) { }\n/** Boarding happened at from = { x, y, z, psi, speed }. over = settings to lay over the level's (tests use { rivals: 0 }). */\nfunction spaceEnter(from, over = {}) { }\nfunction spaceStep(inp, dt) { }"
+  },
+  {
+   "name": "RULE_SPACE",
+   "after": "SPACE",
+   "depends": [
+    "RULES",
+    "GAME",
+    "SPACE"
+   ],
+   "exports": [],
+   "stub": "/* stub: defineRule('spaceScore', ...) goes here: points and call-outs for the flight */"
+  },
+  {
+   "name": "SPACE_AUDIO",
+   "after": "AUDIO",
+   "depends": [
+    "MATH",
+    "RULES",
+    "AUDIO",
+    "SPACE"
+   ],
+   "exports": [
+    "spaceAudioFrame"
+   ],
+   "boundary": "spaceAudioFrame(dt) -> ship engine and one-shot sounds; silent outside a flight",
+   "stub": "function spaceAudioFrame(dt) { }"
+  },
+  {
+   "name": "RIGMESH",
+   "after": "SPIKEMESH",
+   "depends": [
+    "BOOT",
+    "MATH",
+    "WORLD",
+    "RIGS"
+   ],
+   "exports": [
+    "RIG_LOOK",
+    "rigMeshFrame"
+   ],
+   "boundary": "rigMeshFrame(dt) -> one mesh per rig in RIGS.list, posed from the sim",
+   "stub": "const RIG_LOOK = { cab: '#c0392b', trailer: '#d9dde2', deck: '#3a3f46', ramp: '#4a5058', chevron: '#f2c230', wheel: '#15171a', tail: '#ff2a1a' };\nfunction rigMeshFrame(dt) { }"
+  },
+  {
+   "name": "SHIPMESH",
+   "after": "RIGMESH",
+   "depends": [
+    "BOOT",
+    "MATH"
+   ],
+   "exports": [
+    "SHIP_LOOK",
+    "makeShipMesh",
+    "poseShip"
+   ],
+   "boundary": "makeShipMesh(kind) -> THREE.Group; poseShip(mesh, ship, t) -> mesh follows a ShipSim",
+   "stub": "const SHIP_LOOK = { player: '#e8eef6', trim: '#e8a33d', police: '#1c2433', racer: '#e0672b', canopy: '#0d1620', glow: '#6fd3ff' };\n/** A ship model for kind 'player' | 'police' | 'racer': a THREE.Group, about 12 m long. */\nfunction makeShipMesh(kind = 'player') { return null; }\n/** Put a mesh from makeShipMesh where its ShipSim is, facing and banking as it does. t = seconds, for lights. */\nfunction poseShip(mesh, ship, t = 0) { }"
+  },
+  {
+   "name": "SPACE_SCENE",
+   "after": "SHIPMESH",
+   "depends": [
+    "BOOT",
+    "MATH",
+    "SPACE"
+   ],
+   "exports": [
+    "SPACE_LOOK",
+    "SPACESCENE",
+    "buildSpaceScene",
+    "spaceSceneFrame"
+   ],
+   "boundary": "buildSpaceScene(course) -> SPACESCENE.scene with stars, sun, planet, asteroids and the course's gate rings",
+   "stub": "const SPACE_LOOK = { stars: 2600, planet: '#3d6fb8', sun: '#fff1d6', gate: '#37e0ff', gateNext: '#ffd23a', gateGoal: '#5cff8a', gateDone: '#2a3a4a' };\nconst SPACESCENE = { scene: null, course: null };\nfunction buildSpaceScene(course) { }\nfunction spaceSceneFrame(cam, t) { }"
+  },
+  {
+   "name": "SPACE_FX",
+   "after": "SPACE_SCENE",
+   "depends": [
+    "BOOT",
+    "MATH",
+    "RULES",
+    "SPACE_COMBAT",
+    "SPACE"
+   ],
+   "exports": [
+    "SPACEFX",
+    "buildSpaceFx",
+    "spaceFxFrame"
+   ],
+   "boundary": "spaceFxFrame(dt, t) -> bolts, hits, explosions and engine trails drawn from the sim",
+   "stub": "const SPACEFX = { scene: null };\nfunction buildSpaceFx(scene) { }\nfunction spaceFxFrame(dt, t) { }"
+  },
+  {
+   "name": "SPACE_VIEW",
+   "after": "VIEW",
+   "depends": [
+    "BOOT",
+    "MATH",
+    "RULES",
+    "WORLD",
+    "SKY",
+    "POST",
+    "VIEW",
+    "SPACE",
+    "SHIPMESH",
+    "SPACE_SCENE",
+    "SPACE_FX"
+   ],
+   "exports": [
+    "SPACEVIEW",
+    "spaceFrame"
+   ],
+   "boundary": "spaceFrame(dt, t, inp) -> draws one whole frame of the flight (launch in the road world, then space)",
+   "stub": "const SPACEVIEW = { ship: null, rivals: [] };\nfunction spaceFrame(dt, t, inp) { }"
+  },
+  {
+   "name": "SPACE_HUD",
+   "after": "SPACE_VIEW",
+   "depends": [
+    "MATH",
+    "RULES",
+    "WORLD",
+    "SPACE"
+   ],
+   "exports": [
+    "buildSpaceHud",
+    "spaceHudFrame"
+   ],
+   "boundary": "spaceHudFrame(now) -> gates, time, shield, boost, rivals and the next-gate marker",
+   "stub": "function buildSpaceHud() { }\nfunction spaceHudFrame(now) { }"
+  }
+ ],
+ "orders": [
+  {
+   "id": "level",
+   "title": "The Convoy Launch level",
+   "owns": [
+    "LEVEL_CONVOY"
+   ],
+   "goal": "Register the level with id 'convoy': name 'Convoy Launch', order 4. Give it a long loop with at least two straights of 900 m or more (the player needs room to line up on a ramp), the 'six-lane' road profile, a start in lane -1.8, lighter traffic (traffic scale about 0.45), an existing look and existing scenery parts and sets. Its rules block switches the feature on: rules: { rigs: { count: 3, d: -5.4, speed: 24, first: 240, gap: 280 }, space: { mode: 'police', rivals: 3, gates: 12, seed: 11 } }. The keys under rules.rigs are RIG_DEFAULTS' and under rules.space are SPACE_DEFAULTS' (see their cards). Read LEVEL_MESA and LEVEL_FLATS in _session/ for how a level is written. Prove it builds: run your candidate and call window.__lab.setLevel('convoy') in a try.js.",
+   "reads": [
+    "LEVELS",
+    "LEVEL_MESA",
+    "LEVEL_FLATS",
+    "ROAD",
+    "TRACK",
+    "SCENERY_SETS",
+    "LOOKS",
+    "LOOK_DESERT"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/SPACE_SPEC.md first: it fixes the conventions, state shapes, events and call order every module on this job shares. Your stub's names, parameters and object keys are the contract other workers are building against right now."
+  },
+  {
+   "id": "rigs",
+   "title": "The convoy sim and boarding",
+   "owns": [
+    "RIGS"
+   ],
+   "goal": "Implement the convoy. Register it as a rule so it resets and steps with every run: defineRule('rigs', { defaults: RIG_DEFAULTS, reset: rigsReset, step: rigsStep }). rigsReset(cfg): RIGS.cfg = cfg, boarded = false, and build cfg.count rigs in lane offset cfg.d, the first cfg.first metres ahead of the start line (TRACK.start.s), then one every cfg.gap. rigsStep(dt, cfg): move each rig at cfg.speed along the track and refresh its x, y, z, psi from trackPoint(s, d). Rigs are solid: if the player's car overlaps a rig's body (the trailer plus cab rectangle ahead of the reference point) push it out sideways and take some speed off; keep that simple and stable. Boarding: when rigRampHit(rig, pl.x, pl.z, pl.psi) is true, the player is closing on the rig (pl.speed > rig.speed + 1), is not crashed or busted, and RIGS.boarded is false: set RIGS.boarded = true and emit('boarded', { rig, x, y, z, psi: rig.psi, speed: rig.speed }) with (x, y, z) the centre of the trailer deck (reference point + length / 2 forward, y = rig.y + deckH). rigRampHit: the point is inside the ramp rectangle (0..rampLen behind the reference point, within rampWidth / 2 of its centre line) and the heading is within 30 degrees of the rig's. If it is easy, keep traffic from sitting inside a rig at reset (TrafficCar.place(s, lane)). With count 0 the list stays empty and nothing happens. Test the geometry in a scratch script before you report.",
+   "reads": [
+    "TRACK",
+    "ROAD",
+    "GAME",
+    "RULES",
+    "VEHICLE",
+    "TRAFFIC",
+    "COLLIDE",
+    "LEVELS",
+    "GAMESTEP"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/SPACE_SPEC.md first: it fixes the conventions, state shapes, events and call order every module on this job shares. Your stub's names, parameters and object keys are the contract other workers are building against right now."
+  },
+  {
+   "id": "shipsim",
+   "title": "Ship flight model",
+   "owns": [
+    "SHIPSIM"
+   ],
+   "goal": "Implement ShipSim and shipSteerTo. step(controls, dt): yaw and pitch turn at SHIP_TUNE rates scaled by the controls (pitch clamped to +-pitchMax); roll eases toward the bank that goes with the yaw control (rollMax, right wing down for a right turn) and back to level; speed eases toward cruise (topSpeed if set) times throttle, or boostSpeed while boost is held and there is charge; boost drains while burning and refills otherwise (boosting says which); cool counts down to 0; vx, vy, vz = forward x speed and the position integrates. A ship with alive === false ignores its controls, coasts and slows. reset(x, y, z, yaw, speed) puts it there, level, alive, full shield and boost. forward() returns the unit vector. shipSteerTo(ship, tx, ty, tz): proportional controls that turn the ship toward the point, saturating at +-1, zero when aligned, turning the short way round for a target behind, and never commanding a pitch that fights the clamp. 'yaw +1 = turn right as the pilot sees it' with y up and forward = (sin yaw, ., cos yaw) means you own that sign: get it right and prove it in a scratch Node test (a ship steering with shipSteerTo must actually converge on targets left, right, above, below and behind).",
+   "reads": [
+    "MATH",
+    "VEHICLE"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/SPACE_SPEC.md first: it fixes the conventions, state shapes, events and call order every module on this job shares. Your stub's names, parameters and object keys are the contract other workers are building against right now."
+  },
+  {
+   "id": "course",
+   "title": "Gate course",
+   "owns": [
+    "SPACE_COURSE"
+   ],
+   "goal": "Implement makeCourse and gateCross. makeCourse(opts): opts over COURSE_DEFAULTS, fully determined by seed (mulberry32). start = { x: 0, y: 0, z: 0, yaw: 0 }; the first gate is `spacing` metres straight ahead; each next gate is `spacing` further along a heading that wanders: per gate at most about 0.35 rad of yaw and 0.18 rad of pitch, scaled by `wander`, with the course pitch kept within +-0.35 rad, so it can be flown at 150 to 250 m/s by a ship that yaws about 1.1 rad/s. Each gate is { x, y, z, nx, ny, nz, r: radius, passed: false } with n the unit direction from the previous point to this gate. The last gate is the goal. gateCross(g, ax, ay, az, bx, by, bz): 0 unless the segment a -> b crosses the gate's plane in the direction of n; then 1 if the crossing point is within g.r of the centre, else -1. Pure functions. Test them in a scratch Node script.",
+   "reads": [
+    "MATH",
+    "SHIPSIM"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/SPACE_SPEC.md first: it fixes the conventions, state shapes, events and call order every module on this job shares. Your stub's names, parameters and object keys are the contract other workers are building against right now."
+  },
+  {
+   "id": "combat",
+   "title": "Bolts and damage",
+   "owns": [
+    "SPACE_COMBAT"
+   ],
+   "goal": "Implement the guns. boltFire(ship): if the ship is alive, its cool is 0 and there is room (max), add a bolt at its nose (position + forward x (radius + 2)) with velocity = forward x boltSpeed + the ship's own velocity, life boltLife, owner = the ship, kind = ship.kind; set ship.cool = cooldown; return true. boltsStep(dt, ships): move every bolt, drop the expired, and test each against every living ship except its owner using the swept segment against the ship's sphere (radius), so a fast bolt cannot tunnel through. No friendly fire between rivals (a police bolt never hits police, a racer bolt never hits a racer). On a hit: take damage off ship.shield (policeDamage when the owner is police, damage otherwise), floor at 0, set ship.alive = false at 0, remove the bolt, and report { ship, by: owner, x, y, z, destroyed }. Return this step's hits. boltsReset empties the list. Test in a scratch Node script with stand-in ships.",
+   "reads": [
+    "SHIPSIM",
+    "MATH"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/SPACE_SPEC.md first: it fixes the conventions, state shapes, events and call order every module on this job shares. Your stub's names, parameters and object keys are the contract other workers are building against right now."
+  },
+  {
+   "id": "rivals",
+   "title": "Rival pilots",
+   "owns": [
+    "SPACE_RIVALS"
+   ],
+   "goal": "Implement the rivals. rivalsSpawn(mode, count, course, player, seed): returns `count` new ShipSim, kind 'police' when mode is 'police', kind 'racer' when mode is 'racers'. Each gets gate = 0 (index of its next gate) and ai = {} for your notes. Police start 250 to 500 m behind course.start, spread a little sideways, already flying the course heading. Racers start 200 to 500 m ahead along the course line toward the first gate. Set topSpeed so racers cruise at about 0.9 to 1.0 of SHIP_TUNE.cruise (a boosting player catches them) and police can close from behind. rivalInput(rival, player, course, dt): a racer steers with shipSteerTo toward its next gate (aim a little past the centre so it flies through), full throttle, never fires. Police steer for a lead point on the player, ease off when within about 120 m so they sit on the tail instead of ramming, and fire when the player is inside fireRange and within fireCone of the nose, at a cadence that drops with lower skill. A dead rival gets neutral controls. Deterministic: seeded only, no Math.random. Test in a scratch Node script: racers must thread a generated course on their own.",
+   "reads": [
+    "SHIPSIM",
+    "SPACE_COURSE",
+    "SPACE_COMBAT",
+    "MATH"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/SPACE_SPEC.md first: it fixes the conventions, state shapes, events and call order every module on this job shares. Your stub's names, parameters and object keys are the contract other workers are building against right now."
+  },
+  {
+   "id": "core",
+   "title": "The flight itself",
+   "owns": [
+    "SPACE"
+   ],
+   "goal": "Implement the flight's state machine exactly as SPACE_SPEC.md lays out. Register defineRule('space', { defaults: SPACE_DEFAULTS, reset: spaceReset, on: { boarded: (e) => spaceEnter(e) } }). spaceInput(inp): the mapping in the spec. spaceReset(cfg): if active, emit('spaceExit'); then active = false, phase 'idle', cfg = cfg || SPACE_DEFAULTS, ship = null, rivals = [], course = null, counters to their starts, boltsReset(). spaceEnter(from, over): ignored while active; cfg = mix(SPACE.cfg, over); course = makeCourse({ gates: cfg.gates, seed: cfg.seed }); ship = a 'player' ShipSim reset at from (yaw = from.psi, speed = from.speed or 24); rivals = rivalsSpawn(cfg.mode, cfg.rivals, course, ship, cfg.seed); from kept; active = true; phase 'launch'; emit('spaceStart', { mode }). spaceStep(inp, dt) by phase. launch: scripted controls (nose up about 0.55, full throttle, boost) for cfg.launchTime seconds in road-world coordinates, then put the ship at course.start at cruise speed, phase 'fly', emit('spaceFly'). fly: time runs; controls = spaceInput(inp); step the ship; fire -> boltFire and emit('boltFired', { ship }); each living or dead rival: rivalInput -> step -> fire the same way; gates with gateCross on each ship's previous and new position: the player through its next gate -> gate.passed = true, SPACE.gate++, emit('gate', { ship, index, total, goal }); through the goal -> won; passing a gate outside the ring -> missed++, emit('gateMiss'), move on to the next gate, except the goal, which must be flown through; racers advance their own .gate the same way and a racer through the goal before the player pushes place up; hits = boltsStep(dt, [ship, ...rivals]) -> emit('shipHit', hit) each, kills++ when the player's bolt destroys a rival, the player destroyed -> lost. If the ship strays more than 3000 m from its next gate, put it 400 m before that gate facing it. won / lost: on entry emit('spaceEnd', { won, time, gates, total, kills, place }) once; keep stepping ships with neutral controls for cfg.endTime seconds, then phase 'done'. Test the whole machine in a scratch Node script with the other modules' stubs replaced by simple stand-ins of the same shape.",
+   "reads": [
+    "RULES",
+    "MATH",
+    "SHIPSIM",
+    "SPACE_COURSE",
+    "SPACE_COMBAT",
+    "SPACE_RIVALS",
+    "RIGS",
+    "GAME"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/SPACE_SPEC.md first: it fixes the conventions, state shapes, events and call order every module on this job shares. Your stub's names, parameters and object keys are the contract other workers are building against right now."
+  },
+  {
+   "id": "score",
+   "title": "Flight scoring and call-outs",
+   "owns": [
+    "RULE_SPACE"
+   ],
+   "goal": "Register one rule, defineRule('spaceScore', { defaults: { gate: 150, goal: 2500, miss: -100, kill: 800 }, on: { ... } }), that turns the flight's events into points (addScore) and call-outs (toast). spaceStart: a launch call-out naming the mode. gate (only when e.ship === SPACE.ship): points and 'GATE 3 / 12'; the goal gets the goal points. gateMiss (player only): the penalty and a short call-out. shipHit: when the player's bolt destroys a rival, the kill points and 'PURSUER DOWN' or 'RACER DOWN'; when the player's shield first drops below a third, one warning. spaceEnd: won -> a finish call-out with the time (fmtLap) and place; lost -> 'SHIP LOST'. Read RULE_MESSAGES and RULE_SCORE in _session/ for the house style of toasts (kinds, sub-lines, sound argument) and keep to it.",
+   "reads": [
+    "RULES",
+    "GAME",
+    "RULE_MESSAGES",
+    "RULE_SCORE",
+    "SHIPSIM"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/SPACE_SPEC.md first: it fixes the conventions, state shapes, events and call order every module on this job shares. Your stub's names, parameters and object keys are the contract other workers are building against right now."
+  },
+  {
+   "id": "glue",
+   "title": "Wire the flight into the main loop",
+   "owns": [
+    "MAIN"
+   ],
+   "goal": "MAIN is the only existing module this feature edits. Make the loop do what 'Who calls what, every frame' in SPACE_SPEC.md says. (1) Inside the fixed-step while loop: when SPACE.active call spaceStep(inp, h) instead of gameStep(inp, h), and do not sample the telemetry scope during flight. After the loop, if SPACE.phase === 'done' call restart(). (2) Sound: always call spaceAudioFrame(dtR); while SPACE.active give AUDIO.update a parked stand-in for the car so the V8 falls to idle instead of droning at the speed it had when it boarded (read AUDIO.update in _session/AUDIO.html to see which fields it reads). (3) Drawing: when SPACE.active call spaceFrame(dtR, now / 1000, inp); otherwise rigMeshFrame(dtR) then renderFrame as now. (4) HUD: call buildSpaceHud() once at boot next to buildHud(); call spaceHudFrame(now) each frame while SPACE.active. (5) Add every new module you call to Depends. (6) Add to the window.__lab console handle, so tests and the other workers can reach them: SPACE, RIGS, BOLTS, SPACESCENE, SPACEVIEW, SPACEFX, ShipSim, SHIP_TUNE, shipSteerTo, makeCourse, gateCross, boltFire, boltsStep, rivalsSpawn, rivalInput, spaceInput, spaceReset, spaceEnter, spaceStep, spaceFrame, buildSpaceHud, spaceHudFrame, spaceAudioFrame, rigRampHit, rigMeshFrame, makeShipMesh, poseShip, buildSpaceScene, spaceSceneFrame, buildSpaceFx, spaceFxFrame, renderFrame, W, THREE: () => THREE. Change nothing else about how the road game runs: with no rigs on a level every existing behaviour must be bit-for-bit the same. The presentation modules are still empty stubs in this wave, so a flight will not draw yet; that is expected.",
+   "reads": [
+    "SHELL",
+    "AUDIO",
+    "VIEW",
+    "HUD",
+    "GAMESTEP",
+    "INPUT",
+    "RULES"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/SPACE_SPEC.md first: it fixes the conventions, state shapes, events and call order every module on this job shares. Your stub's names, parameters and object keys are the contract other workers are building against right now."
+  },
+  {
+   "id": "rigmesh",
+   "title": "Big rig models",
+   "owns": [
+    "RIGMESH"
+   ],
+   "goal": "Draw the convoy. rigMeshFrame(dt) keeps one THREE.Group per entry of RIGS.list, added with addToLevel so clearLevel() frees it with the level; when a group has lost its parent the level was cleared, so build again; with an empty list show nothing. Model each rig from plain THREE geometry sized from RIGS.cfg, nose along +z, origin at the rig's reference point (centre of the trailer's rear edge, road level): a low-sided flatbed or open cradle trailer with its deck at deckH running `length` forward, a cab ahead of it (`cab` long), wheels, tail lights, and the ramp: a sloped plate from road level `rampLen` behind the origin up to deckH at the origin, rampWidth wide, with bright chevrons or edge strips so it reads at speed as 'drive up here'. From behind the player must be able to see up the ramp onto an empty deck. Pose: position (rig.x, rig.y, rig.z), rotation.y = rig.psi. Colours from RIG_LOOK; MeshStandardMaterial; cast shadows only when W.cfg.shadow > 0. Share geometry and materials between rigs. Look at your result: run your candidate, setLevel('convoy'), start a run, put the camera behind a rig in try.js and open the screenshot.",
+   "reads": [
+    "RIGS",
+    "WORLD",
+    "KIT",
+    "CARMESH",
+    "SPIKEMESH",
+    "GFX",
+    "LEVEL_CONVOY",
+    "CAMERA"
+   ],
+   "after": [
+    "core"
+   ],
+   "notes": "Read /home/claude/labproj/SPACE_SPEC.md first: it fixes the conventions, state shapes, events and call order every module on this job shares. Your stub's names, parameters and object keys are the contract other workers are building against right now."
+  },
+  {
+   "id": "shipmesh",
+   "title": "Ship models",
+   "owns": [
+    "SHIPMESH"
+   ],
+   "goal": "Build the ships. makeShipMesh(kind) returns a THREE.Group about 12 m long and 9 m across, modelled nose along +z and up +y from plain THREE geometry: 'player' a sleek starfighter (SHIP_LOOK.player hull, trim accents, dark canopy); 'police' a heavier dark interceptor with red and blue light bars; 'racer' a bright stripped-down dart. Engine nozzles carry emissive glow material (colour values above 1 bloom on the higher graphics tiers). Set group.userData = { kind, engines: [[x, y, z], ...] (nozzle positions in the model's own space, for the exhaust effects), glow: [the glow materials], bars: [the light-bar materials] }. poseShip(mesh, ship, t): position from the ship; orientation from yaw, pitch and roll so that the model's nose lies along ship.forward() and roll > 0 puts the right wing down; brighten the engine glow while ship.boosting; flash police bars with t. Geometry and materials are built once per kind and shared. You own the rotation signs: prove them in try.js (pose a mesh from a ShipSim with known yaw and pitch and compare the model's world +z axis with ship.forward()) and look at a screenshot of each kind.",
+   "reads": [
+    "SHIPSIM",
+    "KIT",
+    "WORLD",
+    "CARMESH",
+    "SPACE"
+   ],
+   "after": [
+    "core"
+   ],
+   "notes": "Read /home/claude/labproj/SPACE_SPEC.md first: it fixes the conventions, state shapes, events and call order every module on this job shares. Your stub's names, parameters and object keys are the contract other workers are building against right now."
+  },
+  {
+   "id": "scene",
+   "title": "The space scene",
+   "owns": [
+    "SPACE_SCENE"
+   ],
+   "goal": "Build where the flight happens. buildSpaceScene(course): the first call creates SPACESCENE.scene = new THREE.Scene() with a black background, a starfield (THREE.Points, SPACE_LOOK.stars of them, varied size and tint, on a shell about 7000 m out), a sun (directional light plus a bright disc), soft fill light so hulls read on their dark side, one large planet with an atmosphere rim, and a few hundred instanced asteroids placed from a seeded generator and kept at least 80 m clear of the course line. Every call (re)builds the gate rings for the course it is given and sets SPACESCENE.course = course: one torus per gate, radius g.r, centred on (x, y, z) with its axis along (nx, ny, nz), emissive, and frees the previous rings. spaceSceneFrame(cam, t): stars, sun disc and planet ride with the camera position so they never get nearer; gate colours follow the flight: passed gates SPACE_LOOK.gateDone and dim, the player's next gate (index SPACE.gate) gateNext and pulsing, the goal gateGoal, the rest gate. Everything must sit inside the camera's 9000 m far plane. Look at your result in a screenshot: in try.js start a flight with window.__lab.spaceEnter, step it into phase 'fly', call buildSpaceScene, aim W.camera down the course and draw with postRender (ask __lab for what you need).",
+   "reads": [
+    "SPACE",
+    "SPACE_COURSE",
+    "WORLD",
+    "SKY",
+    "POST",
+    "KIT"
+   ],
+   "after": [
+    "core"
+   ],
+   "notes": "Read /home/claude/labproj/SPACE_SPEC.md first: it fixes the conventions, state shapes, events and call order every module on this job shares. Your stub's names, parameters and object keys are the contract other workers are building against right now."
+  },
+  {
+   "id": "fx",
+   "title": "Bolts, hits, explosions, trails",
+   "owns": [
+    "SPACE_FX"
+   ],
+   "goal": "Draw the fight. buildSpaceFx(scene) creates the effect pools inside the scene it is given (calling it again with the same scene does nothing; with a new scene it moves there) and sets SPACEFX.scene. spaceFxFrame(dt, t): every bolt in BOLTS.list as a bright stretched streak along its velocity, coloured by bolt.kind (player, police, racer), emissive above 1 so it blooms; an engine trail behind SPACE.ship and every living rival; fine dust streaming past the camera for a sense of speed. Hits and explosions come from the 'shipHit' event (subscribe with onEvent at load): a spark at (x, y, z) for a hit, a large burst with a flash when destroyed. Pools are fixed-size and nothing allocates per frame. Remember THREE is null at load: subscribe at load, build GPU objects in buildSpaceFx. Look at your result: in try.js start a flight, fire for a few steps, build the scene and your effects, draw a frame and open the screenshot.",
+   "reads": [
+    "SPACE",
+    "SPACE_COMBAT",
+    "RULES",
+    "FX",
+    "SHIPMESH",
+    "SPACE_SCENE",
+    "WORLD"
+   ],
+   "after": [
+    "core"
+   ],
+   "notes": "Read /home/claude/labproj/SPACE_SPEC.md first: it fixes the conventions, state shapes, events and call order every module on this job shares. Your stub's names, parameters and object keys are the contract other workers are building against right now."
+  },
+  {
+   "id": "view",
+   "title": "The flight's camera and frame",
+   "owns": [
+    "SPACE_VIEW"
+   ],
+   "goal": "spaceFrame(dt, t, inp) draws one whole frame of the flight; MAIN calls it instead of renderFrame while SPACE.active. Tick W.clock.value += dt as renderFrame does. Keep SPACEVIEW.ship (the player's mesh from makeShipMesh('player')) and SPACEVIEW.rivals (one mesh per SPACE.rivals entry, of that rival's kind; rebuild the list when a new flight has different rivals). Phase 'launch': the ship's coordinates are road-world, so the ship mesh sits in W.scene; hide the car (VIEW.player.root.visible = false); a tracking shot from behind and to one side of the rig that watches the ship lift off the trailer and pull away; call skyFrame(W.camera, W.clock.value) and postRender(W.scene, W.camera). Every other phase: make sure the space scene and effects exist for this flight (buildSpaceScene(SPACE.course) when SPACESCENE.course !== SPACE.course; buildSpaceFx(SPACESCENE.scene)); ship and rival meshes live in SPACESCENE.scene, posed with poseShip, hidden when not alive; a chase camera on W.camera: sprung to about 22 m behind and 6 m above along ship.forward(), looking about 40 m ahead of the nose, leaning a little with ship.roll, field of view widening from about 62 to 78 degrees with boost, pulling back to watch on 'won' and 'lost'; then spaceSceneFrame(W.camera, t), spaceFxFrame(dt, t) and postRender(SPACESCENE.scene, W.camera). On the 'spaceExit' event (subscribe with onEvent at load) put things back: the car visible again, your meshes out of W.scene, the camera's field of view as it was. The meshes, scene and effects are other workers' stubs while you work, so write against their cards and guard for a null mesh; prove your camera maths in try.js.",
+   "reads": [
+    "VIEW",
+    "WORLD",
+    "SKY",
+    "POST",
+    "CAMERA",
+    "SPACE",
+    "SHIPSIM",
+    "SHIPMESH",
+    "SPACE_SCENE",
+    "SPACE_FX",
+    "RIGS",
+    "MIRROR"
+   ],
+   "after": [
+    "core"
+   ],
+   "notes": "Read /home/claude/labproj/SPACE_SPEC.md first: it fixes the conventions, state shapes, events and call order every module on this job shares. Your stub's names, parameters and object keys are the contract other workers are building against right now."
+  },
+  {
+   "id": "hud",
+   "title": "Flight HUD",
+   "owns": [
+    "SPACE_HUD",
+    "STYLES_SPACE"
+   ],
+   "goal": "The pilot's display. buildSpaceHud() (called once at boot) creates <div id=\"spaceHud\"> inside #stage, hidden, holding: gates 'GATE 3 / 12', the flight clock, a shield bar, a boost bar, a rivals line ('PURSUERS 2' in police mode, 'POSITION 2 / 4' in racers mode), a centre crosshair, a next-gate marker, and an end banner. It subscribes with onEvent: 'spaceStart' adds class 'flight' to #stage and shows the HUD, 'spaceEnd' shows the banner (won or lost, time, gates, kills), 'spaceExit' removes the class and hides everything. spaceHudFrame(now) (every frame while flying): texts and bars at no more than 30 Hz; the marker every frame: project the next gate's centre through W.camera to stage pixels; on screen it is a ring with the distance in metres, off screen or behind it becomes an arrow pinned to the stage edge pointing the way to turn. STYLES_SPACE holds all the CSS: the HUD itself in the lab's visual language (read STYLES_BASE and STYLES_STAGE for its fonts, colours and spacing), and the #stage.flight rules that hide the driving HUD while flying (speed dial, minimap, mirror, run stats, the #lines overlay canvas) but keep the toasts, the touch controls and the menu button. Element ids you create must be new (see .foreman/NAMES.txt is for script names; check MARKUP_STAGE in _session/ for ids already taken). Look at your result in a screenshot from try.js.",
+   "reads": [
+    "STYLES_BASE",
+    "STYLES_STAGE",
+    "MARKUP_STAGE",
+    "HUD",
+    "SPACE",
+    "WORLD",
+    "SHIPSIM",
+    "SPACE_COURSE",
+    "GAUGES"
+   ],
+   "after": [
+    "core"
+   ],
+   "notes": "Read /home/claude/labproj/SPACE_SPEC.md first: it fixes the conventions, state shapes, events and call order every module on this job shares. Your stub's names, parameters and object keys are the contract other workers are building against right now."
+  },
+  {
+   "id": "audio",
+   "title": "Flight sound",
+   "owns": [
+    "SPACE_AUDIO"
+   ],
+   "goal": "spaceAudioFrame(dt) runs every frame, flight or not. AUDIO.ctx is null until the player's first gesture: build your nodes lazily once it exists and never throw without it. While SPACE.active and not AUDIO.muted: a ship engine (two detuned oscillators through a low-pass into a gain) whose pitch and loudness follow SPACE.ship.speed and brighten while boosting; at all other times its gain eases to 0. One-shots from events (subscribe with onEvent at load): 'boltFired' a short falling zap (the player's clear, rivals' quieter and rate-limited), 'shipHit' a noise crack and a longer boom when destroyed, 'gate' a two-note chime for the player's gates, 'spaceEnd' a rising figure when won and a low drop when lost. Read AUDIO in _session/ for how it builds, routes and mutes sound and follow it; keep overall level modest.",
+   "reads": [
+    "AUDIO",
+    "SPACE",
+    "RULES",
+    "SHIPSIM"
+   ],
+   "after": [
+    "core"
+   ],
+   "notes": "Read /home/claude/labproj/SPACE_SPEC.md first: it fixes the conventions, state shapes, events and call order every module on this job shares. Your stub's names, parameters and object keys are the contract other workers are building against right now."
+  }
+ ]
+}

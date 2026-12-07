@@ -5,6 +5,32 @@ file in the same commit as the work. Read `CLAUDE.md` first.
 
 ## Next, in order
 
+**The foreman way (2026-12-07).** Adam: one lead (Fable) plans, integrates and
+publishes; Opus workers do the orders inside its session (`LANTERN_LEAD.md`,
+`tools/PLAYBOOK.md`). What is below is still the order of the work; a "lane"
+in it now means a kind of order.
+
+0. **Job zero: the engine build becomes 1.24.47** (`LANTERN_LEAD.md`, "Job
+   zero"; branch `wip-2026-12-07-engine`). Lantern's own engine, built by
+   Adam with Opus and the foreman, is in the source and the quick gates
+   pass; the whole `npm test`, the version, the changelog and a suite that
+   runs the foreman's probe are still to do.
+1. **Split the modules the AI work lives in**, so that several workers can
+   work there: ASSIST_CHAT, AI_CONTROL, AI_CODE, AI_DOOR_SHEET, AI_DOOR_READ
+   first. No behaviour changed; the whole `npm test` and the probe say so.
+2. Then the items below, as orders.
+
+**The lanes' branches were dropped (Adam, 2026-12-07)** and are not merged.
+They stay on GitHub. What they held, for whoever takes these up again as
+orders: *content* (ready, from Adam's answers of 2026-12-02): a person's own
+emergency numbers, the Poisoning lesson's sources side by side, MedlinePlus
+stated and dated in Repair, the makers' gap figures; the Engineering audit
+only claimed. *measure* (written, its whole test not finished): quick sets 2
+and 3 beside the quick run. *doors* (unfinished): a reply that ends on a LOOK
+line shown what Lantern found; reviews 10 and 11 still found 52 of 932 and
+111 of 1,129 wrong. Whether content's ready work is taken in is Adam's
+(`agent/QUESTIONS.md` 1).
+
 **Lanes (2026-11-30).** From 1.24.44 three lanes work at the same time, each a
 scheduled session of its own, and an integrator makes each version
 (`agent/LANES.md`). A lane's own list says what it takes next:

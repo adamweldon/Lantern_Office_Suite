@@ -85,7 +85,9 @@ python3 tools/make_lantern_zip.py <dir>  # Lantern.zip, one Lantern folder insid
 The rules are in the header of `src/lantern.inner.html` (rules 1 to 11). The
 ones that catch people out:
 
-- ES5 only: no arrow functions, `let`/`const`, template literals.
+- ES5 only in Lantern's own script: no arrow functions, `let`/`const`,
+  template literals. (The built-in engine's module script is the one
+  exception: see "The built-in engine".)
 - Every module sits between its `MODULE: NAME - START` and `- END` markers and
   must be droppable: feature-detect every hook, never reach into another
   module.
@@ -509,8 +511,9 @@ grep -n 'scored questions' job.log; sed -n '/=== FAILED ROWS/,/=== END FAILED RO
 
 ## A session with nobody watching
 
-Some sessions are started by a schedule (`agent/NIGHTLY.md` is their
-instruction) and have no laptop and nobody to ask.
+Some sessions are started by a schedule and have no laptop and nobody to
+ask. From 2026-12-07 the scheduled session is the lead (`LANTERN_LEAD.md`);
+what follows is what any such session keeps.
 
 - Take the first item in `agent/QUEUE.md` that needs neither Adam nor his
   laptop; normally the next tile audit. One item, done properly.
@@ -524,25 +527,49 @@ instruction) and have no laptop and nobody to ask.
   or a small model can do now that they could not, what was tested and what
   was not, any question that is his.
 
-## Lanes: several sessions at once
+## The foreman way: one lead, Opus workers
 
-Adam, 2026-11-30: he wants Lantern built out "in every direction the fastest",
-with nothing for him to start, and (2026-12-01) "a lane should take each
-topic so they can be split and worked on by individual AI's". So the lanes
-(doors, content, measure, and search from 2026-12-01) each
-run as a scheduled session of their own, and one integrator a day makes the
-version. `agent/LANES.md` has the whole of it. In short:
+Adam, 2026-12-07: "use you (Fable) as the integrator and use Opus models to
+do the work as laid out in the pcs-foreman_job_lantern16 way", with the
+workers "run inside the Fable task". This replaces the lanes of 2026-11-30
+(`agent/LANES.md` is kept for the record; its three branches were dropped).
+`LANTERN_LEAD.md` has the whole of it and `tools/PLAYBOOK.md` the foreman's
+own manual. In short:
 
-- A lane works on `wip-lane-<name>`, on its own modules, tests and its list
-  in `agent/lanes/`. It never touches the version lines, the changelog, this
-  file, the queue or the questions, and never pushes a `lantern-` branch.
-- A lane keeps every rule here (a reviewer who did not write it, the whole
-  `npm test`) and marks its work Ready or Unfinished in its list.
-- The integrator merges the Ready lanes into `lantern-<next>`, builds, runs
-  the whole test, writes the changelog, the queue and the questions, and
-  publishes. It is the only session that makes a version.
-- A session with Adam present that makes a version takes the Ready lanes in
-  first, or leaves them for the integrator and says which.
+- One lead a job (a Fable session, scheduled daily or started by Adam). It
+  plans, writes the checks, starts the workers, integrates, runs every test
+  and publishes the version. It writes no module code.
+- Workers are Opus agents the lead starts inside its own session, one an
+  order, each editing only the modules its order owns until
+  `node tools/foreman.mjs check <id>` passes. One writer a module.
+- The foreman (`tools/foreman.mjs`) merges, gates and runs the page against
+  `foreman.probe.js`; its output goes into `src/lantern.inner.html`, and then
+  every rule in this file still holds: the whole `npm test`, a reviewer who
+  did not write it, sources read on a page.
+- A job is carried to another chat by `node tools/foreman.mjs pack` (one
+  html: the kit, the job, this file, `LANTERN_LEAD.md`), or by its pushed
+  branch and report.
+
+## The built-in engine
+
+From 1.24.47 Lantern answers with no server (`LANTERN_AI_SPEC.md`; the
+engine's own spec is `LLM_SPEC.md`). Sixty-one modules in a
+`<script type="module">` after Lantern's own script read Qwen3.5 GGUF files
+(and their image readers) from a models folder and run them on the GPU with
+WebGPU, from a page opened as a file. Lantern's own modules reach it only
+through `Lantern.llm` and the engine named "webgpu" in `Lantern.ai`.
+
+- The ES5 rule is for Lantern's own (classic) script. The engine's script is
+  modern JavaScript and is built the foreman way: every module under 2,500
+  tokens, with `Depends:` and `Exports:`.
+- It needs a browser with WebGPU (Chrome, Edge). Without one, or with the
+  kit's server answering, Lantern works as before.
+- It is measured on Adam's laptop GPU: set A on the 35B, 130 of 134 in 1,781
+  seconds (2026-12-06, his run; the server on the CPU took 67 to 80 minutes
+  for a set). The bench on GitHub has no GPU and still runs llama-server:
+  say which engine a number came from.
+- The offline library is started by a small starter of its own
+  (LIBRARY_STARTER), as no model server starts it now.
 
 ## The queue and the reports
 

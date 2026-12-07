@@ -1,0 +1,120 @@
+{
+ "request": "Lantern Job 16: the built-in engine reads prompts faster (the workbench's Job 16): DeltaNet with its memory in registers, prompt batches on 8-bit kernels, a MoE batch reads each chosen expert once, tuning picks the faster setting on this GPU.",
+ "expect": {
+  "probeChanges": [],
+  "bisect": false
+ },
+ "create": [
+  {
+   "name": "QWEN_GPU_INT_GROUPS",
+   "after": "QWEN_GPU_INT",
+   "depends": [
+    "QWEN_GPU_INT_ITEMS"
+   ],
+   "exports": [
+    "wgslIntGroupFn",
+    "QWEN_GPU_IG"
+   ],
+   "boundary": "wgslIntGroupFn(type, w, s) -> WGSL fn ig<s>(base, g) -> IG: 32 weights of a padded block as 8-bit integers and their scales",
+   "stub": "const QWEN_GPU_IG = '';\nfunction wgslIntGroupFn(type, w, s) { return ''; }"
+  },
+  {
+   "name": "QWEN_GPU_INT_MM",
+   "after": "QWEN_GPU_INT_GROUPS",
+   "depends": [
+    "QWEN_GPU_INT_ITEMS",
+    "QWEN_GPU_INT_GROUPS"
+   ],
+   "exports": [
+    "wgslIntMatmulGroup"
+   ],
+   "boundary": "wgslIntMatmulGroup(types) -> WGSL: wgslMatmulGroup's 16-token job on the batch's 8-bit x, for the 8-bit types",
+   "stub": "function wgslIntMatmulGroup(types) { return ''; }"
+  },
+  {
+   "name": "QWEN_GPU_EXPERTS",
+   "after": "QWEN_GPU_INT_MM",
+   "depends": [
+    "QWEN_GPU_INT_ITEMS",
+    "QWEN_GPU_INT_GROUPS"
+   ],
+   "exports": [
+    "wgslExpertGroups",
+    "wgslIntExpertsGrouped",
+    "qwenGpuChunkGroups"
+   ],
+   "boundary": "wgslExpertGroups(k, nE, tb) / wgslIntExpertsGrouped(type, cg, tb) -> WGSL: a prompt batch's expert choices gathered per expert, then each chosen expert read once for all its tokens",
+   "stub": "function wgslExpertGroups(k, nE, tb) { return ''; }\nfunction wgslIntExpertsGrouped(type, cg, tb) { return ''; }\nfunction qwenGpuChunkGroups(cols) { return 8; }"
+  },
+  {
+   "name": "QWEN_GPU_DELTA",
+   "after": "QWEN_GPU_OPS",
+   "depends": [
+    "QWEN_GPU_OPS"
+   ],
+   "exports": [
+    "wgslDeltaRegs",
+    "wgslConvRegs"
+   ],
+   "boundary": "wgslDeltaRegs(ds) / wgslConvRegs(ds, k) -> WGSL: deltagn's and convnorm's jobs (same bindings, uniform, dispatch) with the state held in registers for the whole batch",
+   "stub": "function wgslDeltaRegs(ds) { return ''; }\nfunction wgslConvRegs(ds, k) { return ''; }"
+  },
+  {
+   "name": "QWEN_GPU_MOE",
+   "after": "QWEN_GPU_SIZE",
+   "depends": [
+    "QWEN_GPU_MATVEC",
+    "QWEN_GPU_INT_ITEMS",
+    "QWEN_GPU_INT",
+    "QWEN_GPU_EXPERTS"
+   ],
+   "exports": [
+    "qwenGpuMoe"
+   ],
+   "boundary": "qwenGpuMoe(x, l, o) -> Promise: layer l's mixture-of-experts steps into qwenGpuPlan's list (router, experts, shared expert, combine)",
+   "stub": "async function qwenGpuMoe(x, l, o) { return undefined; }"
+  },
+  {
+   "name": "QWEN_GPU_TIME",
+   "after": "QWEN_GPU_AHEAD",
+   "depends": [],
+   "exports": [
+    "qwenGpuTime"
+   ],
+   "boundary": "qwenGpuTime(h, reps, keepOp, tb) -> Promise<ms per rep>: GPU time of one token's or one prompt batch's steps, no read-back",
+   "stub": "async function qwenGpuTime(h, reps = 20, keepOp = () => true, tb = 1) { return 0; }"
+  }
+ ],
+ "orders": [
+  {
+   "id": "engine16",
+   "title": "Faster prompt reading in Lantern's built-in engine (the workbench's Job 16)",
+   "goal": "Read LLM_SPEC.md, 'Job 16'. Fill QWEN_GPU_DELTA, QWEN_GPU_INT_GROUPS, QWEN_GPU_INT_MM, QWEN_GPU_EXPERTS, QWEN_GPU_MOE, QWEN_GPU_TIME, QWEN_GPU, QWEN_GPU_PLAN, QWEN_GPU_SIZE and QWEN_GPU_TUNE from the workbench's Job 16 result (identical modules). PROMPT_CACHE already has Job 15b.",
+   "owns": [
+    "QWEN_GPU_DELTA",
+    "QWEN_GPU_INT_GROUPS",
+    "QWEN_GPU_INT_MM",
+    "QWEN_GPU_EXPERTS",
+    "QWEN_GPU_MOE",
+    "QWEN_GPU_TIME",
+    "QWEN_GPU",
+    "QWEN_GPU_PLAN",
+    "QWEN_GPU_SIZE",
+    "QWEN_GPU_TUNE"
+   ],
+   "reads": [
+    "QWEN_GPU_OPS",
+    "QWEN_GPU_INT_ITEMS",
+    "QWEN_GPU_INT",
+    "QWEN_GPU_MATMUL",
+    "QWEN_GPU_MATVEC",
+    "QWEN_GPU_AHEAD",
+    "GPU_DEVICE",
+    "LLM_LANTERN"
+   ],
+   "after": [],
+   "breaking": [],
+   "notes": "No probe key should change: the llm and route sections now run on the new kernels."
+  }
+ ]
+}

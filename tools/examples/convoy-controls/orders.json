@@ -1,0 +1,410 @@
+{
+ "request": "Fix wave on Convoy Launch (launch path that clears the rig, a dogfight the player can see with a rear-threat indicator, traffic kept out of the rigs, road-car keys ignored in flight, one Studio warning) plus a control layer for a 3D mouse and an ordinary mouse used together, with a setup screen: rocking the 3D mouse back or forward noses the ship up or down; left, right and middle click are controls.",
+ "expect": {
+  "probeChanges": [
+   "space",
+   "controls"
+  ],
+  "bisect": false
+ },
+ "create": [
+  {
+   "name": "STYLES_CONTROLS",
+   "after": "STYLES_SPACE",
+   "depends": [],
+   "exports": [],
+   "stub": "/* stub: styles for the controls setup card (#controlsCard) */"
+  },
+  {
+   "name": "STYLES_RADAR",
+   "after": "STYLES_CONTROLS",
+   "depends": [],
+   "exports": [],
+   "stub": "/* stub: styles for the flight radar and threat cues (#spaceRadar) */"
+  },
+  {
+   "name": "SIXDOF",
+   "after": "GAMESTEP",
+   "depends": [
+    "MATH"
+   ],
+   "exports": [
+    "SIXDOF_MAP",
+    "SIXDOF",
+    "sixdofPoll",
+    "sixdofConnect",
+    "sixdofIsPuck",
+    "sixdofSetMap",
+    "sixdofResetMap"
+   ],
+   "boundary": "sixdofPoll() -> SIXDOF, refreshed: the 3D mouse's six axes named by hand gesture, and its buttons",
+   "stub": "/* The 3D mouse (3Dconnexion SpaceMouse and relatives): six axes and a few buttons from one cap. See CONTROLS_SPEC.md.\n   SIXDOF.raw  = the device's own six axes, -1..1, in the device's order.\n   SIXDOF.axes = the same movement named by what the hand does: right, forward, up = the cap slid right / pushed\n     away / lifted; tiltBack = its top rocked toward you; tiltRight = rocked to the right; twistRight = twisted\n     clockwise seen from above. Linear, -1..1, unshaped (CONTROLS applies dead zone and curve).\n   SIXDOF.map  = which raw axis and sign each gesture is; the setup screen rewrites it by having the player make each one.\n   SIXDOF.sim  = a stand-in device for tests: { axes: { tiltBack: 1 }, buttons: [true] } gives gestures directly,\n     { raw: [0, 0, 0, 1, 0, 0] } goes through the map like a real device. null = no stand-in. */\nconst SIXDOF_MAP = { right: [0, 1], forward: [1, -1], up: [2, -1], tiltBack: [3, 1], tiltRight: [4, -1], twistRight: [5, 1] };   // gesture: [raw index, sign]\nconst SIXDOF = { supported: false, connected: false, name: '', via: '',   // via: 'hid' | 'gamepad' | 'sim' | ''\n  raw: [0, 0, 0, 0, 0, 0], axes: { right: 0, forward: 0, up: 0, tiltBack: 0, tiltRight: 0, twistRight: 0 },\n  buttons: [], map: { ...SIXDOF_MAP }, sim: null };\n/** Refresh SIXDOF from the device (or the stand-in). Call once a frame; never throws; returns SIXDOF. */\nfunction sixdofPoll() {\n  const S = SIXDOF, sim = S.sim;   // stub: the stand-in only\n  S.connected = !!sim; S.via = sim ? 'sim' : ''; S.name = sim ? 'Simulated 3D mouse' : '';\n  S.raw = sim && sim.raw ? [0, 1, 2, 3, 4, 5].map((i) => +sim.raw[i] || 0) : [0, 0, 0, 0, 0, 0];\n  for (const g in S.axes) { const m = S.map[g]; S.axes[g] = !sim ? 0 : sim.axes && sim.axes[g] != null ? +sim.axes[g] : sim.raw ? S.raw[m[0]] * m[1] : 0; }\n  S.buttons = sim && sim.buttons ? sim.buttons.map(Boolean) : [];\n  return S;\n}\n/** Ask the browser for the device (WebHID chooser). Must be called from a click. Resolves true when one is open. */\nasync function sixdofConnect() { return false; }\n/** Is this Gamepad object really a 3D mouse? INPUT leaves those alone. */\nfunction sixdofIsPuck(gp) { return false; }\n/** Calibration: gesture g is raw axis `index` with this sign (+1 | -1). Saved for next time. */\nfunction sixdofSetMap(g, index, sign) { if (SIXDOF.map[g]) SIXDOF.map[g] = [index | 0, sign < 0 ? -1 : 1]; }\n/** Back to SIXDOF_MAP, and forget the saved one. */\nfunction sixdofResetMap() { SIXDOF.map = { ...SIXDOF_MAP }; }"
+  },
+  {
+   "name": "MOUSEIN",
+   "after": "INPUT",
+   "depends": [],
+   "exports": [
+    "MOUSEIN",
+    "mouseBind",
+    "mouseTake",
+    "mouseAim"
+   ],
+   "boundary": "MOUSEIN.buttons -> mouse buttons held on the game view; mouseTake() -> movement and wheel since the last call",
+   "stub": "/* The ordinary mouse as a game controller. See CONTROLS_SPEC.md.\n   buttons[0..4] = left, middle, right, back, forward: held now, and the press began on the game view (the 3D view\n     and the read-outs over it; never a button, a card, a menu or the tuning panel).\n   any[0..4]     = held now, wherever the press began (the setup screen's lamps and \"press what you want\").\n   aim / locked  = mouse aim is wanted / the pointer is locked to the game right now. Movement is only gathered while locked. */\nconst MOUSEIN = { buttons: [false, false, false, false, false], any: [false, false, false, false, false], dx: 0, dy: 0, wheel: 0, aim: false, locked: false, root: null };\n/** Start listening. root = the game view element (#stage). Call once. */\nfunction mouseBind(root) { MOUSEIN.root = root; }\n/** { dx, dy, wheel } gathered since the last call, then cleared. dx + = right, dy + = toward the player, in pixels,\n    pointer locked only. wheel = whole notches, + = rolled away from the player (up). */\nfunction mouseTake() { const M = MOUSEIN, o = { dx: M.dx, dy: M.dy, wheel: M.wheel }; M.dx = M.dy = M.wheel = 0; return o; }\n/** Mouse aim on: the next press on the game view locks the pointer to it (Esc frees it). Off: frees it now. */\nfunction mouseAim(on) { MOUSEIN.aim = !!on; }"
+  },
+  {
+   "name": "CONTROLS",
+   "after": "MOUSEIN",
+   "depends": [
+    "MATH",
+    "SIXDOF",
+    "INPUT",
+    "MOUSEIN"
+   ],
+   "exports": [
+    "CONTROL_DEFAULTS",
+    "CONTROL_KINDS",
+    "CONTROL_NAMES",
+    "CTRL",
+    "controlsLoad",
+    "controlsSave",
+    "controlsReset",
+    "controlsSources",
+    "controlsFrame"
+   ],
+   "boundary": "controlsFrame(base, flying, dt) -> the input frame with the 3D mouse and the mouse added",
+   "stub": "/* Bindings: which hand movement or button does what, flying and driving. See CONTROLS_SPEC.md.\n   cfg.flight / cfg.drive: control -> [{ src, scale }]. A control's value = sum of source value x scale, clamped.\n   sens, dead, curve, isolate shape the 3D mouse's axes: gain, dead zone (share of travel), response exponent\n   (1 = linear), and how hard the weaker of slide-vs-tilt is held down (0 = not at all). mouseAim / aimSens = pointer-lock\n   aiming with the ordinary mouse (mouse.x, mouse.y) and its gain. */\nconst CONTROL_DEFAULTS = {\n  version: 1, sens: 1, dead: 0.08, curve: 1.6, isolate: 0.7, mouseAim: false, aimSens: 1,\n  flight: {\n    pitch: [{ src: 'puck.tiltBack', scale: 1 }, { src: 'mouse.y', scale: 1 }],                                              // rock back = nose up\n    yaw: [{ src: 'puck.twistRight', scale: 1 }, { src: 'puck.tiltRight', scale: 1 }, { src: 'mouse.x', scale: 1 }],\n    boost: [{ src: 'mouse.right', scale: 1 }, { src: 'puck.forward', scale: 1 }],                                            // push the cap forward = boost\n    slow: [{ src: 'puck.forward', scale: -1 }],                                                                             // pull it back = slow down\n    fire: [{ src: 'mouse.left', scale: 1 }, { src: 'puck.b1', scale: 1 }],\n    lookBack: [{ src: 'mouse.middle', scale: 1 }, { src: 'puck.b2', scale: 1 }],\n    pause: [{ src: 'mouse.fwd', scale: 1 }],\n  },\n  drive: {\n    steer: [{ src: 'puck.twistRight', scale: 1 }, { src: 'puck.tiltRight', scale: 1 }, { src: 'mouse.x', scale: 1 }],\n    throttle: [{ src: 'puck.tiltBack', scale: -1 }, { src: 'puck.forward', scale: 1 }],                                      // rock or push forward = go\n    brake: [{ src: 'puck.tiltBack', scale: 1 }, { src: 'puck.forward', scale: -1 }],\n    nitro: [{ src: 'mouse.left', scale: 1 }, { src: 'puck.b1', scale: 1 }],\n    handbrake: [{ src: 'mouse.right', scale: 1 }],\n    spikes: [{ src: 'mouse.middle', scale: 1 }],\n    camera: [{ src: 'mouse.wheelUp', scale: 1 }, { src: 'puck.b2', scale: 1 }],\n    mirror: [{ src: 'mouse.wheelDown', scale: 1 }],\n    reset: [{ src: 'mouse.back', scale: 1 }],\n    pause: [{ src: 'mouse.fwd', scale: 1 }],\n  },\n};\n// axis = -1..1, level = 0..1, hold = on above 0.5, tap = its name goes to INPUT.actions once per press\nconst CONTROL_KINDS = { pitch: 'axis', yaw: 'axis', steer: 'axis', throttle: 'level', brake: 'level', slow: 'level', boost: 'hold', fire: 'hold',\n  lookBack: 'hold', nitro: 'hold', handbrake: 'hold', spikes: 'tap', camera: 'tap', mirror: 'tap', reset: 'tap', pause: 'tap' };\n// the words the setup screen shows. src = a source moved its + way, neg = the same source with a negative scale; puck.b1..b8 read \"3D mouse button 1\"..\"8\"\nconst CONTROL_NAMES = {\n  flight: { pitch: 'Nose up / down', yaw: 'Turn', boost: 'Boost', slow: 'Slow down', fire: 'Fire', lookBack: 'Look behind', pause: 'Pause' },\n  drive: { steer: 'Steer', throttle: 'Throttle', brake: 'Brake', nitro: 'Nitro', handbrake: 'Handbrake / drift', spikes: 'Drop spike strip', camera: 'Change camera', mirror: 'Mirror', reset: 'Reset car', pause: 'Pause' },\n  src: { 'puck.right': '3D mouse: slide right', 'puck.forward': '3D mouse: push forward', 'puck.up': '3D mouse: lift', 'puck.tiltBack': '3D mouse: rock back', 'puck.tiltRight': '3D mouse: rock right', 'puck.twistRight': '3D mouse: twist right',\n    'mouse.left': 'Left click', 'mouse.middle': 'Middle click', 'mouse.right': 'Right click', 'mouse.back': 'Mouse back button', 'mouse.fwd': 'Mouse forward button', 'mouse.wheelUp': 'Wheel up', 'mouse.wheelDown': 'Wheel down', 'mouse.x': 'Mouse right', 'mouse.y': 'Mouse pulled back' },\n  neg: { 'puck.right': '3D mouse: slide left', 'puck.forward': '3D mouse: pull back', 'puck.up': '3D mouse: press down', 'puck.tiltBack': '3D mouse: rock forward', 'puck.tiltRight': '3D mouse: rock left', 'puck.twistRight': '3D mouse: twist left', 'mouse.x': 'Mouse left', 'mouse.y': 'Mouse pushed forward' },\n};\n// cfg = the bindings in use; lookBack = the look-behind control is held (flight only); src = the last controlsSources() result\nconst CTRL = { cfg: JSON.parse(JSON.stringify(CONTROL_DEFAULTS)), lookBack: false, src: {} };\n/** Read the saved bindings (localStorage 'phl.controls') over the defaults; a missing or broken save = the defaults. */\nfunction controlsLoad() { }\nfunction controlsSave() { }\n/** Back to CONTROL_DEFAULTS (a fresh copy), saved. */\nfunction controlsReset() { CTRL.cfg = JSON.parse(JSON.stringify(CONTROL_DEFAULTS)); }\n/** Poll both devices: { 'puck.tiltBack': -1..1, ..., 'puck.b1': 0 | 1, ..., 'mouse.left': 0 | 1, ..., 'mouse.wheelUp': 0 | 1, 'mouse.x': -1..1, 'mouse.y': -1..1 },\n    every id present whatever is plugged in. Also kept in CTRL.src. dt = seconds since the last call (default 1/60). */\nfunction controlsSources(dt) {\n  const P = sixdofPoll(), M = MOUSEIN, s = {};   // stub: no dead zone, curve, isolation, wheel or mouse aim yet\n  for (const g in P.axes) s['puck.' + g] = P.axes[g];\n  for (let i = 0; i < 8; i++) s['puck.b' + (i + 1)] = P.buttons[i] ? 1 : 0;\n  ['left', 'middle', 'right', 'back', 'fwd'].forEach((n, i) => { s['mouse.' + n] = M.buttons[i] ? 1 : 0; });\n  s['mouse.wheelUp'] = s['mouse.wheelDown'] = s['mouse.x'] = s['mouse.y'] = 0;\n  return (CTRL.src = s);\n}\n/** The frame pollInput() made, with the mice added: see \"controlsFrame\" in CONTROLS_SPEC.md. flying = SPACE.active. */\nfunction controlsFrame(base, flying, dt) { return base; }"
+  },
+  {
+   "name": "SPACE_RADAR",
+   "after": "SPACE_HUD",
+   "depends": [
+    "MATH",
+    "RULES",
+    "SPACE",
+    "SPACE_RIVALS"
+   ],
+   "exports": [
+    "RADAR_LOOK",
+    "buildSpaceRadar",
+    "spaceRadarFrame"
+   ],
+   "boundary": "spaceRadarFrame(now) -> the scope, the rear-threat arrows and the hit-direction flash",
+   "stub": "const RADAR_LOOK = { range: 900, size: 150 };   // metres from the scope's centre to its rim; px across\n/** Once, at boot: build <div id=\"spaceRadar\"> inside #stage, hidden until a flight starts. */\nfunction buildSpaceRadar() { }\n/** Every frame of a flight, after spaceHudFrame. now = performance.now() ms. */\nfunction spaceRadarFrame(now) { }"
+  },
+  {
+   "name": "CONTROLS_TABLE",
+   "after": "BUSTCARD",
+   "depends": [
+    "CONTROLS",
+    "SIXDOF",
+    "MOUSEIN",
+    "SHELL"
+   ],
+   "exports": [
+    "controlsTableBuild",
+    "controlsTableFrame"
+   ],
+   "boundary": "controlsTableBuild(host, mode) -> the binding rows for 'flight' | 'drive'",
+   "stub": "/** Fill `host` with one row per control of mode 'flight' | 'drive': name, live level, its bindings, add / reverse / remove. */\nfunction controlsTableBuild(host, mode) { }\n/** While the setup screen is open: src = controlsSources(). Lights the rows and runs \"press what you want\". */\nfunction controlsTableFrame(src) { }"
+  },
+  {
+   "name": "CONTROLS_CAL",
+   "after": "CONTROLS_TABLE",
+   "depends": [
+    "CONTROLS",
+    "SIXDOF",
+    "SHELL"
+   ],
+   "exports": [
+    "controlsCalBuild",
+    "controlsCalFrame"
+   ],
+   "boundary": "controlsCalBuild(host) -> the 3D-mouse calibration: make each movement, the map is learned",
+   "stub": "/** Fill `host` with the calibration-by-doing panel for the 3D mouse (six gestures, sixdofSetMap for each). */\nfunction controlsCalBuild(host) { }\n/** While the setup screen is open: watches SIXDOF.raw for the gesture being asked for. dt = seconds. */\nfunction controlsCalFrame(dt) { }"
+  },
+  {
+   "name": "CONTROLS_UI",
+   "after": "CONTROLS_CAL",
+   "depends": [
+    "CONTROLS",
+    "SIXDOF",
+    "MOUSEIN",
+    "SHELL",
+    "CONTROLS_TABLE",
+    "CONTROLS_CAL"
+   ],
+   "exports": [
+    "CONTROLSUI",
+    "buildControlsUi",
+    "controlsUiOpen",
+    "controlsUiFrame"
+   ],
+   "boundary": "controlsUiFrame(now) -> the controls setup screen's live meters, when it is open",
+   "stub": "const CONTROLSUI = { open: false, tab: 'flight' };\n/** Once, at boot: build <div id=\"controlsCard\"> inside #stage (hidden) and add a \"Controls\" button to the start and pause cards. */\nfunction buildControlsUi() { }\n/** Show or hide the setup screen. Closing saves the bindings. */\nfunction controlsUiOpen(on) { CONTROLSUI.open = !!on; }\n/** Every frame. Does nothing while the screen is closed. now = performance.now() ms. */\nfunction controlsUiFrame(now) { }"
+  }
+ ],
+ "orders": [
+  {
+   "id": "core",
+   "title": "Launch that clears the rig, and a throttle-down input",
+   "owns": [
+    "SPACE"
+   ],
+   "goal": "Two changes to SPACE, nothing else (its events, phases and state keys are other workers' contract). (1) THE LAUNCH. Today phase 'launch' flies the ship forward off the deck with ship.step(SPACE_LAUNCH, dt) and it goes straight through the cab. The road world is frozen during a flight (MAIN steps spaceStep instead of gameStep), so the rig is standing still. Replace the launch with a scripted move in road-world coordinates lasting cfg.launchTime seconds. Add liftTime to SPACE_DEFAULTS and lengthen the launch: launchTime 3.2, liftTime 1.3. For the first liftTime seconds the ship rises straight up from SPACE.from, with no movement along or across the rig, eased at both ends, to at least 9 m above from.y; the nose comes up a few degrees; engines idle (ship.boosting false, speed just the climb). From liftTime to launchTime the engines light (ship.boosting = true) and it accelerates away along from.psi, climbing all the way, to about 120 m/s with the nose 0.4 to 0.6 rad up; it never drops below the height the lift reached. Keep the ship's own fields true on every step, because the camera, the effects and the sound read them: x, y, z, yaw (= from.psi), pitch, roll (0), speed, vx, vy, vz, boosting. The path must work from `from` alone: tests call spaceEnter({ x: 0, y: 6, z: 0, psi: 0, speed: 24 }) with no rig anywhere. from is the middle of the trailer deck; a real rig's cab starts 7.5 m ahead of it, is 5 m long and its roof is 3.55 m above the road (the deck is 1.25 m above the road). The cut to space at the end of the launch stays exactly as it is. Hard check in the browser probe: wherever the ship's centre is over the cab (from 2 m behind it to 2 m past its nose, within 3 m of the rig's centre line) during the launch it is at least 7 m above the road. (2) THROTTLE DOWN. spaceInput(inp) reads one new optional field, inp.slow (0..1, missing = 0): throttle = 1 - 0.6 * clamp(slow, 0, 1). Boost still beats it (ShipSim already does that). The rest of the mapping stays. Update the header comment for both. SPACE is at about 1,675 tokens; the limit is 2,500.",
+   "reads": [
+    "SHIPSIM",
+    "RIGS",
+    "SPACE_VIEW",
+    "SPACE_FX",
+    "SPACE_AUDIO",
+    "MATH"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/CONTROLS_SPEC.md first, and SPACE_SPEC.md beside it for the flight's conventions. Names, parameters and object keys in the stubs and in the spec are the contract other workers are building against right now: add to them if you must, never rename or remove."
+  },
+  {
+   "id": "rivals",
+   "title": "Police that fight where you can see them",
+   "owns": [
+    "SPACE_RIVALS"
+   ],
+   "goal": "Police never leave the player's tail, so the player never sees who is shooting at him: the dogfight happens off screen. Make police fight in view. Mode 'police' only; racers must fly exactly as they do now. Each police ship runs a cycle: (a) ATTACK RUN: close from behind and fire, as now. (b) BREAK: once it is close (or has sat on the tail for some seconds), it boosts past the player to one side, 30 to 60 m off the player's line, and holds a place 150 to 400 m in front of the player and near the line of his nose for a few seconds, weaving a little: a target the player can see and shoot at. A ship ahead of the player does not fire (bolts leave along the nose, away from him). (c) EXTEND: it swings wide, lets the player go by, falls in behind and starts again. Stagger the three (seeded, by index) so they are not all in the same part of the cycle: usually one in front, one or two behind; never all three in front; somebody on the tail most of the time, since new rear-threat cues (another worker's) need something to show. The cycle must hold up when the player boosts, slows to 40% of cruise (a new throttle-down input), turns hard or flies the gates. Fairness: an autopilot that flies the gates at cruise without dodging must usually still be alive after 40 s against three police at default skill, and the police must still land some hits in that time. Hard check in the browser probe (/home/claude/labproj/foreman.probe.js, part 3: read it and run the same measurement yourself): in a 40 s fight on the default course with the player flying the gates and firing, a living police ship must be inside the 25 degree cone ahead of the player's nose and within 700 m for at least 2 s in total. Aim far higher, 8 s or more, and report your number. All of it seeded and repeatable, plain numbers in ship.ai, tunables in RIVAL_TUNE with a comment. SPACE_RIVALS is at about 1,570 tokens; the limit is 2,500.",
+   "reads": [
+    "SHIPSIM",
+    "SPACE",
+    "SPACE_COMBAT",
+    "SPACE_COURSE",
+    "MATH"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/CONTROLS_SPEC.md first, and SPACE_SPEC.md beside it for the flight's conventions. Names, parameters and object keys in the stubs and in the spec are the contract other workers are building against right now: add to them if you must, never rename or remove."
+  },
+  {
+   "id": "rigs",
+   "title": "Keep traffic out of the rigs for the whole run",
+   "owns": [
+    "RIGS"
+   ],
+   "goal": "During a run traffic drives into the rigs: rigsReset clears their lane once, nothing keeps it clear, and after about seven minutes there are cars sitting inside trailers and on ramps. Keep every civilian car out of every rig's footprint for the whole run, from rigsStep. Do what looks right from the driver's seat: a car coming up behind a rig in the rig's lane holds back behind the ramp at the rig's speed, leaving the ramp approach clear (about 25 m: the ramp is the player's way in, so a queue on it would spoil the level); a slower car the rig is catching is carried along ahead of it (matched to the rig's speed, a gap kept) rather than vanishing; re-placing a car (t.place, as rigsReset does) is the last resort, and never where the player could see it pop (keep well away from GAME.player, ahead or behind). Do not edit TRAFFIC: read it and use what its cars expose. If you have to set a field on a traffic car, name it in RIGS' header comment and make sure TRAFFIC's own update does not fight you (check by running, not by reading). Cars knocked loose in a crash (isFree) are not yours. Pursuers are not required. Hard check in the browser probe (/home/claude/labproj/foreman.probe.js, part 5: read it and run the same measurement yourself): eight minutes of gameStep on the convoy level with the player parked; once a second every car in GAME.traffic with isFree false is tested against every rig in the rig's own frame (rigsLocal): it fails if any car's centre is at f in [-rampLen, length + cab] and |l| < width / 2 + 0.6. Today that fails with 65 samples, the first at second 415. Run it for 20 minutes too and report both numbers. Cost: a level with no rigs must do no work, and the convoy level's check must stay cheap (it runs 120 times a second: no allocation in the loop). The scripted drive on the home level in the probe must not change by a digit. RIGS is at about 1,380 tokens; the limit is 2,500.",
+   "reads": [
+    "TRAFFIC",
+    "TRACK",
+    "GAME",
+    "GAMESTEP",
+    "ROAD",
+    "LEVEL_CONVOY",
+    "COLLIDE"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/CONTROLS_SPEC.md first, and SPACE_SPEC.md beside it for the flight's conventions. Names, parameters and object keys in the stubs and in the spec are the contract other workers are building against right now: add to them if you must, never rename or remove."
+  },
+  {
+   "id": "glue",
+   "title": "Wire the control layer and the radar into the main loop",
+   "owns": [
+    "MAIN",
+    "SHELL"
+   ],
+   "goal": "MAIN: (1) Input. While started and not paused: const inp = controlsFrame(pollInput(), SPACE.active, dtR). Otherwise the idle frame, as now. Everything downstream keeps using inp. (2) Boot, next to buildSpaceHud(): controlsLoad(); mouseBind($id('stage')); buildControlsUi(); buildSpaceRadar(); in that order. (3) Every frame: controlsUiFrame(now), always, beside updateHud(now); spaceRadarFrame(now) straight after spaceHudFrame(now) in flight. (4) window.__lab gains exactly these names (tests and the browser probe use them): SIXDOF, MOUSEIN, CTRL, CONTROL_DEFAULTS, CONTROLSUI, controlsFrame, controlsSources, controlsLoad, controlsSave, controlsReset, sixdofPoll, sixdofConnect, sixdofSetMap, sixdofResetMap, mouseBind, mouseTake, mouseAim, buildControlsUi, controlsUiOpen, controlsUiFrame, buildSpaceRadar, spaceRadarFrame, handleActions. SHELL: handleActions() must leave the parked car alone during a flight. While SPACE.active the road car's one-shots are taken off the queue and dropped: 'reset', 'spikes', 'camera', 'mirror', 'mode', 'scope'. 'pause', 'mute' and 'confirm' work as now. (Today R respawns the parked car and E drops a spike strip under it while the player is in space.) Check by running that Restart on the pause card still ends a flight cleanly. Nothing else changes in either module. The new modules are stubs in your copy of the file, so the game must run exactly as before with them: prove that with a run of the page, then with SIXDOF.sim = { axes: { twistRight: 1 } } confirm your wiring passes the frame through. MAIN is at about 1,480 tokens and SHELL at 1,595; the limit is 2,500 each.",
+   "reads": [
+    "CONTROLS",
+    "SIXDOF",
+    "MOUSEIN",
+    "CONTROLS_UI",
+    "SPACE_RADAR",
+    "INPUT",
+    "SPACE",
+    "SPACE_HUD",
+    "BUSTCARD"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/CONTROLS_SPEC.md first, and SPACE_SPEC.md beside it for the flight's conventions. Names, parameters and object keys in the stubs and in the spec are the contract other workers are building against right now: add to them if you must, never rename or remove."
+  },
+  {
+   "id": "ships",
+   "title": "Rival ships you can see against black, and one Studio warning",
+   "owns": [
+    "SHIPMESH",
+    "SPACE_FX"
+   ],
+   "goal": "(1) SHIPMESH. Police ships cannot be seen: near-black hulls on a black sky. Make every rival readable at fighting distance without losing the dark-interceptor look. Lift the police hull to a mid gunmetal with a lighter upper surface and bright edge trim that catches the scene's sun and fill light. Make the red and blue light bars bigger and brighter (colour above 1 so they bloom on the higher graphics settings): the alternating flash is how the player knows it is police. And for every ship that is not the player's, add a glint that keeps it visible when the model is only a few pixels: an additive, depth-tested THREE.Sprite child with sizeAttenuation off (a constant few pixels on screen), coloured by kind (police: flashing red / blue in step with the bars; racers: amber), so a ship 700 m away is a coloured point the eye can find. It must not turn a close ship into a blob: judge it at 60, 150, 400 and 700 m in screenshots, against the black sky and against the planet, and say in your report what you saw at each. Contract that stays: makeShipMesh(kind) returns a Group whose first four children are [hull, flame, redBar, blueBar] in that order (the bars only on police); add new children after them. poseShip(mesh, ship, t) sets position and rotation and must not touch mesh.scale: the camera module will scale the player's ship during the launch. Shared materials stay read-only for other modules. SHIPMESH is at about 2,075 tokens; the limit is 2,500. (2) SPACE_FX. The Studio dashboard shows a warning on this file: N is 'referenced but defined nowhere'. It is defined, but mid-list in `const F = SPACEFX, S = SPACE, L = SPACEFX_LOOK, N = SPACEFX_N, ...` in spaceFxFrame, and the Studio only recognises a name that directly follows const, let, var, function or class. Give N a declaration statement of its own, and do the same for any other single-letter or short name declared mid-list anywhere in your two modules that is also used in another function of the module. SPACE_FX is at 2,444 of 2,500 tokens: change nothing else there.",
+   "reads": [
+    "SPACE_VIEW",
+    "SPACE_SCENE",
+    "SPACE",
+    "SHIPSIM",
+    "KIT",
+    "WORLD",
+    "POST",
+    "GFX"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/CONTROLS_SPEC.md first, and SPACE_SPEC.md beside it for the flight's conventions. Names, parameters and object keys in the stubs and in the spec are the contract other workers are building against right now: add to them if you must, never rename or remove."
+  },
+  {
+   "id": "hud",
+   "title": "Crosshair on the guns, target brackets, rear-view tag",
+   "owns": [
+    "SPACE_HUD",
+    "STYLES_SPACE"
+   ],
+   "goal": "(1) TRUE AIM. The crosshair is pinned to the middle of the screen, but the chase camera looks over the ship, so bolts land 13 to 16% of the half-height below it at range. Put it where the guns point: every frame project the point 500 m ahead of the ship along ship.forward() through W.camera and place the crosshair there; hide it when that point is behind the camera. Prove it: fire, take a screenshot, and the bolt streaks must converge on the crosshair. (2) TARGET BRACKETS. Every living rival in front of the camera gets a small corner-bracket at its projected position with its distance in metres under it: police red, racers amber. A rival within gun range (COMBAT_DEFAULTS.boltSpeed x boltLife) and within a couple of degrees of the nose gets a brighter 'in sights' state. Pool the elements, move them with transforms; no allocation and no innerHTML per frame. (3) REAR VIEW. While CTRL.lookBack (CONTROLS) is true the camera looks backward (SPACE_VIEW will do that in the next wave; you draw after it, so W.camera is already turned): show a clear 'REAR VIEW' tag at top centre and hide the crosshair and the next-gate marker; brackets keep working, since they project through the camera. Test by setting CTRL.lookBack = true by hand. (4) CONTROLS REMINDER, if there is room: for the first 8 s of each flight one line at the bottom centre naming what is bound right now, built from CTRL.cfg.flight and CONTROL_NAMES when a 3D mouse is connected (SIXDOF.connected), e.g. 'Rock back: nose up - Left click: fire - Right click: boost - Middle click: look behind', and the keyboard wording otherwise (W/S nose down/up, A/D turn, Space fire, Shift boost: check INPUT and SPACE.spaceInput for what the keys really do). Drop this part first if you run short of tokens. Another worker is building a radar with rear-threat arrows as #spaceRadar in the bottom-left corner, arrows at the left, right and bottom screen edges: leave those free. SPACE_HUD is at about 1,845 tokens and STYLES_SPACE at 1,725; the limit is 2,500 each.",
+   "reads": [
+    "CONTROLS",
+    "SIXDOF",
+    "SPACE",
+    "SPACE_VIEW",
+    "SPACE_COMBAT",
+    "SHIPSIM",
+    "WORLD",
+    "STYLES_STAGE",
+    "MARKUP_STAGE",
+    "INPUT"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/CONTROLS_SPEC.md first, and SPACE_SPEC.md beside it for the flight's conventions. Names, parameters and object keys in the stubs and in the spec are the contract other workers are building against right now: add to them if you must, never rename or remove."
+  },
+  {
+   "id": "radar",
+   "title": "Radar, rear-threat arrows and hit direction",
+   "owns": [
+    "SPACE_RADAR",
+    "STYLES_RADAR"
+   ],
+   "goal": "The pilot cannot tell who is behind him. Build the awareness layer, shown only in flight: subscribe as SPACE_HUD does ('spaceStart' shows it, 'spaceExit' hides it; it may stay hidden during phase 'launch'). buildSpaceRadar() creates <div id=\"spaceRadar\"> inside #stage, hidden. spaceRadarFrame(now) draws: (1) THE SCOPE, bottom-left corner, about RADAR_LOOK.size px across: the player at the centre with the nose up; every living rival a blip at its bearing and distance in the ship's own frame (ahead = up, the pilot's right = right), held at the rim beyond RADAR_LOOK.range; police red, racers amber; the next gate a cyan mark. Show height too (a rival well above or below the ship's level): a stem, a size change or a caret, your choice, say which. Range rings and a forward wedge help the eye. (2) THREAT CUES that work without looking at the scope: when a living police ship is behind the player (more than 90 degrees off the nose) within range, an arrow at the screen edge on the side it is on (left edge, right edge, bottom centre for dead astern), stronger the closer it is. When that ship has the player in its sights (the player within RIVAL_DEFAULTS.fireRange and within a few degrees of its nose) the arrow pulses and a short plain word shows: BEHIND YOU. (3) HIT DIRECTION: on 'shipHit' where e.ship is the player, flash an arc toward where the shot came from (e.by, the firing ship) on the scope rim and at the matching screen edge for about 0.6 s. One canvas for the scope and a few fixed elements for the cues; no allocation per frame; sharp on high-DPI screens; pointer-events none on all of it (mouse buttons fly the ship). Honour prefers-reduced-motion for the pulsing. LEFT AND RIGHT: in this game's right-handed world the pilot's right is -x at yaw 0 (see the SIGNS note in SHIPSIM). Get it the right way round and prove it: place a rival on a known side (set its x, y, z by hand in a test), take a screenshot, and check the blip and the arrow are on that side, and that the same rival ahead-right shows up on the right half of the 3D view. Screen layout: the flight HUD panel is top-left, the crosshair and target brackets are SPACE_HUD's, a 'REAR VIEW' tag sits top-centre while the player looks behind, a controls reminder line sits at bottom centre for the first seconds, the player's ship fills the lower middle of the view, the Menu button is top-right. By the time you start, the first wave is merged: MAIN calls buildSpaceRadar() at boot and spaceRadarFrame(now) every flight frame, police now break past the player and come round again, and the HUD is as described. All your CSS goes in STYLES_RADAR.",
+   "reads": [
+    "SPACE_HUD",
+    "STYLES_SPACE",
+    "STYLES_STAGE",
+    "MARKUP_STAGE",
+    "SPACE",
+    "SHIPSIM",
+    "SPACE_RIVALS",
+    "SPACE_COMBAT",
+    "RULES",
+    "SPACE_VIEW",
+    "MAIN"
+   ],
+   "after": [
+    "glue",
+    "rivals",
+    "hud"
+   ],
+   "notes": "Read /home/claude/labproj/CONTROLS_SPEC.md first, and SPACE_SPEC.md beside it for the flight's conventions. Names, parameters and object keys in the stubs and in the spec are the contract other workers are building against right now: add to them if you must, never rename or remove."
+  },
+  {
+   "id": "sixdof",
+   "title": "Read the 3D mouse; keep it out of the gamepad code",
+   "owns": [
+    "SIXDOF",
+    "INPUT"
+   ],
+   "goal": "SIXDOF: read a 3Dconnexion 3D mouse. Keep every name and shape in the stub, and keep the stand-in (SIXDOF.sim) behaving exactly as the stub does: other workers are testing against it now. Add the real device behind it. WEBHID (the main route): SIXDOF.supported = 'hid' in navigator. sixdofConnect(), which the setup screen calls straight from a click: navigator.hid.requestDevice({ filters: [{ vendorId: 0x256f }, { vendorId: 0x046d, usagePage: 1, usage: 8 }] }); open every device it returns (a wireless receiver can expose several) and listen for 'inputreport'. The first sixdofPoll() also tries navigator.hid.getDevices() once, which needs no click, to reopen a device the player granted before; listen for the hid 'connect' and 'disconnect' events too. Reports: id 1 = translation as three little-endian int16, or all six axes when 12 or more bytes arrive; id 2 = rotation as three int16; id 3 = buttons as a bit field, bit 0 = button 1 (read however many bytes arrive, up to 32 buttons). Other report ids are ignored. Scale: about +-350 at full travel, so divide by 350 and clamp to +-1; if a larger value ever arrives grow the divisor to the largest seen, so no model saturates early. raw = [Tx, Ty, Tz, Rx, Ry, Rz]. On 'disconnect' zero everything: a pulled plug must not leave the ship turning. GAMEPAD (the fallback, when no HID device is open): look through navigator.getGamepads() for a pad where sixdofIsPuck(gp); raw = its first six axes, buttons = its buttons, via 'gamepad'. sixdofIsPuck(gp) goes by gp.id: the names 3Dconnexion, SpaceMouse, SpaceNavigator, SpacePilot, SpaceExplorer, Spaceball; vendor 256f; or vendor 046d with a product id from c603 to c6ff (Chrome writes 'Vendor: 046d Product: c626', Firefox '046d-c626-...'). It must never be true for an ordinary controller: Logitech gamepads are vendor 046d too (products c2xx), and the player has an Xbox pad plugged in. MAP: axes[g] = raw[map[g][0]] * map[g][1]. sixdofSetMap saves the map in localStorage 'phl.sixdof'; load it at start-up, ignoring a broken save; sixdofResetMap goes back to SIXDOF_MAP and removes the save. The default map is the lead's best reading of public notes on the HID frame (X right, Y toward the user, Z down, rotations right-handed about those) and is unverified: the setup screen's calibration is the real answer, so do not spend time second-guessing it. No dead zone or curve here (CONTROLS shapes the values); only take out sensor noise: |v| < 0.02 reads 0. Everything guarded: no navigator.hid, a refused permission, a chooser the player cancels, a throwing getGamepads or localStorage: SIXDOF just stays disconnected and sixdofPoll never throws. No hardware here, so test with fakes in the page: a fake navigator.hid whose requestDevice/getDevices return objects that fire 'inputreport' with real DataViews (split reports, a 12-byte report 1, a button report, a value of 500), and a fake navigator.getGamepads returning a 3D-mouse id next to an Xbox id. Show in your report that each parses to the right raw values. INPUT: pollInput() uses the first connected pad, whatever it is. With a 3D mouse listed as a gamepad next to a real controller it can pick the 3D mouse and steer the car from its slide axis, and ignore the real controller. Skip every pad where sixdofIsPuck(gp) and, among the rest, prefer one whose mapping is 'standard'. Nothing else in INPUT changes: its output for keyboard, pad and touch must stay identical (the scripted drive in the browser probe checks). INPUT is at about 1,125 tokens; the limit is 2,500 per module.",
+   "reads": [
+    "CONTROLS",
+    "MATH",
+    "MOUSEIN",
+    "CONTROLS_UI",
+    "CONTROLS_CAL"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/CONTROLS_SPEC.md first, and SPACE_SPEC.md beside it for the flight's conventions. Names, parameters and object keys in the stubs and in the spec are the contract other workers are building against right now: add to them if you must, never rename or remove."
+  },
+  {
+   "id": "mouse",
+   "title": "The ordinary mouse as a game controller",
+   "owns": [
+    "MOUSEIN"
+   ],
+   "goal": "Implement MOUSEIN to the stub and the spec. Use pointer events with pointerType 'mouse' only: touch and pen belong to INPUT's on-screen pads. GAME PRESSES: buttons[i] goes true only when the press began on the game view: root's canvases and the passive read-outs over them. Never when it began inside a button, link, input, select, label, a card (#startCard, #pauseCard, #bustCard, and #controlsCard, which another worker is adding), #stageBtns, #touch, #scopeWrap, the test UI or the tuning panel. Read MARKUP_STAGE and STYLES_STAGE to see what sits over the view, and write the rule so that a card added later is excluded without anyone remembering to list it (for instance anything interactive, anything with class 'card', and anything inside an element marked data-ui: document the rule in the header for whoever adds the next overlay). any[i] follows every press, anywhere on the page. RELEASES are listened for on window, so a button let go outside the view still clears; blur, visibilitychange to hidden and pointercancel clear everything. BROWSER DEFAULTS to stop, on the game view only: the context menu (right click is a control); middle-press autoscroll on Windows (preventDefault on the press); the mouse's back and forward buttons navigating the page (buttons 3 and 4: preventDefault on mousedown, mouseup and auxclick); wheel scrolling and ctrl+wheel zooming of the page (a non-passive wheel listener with preventDefault). A 3D mouse's own driver often sends wheel events to the browser, so the wheel rule matters twice. But a wheel over something scrollable inside the view (the controls card will scroll) must scroll it as normal, and the context menu must still work outside the game view. WHEEL: gathered as whole notches whatever the deltaMode (a notch of a normal wheel is +-1; a smooth-scrolling device accumulates until a notch's worth has gone by); + = rolled away from the player. POINTER LOCK: with MOUSEIN.aim true, a game press on the view asks for pointer lock on root (swallow a rejected promise); MOUSEIN.locked follows document.pointerLockElement; movementX / movementY add into dx / dy only while locked (dy + = the mouse pulled toward the player); mouseAim(false) leaves the lock. mouseBind(root) twice must not listen twice. Test with real synthetic events in the page (dispatch PointerEvents and WheelEvents at the elements a player would hit: the canvas, the Resume button, the Menu button, a card) and report the table of what counted and what did not. Aim for under 1,200 tokens.",
+   "reads": [
+    "MARKUP_STAGE",
+    "STYLES_STAGE",
+    "MARKUP_PANEL",
+    "INPUT",
+    "CONTROLS",
+    "SHELL"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/CONTROLS_SPEC.md first, and SPACE_SPEC.md beside it for the flight's conventions. Names, parameters and object keys in the stubs and in the spec are the contract other workers are building against right now: add to them if you must, never rename or remove."
+  },
+  {
+   "id": "bindings",
+   "title": "The binding layer",
+   "owns": [
+    "CONTROLS"
+   ],
+   "goal": "Implement CONTROLS to the spec and the stub's comments. The stub's data (CONTROL_DEFAULTS, CONTROL_KINDS, CONTROL_NAMES) is the contract: do not change a default binding. controlsSources(dt): poll sixdofPoll(), MOUSEIN.buttons and mouseTake() into the full source map; every id present always. Shape the 3D mouse's six axes here, in this order: dead zone cfg.dead (re-scaled, so travel just past it starts from 0 and full travel is still 1); curve sign(v) * |v| ^ cfg.curve; gain cfg.sens; clamp to +-1; then isolation: with T the largest magnitude among right / forward / up and R the largest among tiltBack / tiltRight / twistRight, every axis of the weaker group is multiplied by 1 - cfg.isolate * (1 - weak / strong). (A hand that rocks the cap also slides it a little; this keeps a rock from firing whatever is bound to a slide.) mouse.wheelUp / mouse.wheelDown are 1 for the one call in which a notch arrived. mouse.x / mouse.y are 0 unless cfg.mouseAim and MOUSEIN.locked: then a virtual stick, stick += pixels * cfg.aimSens / 300, kept inside +-1, easing back to 0 at about 2.5 per second; mouse.y + = the mouse pulled toward the player. controlsFrame(base, flying, dt): exactly as the spec's 'controlsFrame' section. Never change base; return a new object with all five base keys (and slow when flying). With nothing bound active, the numbers returned equal base's. 'hold' controls are on above 0.5. 'tap' controls push their name to INPUT.actions once, on the rising edge, for the mode in use (cfg.flight when flying, cfg.drive otherwise); a button already held when the mode changes must not fire the other mode's tap. CTRL.lookBack is only ever true while flying. A source id that no longer exists in a saved binding is ignored, not an error. controlsLoad(): localStorage 'phl.controls' as JSON over a fresh copy of the defaults, so a save that lacks a newer control still works; a save with a different version is dropped; then mouseAim(cfg.mouseAim). controlsSave() writes it. controlsReset() = a fresh copy of the defaults, saved. Storage can throw (private windows, some file:// set-ups): catch it everywhere. The browser probe (/home/claude/labproj/foreman.probe.js, the 'controls' block: read it) drives all of this through SIXDOF.sim and MOUSEIN.buttons; make every line of it that depends only on your module pass, and say which lines wait on other workers (SPACE's new throttle-down, MAIN's wiring). No allocation per frame beyond the returned frame and the source map (reuse the map object if you can do so safely: CTRL.src readers only read). Aim for under 2,200 tokens.",
+   "reads": [
+    "SIXDOF",
+    "MOUSEIN",
+    "INPUT",
+    "SPACE",
+    "MATH",
+    "CONTROLS_UI",
+    "CONTROLS_TABLE"
+   ],
+   "after": [],
+   "notes": "Read /home/claude/labproj/CONTROLS_SPEC.md first, and SPACE_SPEC.md beside it for the flight's conventions. Names, parameters and object keys in the stubs and in the spec are the contract other workers are building against right now: add to them if you must, never rename or remove."
+  },
+  {
+   "id": "controls-ui",
+   "title": "The controls setup screen",
+   "owns": [
+    "CONTROLS_UI",
+    "CONTROLS_TABLE",
+    "CONTROLS_CAL",
+    "STYLES_CONTROLS"
+   ],
+   "goal": "Build the screen where the player sets up a 3D mouse and an ordinary mouse. Nobody has tested the real device, so this screen is what makes the feature usable: someone who has never seen it must be able to plug in, press Connect, make six movements when asked, and fly. Plain words throughout; say '3D mouse', never 'puck', 'HID' or 'axis 3'. buildControlsUi(), once at boot: creates <div id=\"controlsCard\" hidden> inside #stage in the look of the pause card (STYLES_STAGE's .card, .go, .seg, .modeRow), scrolling inside itself when taller than the view, and marked data-ui so the mouse module never treats a click on it as a game press. Adds a 'Controls' button (class 'go alt') to the start card and to the pause card's .cardBtns; both open it with controlsUiOpen(true). A 'Done' button and Esc close it (closing calls controlsSave()). It must also close itself if the game is running (APP.started && !APP.paused), since Esc on the pause card resumes the game. Top to bottom: (1) DEVICES (CONTROLS_UI). A status line for the 3D mouse: its name and how it is read, or 'not connected'; when !SIXDOF.supported and nothing is connected: 'This browser cannot read a 3D mouse directly. Use Chrome or Edge.' A 'Connect 3D mouse' button that calls sixdofConnect() directly inside the click handler (the browser requires that) and then refreshes. Live meters: six bars centred on zero for SIXDOF.axes, labelled slide right, push forward, lift, rock back, rock right, twist right; lamps for the 3D mouse's buttons and for the five mouse buttons (MOUSEIN.any). One line of help: 'If moving the 3D mouse scrolls the page or opens menus, its own driver is also acting on the browser: switch that off for this browser in the 3Dconnexion settings.' (2) SET UP 3D MOUSE (CONTROLS_CAL): calibration by doing. Six steps, one per gesture, each with one plain instruction ('Rock the top of the cap back toward you, and hold') and a small drawing of the movement (CSS or inline SVG). A step completes when one raw axis (SIXDOF.raw) has stayed the largest and beyond 0.45 for 0.3 s: then sixdofSetMap(gesture, index, sign). If that raw axis was already taken by an earlier step in this pass, say so ('That looks like the same movement as rock back. Try again.') and wait. Skip step, Cancel, and 'Back to factory setting' (sixdofResetMap()). When done: 'Done. Check the bars above move the way their labels say.' (3) BINDINGS (CONTROLS_TABLE). Two tabs, Flying and Driving. One row per control in the order of CONTROL_NAMES[mode]: its name; a live level or lamp showing the control's value now; a chip per binding in plain words from CONTROL_NAMES.src, or .neg when the scale is negative (an 'axis' control bound to a 3D-mouse axis reads both ways: 'rock back / forward'); on each chip a reverse button (scale x -1) and a remove button; and 'Add': 'Move or press what you want now', which captures whichever of controlsSources() or MOUSEIN.any changes most within 5 s (ignoring the click that started it until every button is up), with scale = the sign of the movement, so the way the player moved becomes the control's + direction; Esc cancels. (4) OPTIONS (CONTROLS_UI): sensitivity (cfg.sens, 0.3 to 2.5), dead zone (cfg.dead, 0 to 0.3), response curve (cfg.curve, 1 to 3), 'keep slide and tilt apart' (cfg.isolate, 0 to 1), mouse aim on / off (cfg.mouseAim, and call mouseAim()) with its sensitivity (cfg.aimSens), each with a few words saying what it does; 'Reset everything to defaults' (controlsReset(), then rebuild). controlsUiFrame(now): nothing while closed. While open: controlsSources() once, update meters, lamps and row levels by changing styles and text, never by rebuilding the card, and call controlsTableFrame(src) and controlsCalFrame(dt). No innerHTML with anything that is not a literal. Every control reachable by keyboard with a visible focus ring; labels tied to their inputs; honours prefers-reduced-motion. It must fit and scroll on a 1280 x 720 view and on a narrow one (about 400 px wide). By the time you start, the first wave is merged: MAIN calls buildControlsUi() at boot and controlsUiFrame(now) every frame, window.__lab carries SIXDOF, MOUSEIN, CTRL, CONTROLSUI, controlsUiOpen, controlsSources and the rest, and SIXDOF, MOUSEIN and CONTROLS are the finished modules, not stubs: read them. Test with the stand-in device (__lab.SIXDOF.sim = { raw: [0, 0, 0, 0.9, 0, 0] } for calibration, { axes: { tiltBack: 1 } } for meters and bindings) and with real synthetic clicks and pointer events on your own buttons. Take screenshots of every state (devices with and without a device, a calibration step waiting and one completed, both tabs, add-capture, the options, the narrow layout) and look at each one. Three JS modules of 2,500 tokens each and STYLES_CONTROLS for all the CSS: split the work so none runs over.",
+   "reads": [
+    "CONTROLS",
+    "SIXDOF",
+    "MOUSEIN",
+    "SHELL",
+    "BUSTCARD",
+    "MARKUP_STAGE",
+    "STYLES_STAGE",
+    "STYLES_BASE",
+    "STYLES_PANEL",
+    "INPUT",
+    "MAIN"
+   ],
+   "after": [
+    "glue",
+    "bindings",
+    "sixdof",
+    "mouse"
+   ],
+   "notes": "Read /home/claude/labproj/CONTROLS_SPEC.md first, and SPACE_SPEC.md beside it for the flight's conventions. Names, parameters and object keys in the stubs and in the spec are the contract other workers are building against right now: add to them if you must, never rename or remove."
+  },
+  {
+   "id": "view",
+   "title": "The new launch on camera, and a rear view",
+   "owns": [
+    "SPACE_VIEW"
+   ],
+   "goal": "Two changes to SPACE_VIEW. (1) THE LAUNCH SHOT. SPACE's launch is new (read its code as it is now): the ship rises straight up off the trailer deck for SPACE.cfg.liftTime seconds with engines idle, then lights up and climbs away over the cab until cfg.launchTime; the rig stands still throughout, because the road world is frozen during a flight. Frame it so both halves read: the lift, with the rig and the rising ship in frame, and the departure, the camera following the ship up and away and closing in. During the lift the player's ship unfolds: its mesh scale goes from about 0.3 (the full ship is 9 m across and the trailer is 2.6 m wide, so at full size it hangs over both sides) to 1 by the end of the lift, eased. In every other phase the scale is exactly 1: set it every frame (poseShip leaves scale alone). Look at frames from the start, the middle and the end of the lift and from the departure, on the real convoy level after driving up a ramp, and adjust until the ship is in frame and clear of the rig in all of them. (2) REAR VIEW. While CTRL.lookBack (CONTROLS; add it to your Depends) is true in phases fly, won and lost, the camera looks backward: placed ahead of and a little above the ship, looking back along -forward, so the ship's nose sits in the lower part of the frame and whatever is behind fills the view. Cut to it at once and cut back on release (a held button is a glance, not a camera move); keep the chase camera's spring state while looking back so the forward view resumes where it was. No speed blur in the rear view. Test it by setting CTRL.lookBack by hand with police behind: they must be visible. SPACE_VIEW is at about 1,925 tokens; the limit is 2,500, so make room by tightening what is there if you need it. Nothing about the chase camera's feel in normal flight changes.",
+   "reads": [
+    "SPACE",
+    "CONTROLS",
+    "SHIPMESH",
+    "RIGS",
+    "RIGMESH",
+    "SPACE_SCENE",
+    "SPACE_FX",
+    "SPACE_HUD",
+    "VIEW",
+    "CAMERA",
+    "WORLD",
+    "POST"
+   ],
+   "after": [
+    "core"
+   ],
+   "notes": "Read /home/claude/labproj/CONTROLS_SPEC.md first, and SPACE_SPEC.md beside it for the flight's conventions. Names, parameters and object keys in the stubs and in the spec are the contract other workers are building against right now: add to them if you must, never rename or remove."
+  }
+ ]
+}

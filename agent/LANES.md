@@ -1,5 +1,10 @@
 # Lanes: several sessions working at once
 
+**Superseded on 2026-12-07** (Adam: one lead and Opus workers, the foreman way:
+`LANTERN_LEAD.md`). The lanes' branches were dropped and their scheduled tasks
+are paused. A session started as a lane that reads this stops and says so. What
+follows is kept for the record.
+
 Adam, 2026-11-30: "What would build out the capability the most in every
 direction the fastest before the freeze is my concern", and: "can you
 automate the lane rule process so I can just run a script ... that runs three
