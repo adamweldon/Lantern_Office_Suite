@@ -1,5 +1,3 @@
-IN PROGRESS since 2026-12-07T19:28Z
-
 # 2026-12-07: the engine build on its way into the repository (wip)
 
 **Finished in 1.24.47** (`agent/reports/2026-12-07-1.24.47.md`). What follows is as it was written before. This branch (`wip-2026-12-07-engine`) holds Lantern 1.24.46 with
