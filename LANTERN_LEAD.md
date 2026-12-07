@@ -153,7 +153,9 @@ the engine's Jobs 1 to 16). On `wip-2026-12-07-engine`:
   AI_WEBGPU_ROUTE, AI_PANEL_GPU, LIBRARY_STARTER in the classic one) and
   AI_APP changed. Site and bundle built again; the bundle is Adam's file byte
   for byte. The three quick gates pass. The foreman kit, the specs, the
-  config and the probe are in; `foreman init` runs from the root.
+  config and the probe are in; `foreman init` runs from the root and its
+  browser run passes (ready, no console errors, no probe failure; about six
+  minutes on a software GPU).
 - **Not done:** the whole `npm test` (never run on this build: expect suites
   that count modules, apps or tiles, and the site and zip suites, to need a
   look); the version bump to 1.24.47; the changelog entry (what was seen,

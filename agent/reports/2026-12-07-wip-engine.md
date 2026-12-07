@@ -35,9 +35,11 @@ what it needs carried by the foreman's pack.
   `foreman.config.json`, `foreman.probe.js`, the job's plan as
   `agent/orders/2026-12-07-engine16.json`, and `LANTERN_LEAD.md`.
   `node tools/foreman.mjs init Lantern_Office_Suite.html` was started from the
-  root and printed its map (15 layers, 649 modules); its
-  browser baseline (the probe, on a software GPU) was still running when this
-  was pushed.
+  root and printed its map (15 layers, 649 modules); then
+  loaded the page in a browser: ready, no console errors, and the probe's five
+  areas (suite, llm, route, panel, library) recorded with no failure, in 365
+  seconds on a software GPU. So the engine's own checks pass on the bundle the
+  repository builds.
 - `CLAUDE.md`: "The foreman way" in place of the lanes, "The built-in engine",
   the ES5 rule said to be the classic script's. `agent/LANES.md` marked
   superseded. The queue and the questions.
