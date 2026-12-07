@@ -3,6 +3,19 @@
 Only what he alone can answer. Newest first. Remove a question when he has
 answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
 
+0. **One starter, one engine at a time (2026-12-07): five calls before it is built.** From the
+   draft plan (`agent/orders/draft-2026-12-08-one-starter.md`, section 6). (a) On a Mac or
+   Linux, should the starter ever choose the built-in engine by itself (a Mac's server
+   already uses its GPU), or always the server there, with the switch explained in words?
+   Proposed: the server. (b) When you choose the built-in engine, may the starter stop the
+   kit's server by itself (only the llama-server run from the stick's own folder), or ask
+   first? Proposed: it stops it, as you said "drop one and start the other". (c) Which
+   model is "the more powerful model" for the server: the one the launcher picks today by
+   the computer's memory (35B from 28 GB, 9B from 16 GB), or the largest that fits even
+   when slow? (d) May a page opened as a file ask 127.0.0.1:8080 once when it opens, so it
+   keeps its own engine off while the kit's server is running? Without that, a page opened
+   by hand beside a running server can still load a second model. (e) How the new section
+   of the AI tile looks and reads: yours to judge when it is built.
 1. **Lanes and the hold-out (2026-11-30): ten calls.** (a) Three lanes and an
    integrator run as scheduled tasks from tonight (`agent/LANES.md`): each lane once a
    night, the integrator each morning. Is once a night right, or more often, or only when

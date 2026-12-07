@@ -19,9 +19,15 @@ chat "send me the capability list").
 One line each: the date, the version, the tile, what a person can do now, and
 how the AI reaches it ("by hand only" when it cannot yet).
 
+- 2026-12-07, 1.24.47, AI: Lantern answers with no server and no program to install: point the AI tile at a folder of Qwen3.5 model files (GGUF), or pick the files, and the page runs the model on the computer's GPU, also when the page is opened as a file (Chrome or Edge). The AI: every AI feature can use it, as the engine "Built-in (GPU)" (`Lantern.ai` "webgpu", `Lantern.llm`).
+- 2026-12-07, 1.24.47, AI: a section "Built-in engine (this page, GPU)" in the AI tile: add a models folder, check the computer and load the best model that fits, choose another, set how much it remembers (the context), load now, unload to free the GPU; and a fourth choice of engine, "Built-in (GPU)". By hand only.
+- 2026-12-07, 1.24.47, AI and Chat: a model loaded with its image reader (mmproj file) reads pictures in the page, with no server. The AI: the same route as any picture given to Chat.
+- 2026-12-07, 1.24.47, the library: a page opened as a file offers a small Windows starter ("Start Lantern.bat") that starts the offline library and opens Lantern, and looks for the library only when asked or once it has answered. By hand only.
+- 2026-12-07, 1.24.47, for whoever builds Lantern: `npm test` now runs the page in a browser with a tiny model on a software GPU and holds 111 facts of the engine, the AI tile and the starter (`tests/foreman_probe.js`).
+
 (Starts with 1.24.47. Everything before it is in `CHANGELOG.md`; bringing
 that history here, one line a capability from 1.24.0 on, is a job for a
-worker: the queue.)
+worker: the queue, item 5.)
 
 ## Every tile, and what it is weighed against
 

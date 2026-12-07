@@ -10,11 +10,11 @@ publishes; Opus workers do the orders inside its session (`LANTERN_LEAD.md`,
 `tools/PLAYBOOK.md`). What is below is still the order of the work; a "lane"
 in it now means a kind of order.
 
-0. **Job zero: the engine build becomes 1.24.47** (`LANTERN_LEAD.md`, "Job
-   zero"; branch `wip-2026-12-07-engine`). Lantern's own engine, built by
-   Adam with Opus and the foreman, is in the source and the quick gates
-   pass; the whole `npm test`, the version, the changelog and a suite that
-   runs the foreman's probe are still to do.
+0. **Done in 1.24.47: job zero, the engine build** (`agent/reports/2026-12-07-1.24.47.md`).
+   The whole `npm test` passes on it (199 suites, one of them the foreman's
+   probe, `tests/foreman_probe.js`). Left for item 1: the two starters, and
+   both engines able to be loaded at once. The kit's scripts and README still
+   describe a model server.
 1. **One starter, and one engine at a time** (Adam, 2026-12-07; his words
    are in `CLAUDE.md`, "The built-in engine"). The starter the page offers
    assesses the computer and starts the best available: the built-in engine
@@ -35,6 +35,13 @@ in it now means a kind of order.
    which already chooses a model by what the computer has. The repository's
    `Start Lantern (Windows).bat` and the engine's "Start Lantern.bat" become
    one; Mac and Linux get the same.
+   **A sub-lead's draft plan** (Opus, 2026-12-07, not yet checked by a lead or
+   tried by `foreman plan`): `agent/orders/draft-2026-12-08-one-starter.md`:
+   what exists with line numbers, sixteen decisions to fix, six orders (four
+   on new small modules, two on the kit's scripts, which the foreman does not
+   see), the checks to write first, what cannot be tested without Windows or
+   a GPU. Five questions in it are Adam's (`agent/QUESTIONS.md`, 0): the
+   orders that do not hang on them can start without him.
 2. **The split: every module of Lantern's own under 2,500 tokens** (Adam,
    2026-12-07: "split everything up into smaller than 2500 ... per module
    with the emergent behavior rule enforced for all"). 227 of 588 are over,
