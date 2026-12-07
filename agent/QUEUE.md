@@ -20,13 +20,19 @@ in it now means a kind of order.
    assesses the computer and starts the best available: the built-in engine
    with a model that fits the GPU's memory, else the kit's server with the
    larger model. The AI tile's setup switches between them, and one is
-   dropped before the other starts. To be worked out in the plan, before any
-   order: **a page cannot start or stop a program.** It can unload its own
-   engine (`Lantern.llm.unload()`); starting or stopping the server needs
-   the starter, or something of the kit's that stays running and that the
-   page asks (the kit already has a watcher and a launcher that chooses a
-   model by what the computer has: read them first). If that means a small
-   helper left running, say so to Adam before building it. The repository's
+   dropped before the other starts. **A page cannot start or stop a
+   program**, and Adam settled how that is met (2026-12-07): "the html
+   prompts the user to download the .bat file as when necessary with
+   instructions as such ... Then the user can just double click the .bat".
+   So nothing is left running in the background: the page unloads its own
+   engine itself (`Lantern.llm.unload()`), and whenever a program has to be
+   started or stopped (the server, the library) it says so in plain words
+   and offers the starter, which a person double-clicks. The starter does
+   the assessing and the starting and stopping. For the plan: how the
+   starter learns what the person chose in the AI tile (the page writes the
+   starter it offers, as LIBRARY_STARTER does, or opens with a word in its
+   address as `?library=local` does), and read the kit's existing launcher,
+   which already chooses a model by what the computer has. The repository's
    `Start Lantern (Windows).bat` and the engine's "Start Lantern.bat" become
    one; Mac and Linux get the same.
 2. **Split the modules the AI work lives in**, so that several workers can

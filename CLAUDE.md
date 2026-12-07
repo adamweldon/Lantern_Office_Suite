@@ -584,6 +584,10 @@ through `Lantern.llm` and the engine named "webgpu" in `Lantern.ai`.
   else the kit's server (llama.cpp's llama-server; "ollama" is his word for
   it) with the larger model. The AI tile's setup lets a person switch. One
   is dropped before the other starts: never both loaded.
+  A page cannot start or stop a program, so nothing is left running to do
+  it: the page says when the starter is needed and offers it, and a person
+  double-clicks it (Adam, 2026-12-07: "the html prompts the user to
+  download the .bat file as when necessary with instructions").
 - **Numbers for both engines are kept, to compare** (Adam, 2026-12-07: "we
   should keep data for both to compare"): the built-in engine on his GPU and
   the server on a CPU. Every run says which engine answered.
