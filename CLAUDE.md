@@ -570,6 +570,23 @@ through `Lantern.llm` and the engine named "webgpu" in `Lantern.ai`.
   say which engine a number came from.
 - The offline library is started by a small starter of its own
   (LIBRARY_STARTER), as no model server starts it now.
+- **One starter, and one engine at a time** (Adam, 2026-12-07): "when started
+  we need the .bat file (the one the html proposes as a download for the
+  user) to handle assessing the system and starting the best available ...
+  (direct html to gpu call for a model that fits on nvidia is faster than
+  the server but is limited to the gpu memory so we would want to be able to
+  switch to the slower running more powerful model using the ollama server
+  as a backup) with the user having the option in setup AI tile to switch
+  between them - We do not want to run both at the same time as that would
+  slow the system down so the system needs to drop one and start the other".
+  So: the starter the page offers looks at the computer and starts the best
+  it can run: the built-in engine with a model that fits the GPU's memory,
+  else the kit's server (llama.cpp's llama-server; "ollama" is his word for
+  it) with the larger model. The AI tile's setup lets a person switch. One
+  is dropped before the other starts: never both loaded.
+- **Numbers for both engines are kept, to compare** (Adam, 2026-12-07: "we
+  should keep data for both to compare"): the built-in engine on his GPU and
+  the server on a CPU. Every run says which engine answered.
 
 ## The queue and the reports
 

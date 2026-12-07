@@ -15,10 +15,36 @@ in it now means a kind of order.
    Adam with Opus and the foreman, is in the source and the quick gates
    pass; the whole `npm test`, the version, the changelog and a suite that
    runs the foreman's probe are still to do.
-1. **Split the modules the AI work lives in**, so that several workers can
+1. **One starter, and one engine at a time** (Adam, 2026-12-07; his words
+   are in `CLAUDE.md`, "The built-in engine"). The starter the page offers
+   assesses the computer and starts the best available: the built-in engine
+   with a model that fits the GPU's memory, else the kit's server with the
+   larger model. The AI tile's setup switches between them, and one is
+   dropped before the other starts. To be worked out in the plan, before any
+   order: **a page cannot start or stop a program.** It can unload its own
+   engine (`Lantern.llm.unload()`); starting or stopping the server needs
+   the starter, or something of the kit's that stays running and that the
+   page asks (the kit already has a watcher and a launcher that chooses a
+   model by what the computer has: read them first). If that means a small
+   helper left running, say so to Adam before building it. The repository's
+   `Start Lantern (Windows).bat` and the engine's "Start Lantern.bat" become
+   one; Mac and Linux get the same.
+2. **Split the modules the AI work lives in**, so that several workers can
    work there: ASSIST_CHAT, AI_CONTROL, AI_CODE, AI_DOOR_SHEET, AI_DOOR_READ
    first. No behaviour changed; the whole `npm test` and the probe say so.
-2. Then the items below, as orders.
+3. **The content lane's work, done again as orders** (Adam, 2026-12-07:
+   "redone as orders"). Three orders, each from his answers of 2026-12-02,
+   which are written out in `agent/lanes/content.md` on the branch
+   `wip-lane-content` (read them there; do not merge the branch): a person's
+   own emergency numbers; the Poisoning lesson's sources side by side;
+   MedlinePlus stated and dated in Repair, with the makers' gap figures.
+   Each figure read again on its page.
+4. **Runs of both engines kept side by side** (Adam, 2026-12-07): a run's
+   log and its kept file say which engine answered (built-in on the GPU, or
+   the server), `tools/compare_runs.py` refuses to pair runs of different
+   engines without saying so, and the 35B's built-in runs on his laptop are
+   kept beside its server runs.
+5. Then the items below, as orders.
 
 **The lanes' branches were dropped (Adam, 2026-12-07)** and are not merged.
 They stay on GitHub. What they held, for whoever takes these up again as
@@ -28,8 +54,8 @@ stated and dated in Repair, the makers' gap figures; the Engineering audit
 only claimed. *measure* (written, its whole test not finished): quick sets 2
 and 3 beside the quick run. *doors* (unfinished): a reply that ends on a LOOK
 line shown what Lantern found; reviews 10 and 11 still found 52 of 932 and
-111 of 1,129 wrong. Whether content's ready work is taken in is Adam's
-(`agent/QUESTIONS.md` 1).
+111 of 1,129 wrong. Content's ready work is to be done again as orders
+(item 3 above), not merged.
 
 **Lanes (2026-11-30).** From 1.24.44 three lanes work at the same time, each a
 scheduled session of its own, and an integrator makes each version

@@ -57,7 +57,13 @@ what it needs carried by the foreman's pack.
 - The lanes' branches hold work that is now on no version (the queue says
   what).
 
-## For Adam
+## Adam's answers, the same day
 
-`agent/QUESTIONS.md` 1: the content lane's ready work; which starter a person
-gets; which engine is the reference; how the workers' usage is counted.
+- The content lane's ready work: "redone as orders" (the queue, item 3).
+- The starters: one, which assesses the computer and starts the best
+  available, the built-in engine or the server, never both; a person can
+  switch in the AI tile's setup (the queue, item 1; his words in `CLAUDE.md`).
+- Which engine is the reference: "we should keep data for both to compare"
+  (the queue, item 4).
+- How the workers' usage is counted: the first job's message says whether
+  they ran on Opus.

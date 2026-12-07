@@ -132,8 +132,8 @@ alone"), and you say so in the report.
   changed, proved by the whole `npm test` and an unchanged probe. A worker
   cannot split a module; the split is your plan.
 - **The engine is measured on Adam's GPU only.** The bench on GitHub still
-  asks its questions through llama-server on a CPU. Say which engine a
-  number came from.
+  asks its questions through llama-server on a CPU. Numbers for both are
+  kept, to compare (Adam, 2026-12-07): say which engine a number came from.
 
 ## Keeping the lead cheap
 
@@ -161,10 +161,9 @@ the engine's Jobs 1 to 16). On `wip-2026-12-07-engine`:
   look); the version bump to 1.24.47; the changelog entry (what was seen,
   changed, tested and not, from the two specs); a suite in `tests/run_all.js`
   that runs the foreman's probe (`foreman smoke`), so the engine is held by
-  `npm test` too; the kit's scripts and `README.txt` read again now that no
-  model server is needed (the repository's `Start Lantern (Windows).bat` and
-  the engine's own "Start Lantern.bat": which one a person gets is Adam's,
-  `agent/QUESTIONS.md`); the bench workflow left as it is.
+  `npm test` too; the bench workflow left as it is. The two starters are left as they
+  are in job zero: making them one, and one engine at a time, is the job
+  after it (`agent/QUEUE.md`, item 1; Adam's words in `CLAUDE.md`).
 - No worker is needed unless a module has to change; if one does, it is an
   order.
 
