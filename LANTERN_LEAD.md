@@ -55,6 +55,13 @@ alone"), and you say so in the report.
    `wip-` branch newer than that version holds a job that is not finished (its
    report says so at its top), finish that job first. The three `wip-lane-*`
    branches were dropped on 2026-12-07: leave them.
+   **One lead at a time.** Before any work, write `IN PROGRESS since <UTC
+   time>` as the first line of the job's report on its `wip-` branch (for a
+   new job: make the branch `wip-<date>-<name>` with that report) and push
+   it. If the report of a `wip-` branch newer than the newest version
+   already starts with that line and it is less than 8 hours old, another
+   lead is at work: stop, and say so in your message. Older than that, the
+   job is yours to take over. Take the line off in your last commit.
 2. **Choose one request**, in the order "Choosing the job" gives below, cut
    to what eight orders or fewer can do.
 3. **Init.** `node tools/foreman.mjs init Lantern_Office_Suite.html --force`.
