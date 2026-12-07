@@ -54,8 +54,8 @@ alone"), and you say so in the report.
    `wip-` branch newer than that version holds a job that is not finished (its
    report says so at its top), finish that job first. The three `wip-lane-*`
    branches were dropped on 2026-12-07: leave them.
-2. **Choose one request**: the first item in `agent/QUEUE.md` that needs
-   neither Adam nor his laptop, cut to what eight orders or fewer can do.
+2. **Choose one request**, in the order "Choosing the job" gives below, cut
+   to what eight orders or fewer can do.
 3. **Init.** `node tools/foreman.mjs init Lantern_Office_Suite.html --force`.
    Read its map. With 649 modules do not read all of `.foreman/CONTRACTS.md`:
    `foreman graph`, then `foreman contracts NAME NAME…` for the modules the
@@ -103,15 +103,73 @@ alone"), and you say so in the report.
    listed). If the gates cannot be made to pass, push `wip-<date>-<name>` with
    what is wrong at the top of its report.
 10. **Notes**, in the version's commit: the changelog entry, the queue, the
-    questions, a report in `agent/reports/`, and the plan as
-    `agent/orders/<date>-<name>.json`.
+    questions, a report in `agent/reports/`, the plan as
+    `agent/orders/<date>-<name>.json`, a line in `agent/CAPABILITIES.md` for
+    each thing a person or the AI can now do, the tile's sheet, and any line
+    of Adam's in `agent/FOCUS.md` that is done, moved under "Done".
 11. **Pack.** `node tools/foreman.mjs pack`. When Adam is there, or the chat
     is getting long, send him `pcs-foreman_job_<name>.html`: with it another
     chat carries on. With nobody there the pushed branch and its report are
     the hand-over.
-12. End with a short message to Adam in plain words: the version, what a
-    person or a small model can do now, what was tested and what was not,
-    what each worker's order was, and any question that is his.
+12. End with a short message to Adam in plain words: the version; the list
+    of what was added (the lines you wrote in `agent/CAPABILITIES.md`); which
+    line of his focus list you took, if any; what was tested and what was
+    not; what each worker's order was; and any question that is his.
+
+## Choosing the job
+
+1. A job that is not finished (a `wip-` branch newer than the newest version
+   whose report says so).
+2. **Adam's focus list**, `agent/FOCUS.md`: the first open line under either
+   of his headings. His list comes before the queue.
+3. The numbered items at the top of `agent/QUEUE.md`, in order.
+4. Then turn about: one job of **the standing work** below, one job from the
+   rest of the queue (the doors, the bench, set C, the coverage list), so
+   that neither waits on the other. Adam changes that with a line in his
+   focus list.
+
+If Adam writes to you in a session, and it is something he wants worked on,
+write his words into `agent/FOCUS.md`, dated, and push, before anything else.
+
+## The standing work: every tile built out, against what people already use
+
+Adam, 2026-11-17: "Anything that is available on commercial software should
+be available on Lantern as much as possible plus more while being easier to
+use where possible." And 2026-12-07: "we need to continue building lantern's
+capability out for all tiles/modules through time ... (ex: writer should be
+weighed against word and google docs functionality with options added to
+keep it as competitive as is feasible within an html running program with
+ai)".
+
+`agent/CAPABILITIES.md` names what each tile is weighed against and when it
+last was. A job of the standing work takes the tile weighed longest ago
+(never weighed first, in the table's order) and goes like this:
+
+1. **Weigh.** A worker (not you) writes or reads again `agent/tiles/<tile>.md`:
+   every feature of the products it is weighed against that a person in
+   Lantern's audience would use, one line each: the feature; which products
+   have it; Lantern: has it, partly (what is missing), does not, or cannot
+   in a page (why, and the nearest thing it does); how the AI reaches it
+   (a function, a MAKE kind, a door's line) or "by hand only"; and where the
+   line's claim comes from (the product's help page by name, read; or "from
+   memory, not read": a session may not be able to open those pages). No
+   text, icon or picture is taken from a product; a feature is an idea, and
+   only its idea is weighed.
+2. **Choose.** You pick what to build now: what most people would miss
+   first, what makes Lantern easier than the product, and what fits eight
+   orders. Say in the sheet what was left and why.
+3. **Build** it the foreman way. A new feature is built for both ways in: a
+   person's hands, and the AI's lines where the tile has a door or the
+   feature can be a function or a MAKE kind (CLAUDE.md, "Doors"). A feature
+   only a person can reach is written down as owing its door.
+4. **Say it.** The tile's sheet is brought up to date, and each thing added
+   gets its line in `agent/CAPABILITIES.md`, "What was added". How a new
+   screen looks is Adam's to judge: list it in the report for him to look
+   at.
+
+When Adam asks for the capability list, in any session: make a PDF of
+`agent/CAPABILITIES.md` (and the sheets of the tiles changed since he last
+asked) and send it. His phone does not show `.md` files.
 
 ## What the foreman does not check, and you must
 

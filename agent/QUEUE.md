@@ -50,7 +50,15 @@ in it now means a kind of order.
    the server), `tools/compare_runs.py` refuses to pair runs of different
    engines without saying so, and the 35B's built-in runs on his laptop are
    kept beside its server runs.
-5. Then the items below, as orders.
+5. **The capability list's history**: one line in `agent/CAPABILITIES.md`
+   for each thing a person or the AI gained from 1.24.0 on, read from
+   `CHANGELOG.md` by a worker (nothing invented: a line the changelog does
+   not bear out is left off), so that Adam's first check-in has the whole
+   list.
+6. Then turn about (`LANTERN_LEAD.md`, "Choosing the job"): a job of the
+   standing work, every tile weighed against what people already use
+   (`agent/CAPABILITIES.md`; Writer is first), and a job from the items
+   below. Adam's focus list, `agent/FOCUS.md`, comes before all of this.
 
 **The lanes' branches were dropped (Adam, 2026-12-07)** and are not merged.
 They stay on GitHub. What they held, for whoever takes these up again as

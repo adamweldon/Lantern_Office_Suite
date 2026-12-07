@@ -600,5 +600,12 @@ through `Lantern.llm` and the engine named "webgpu" in `Lantern.ai`.
   run and on what, what is open.
 - `agent/QUESTIONS.md`: what only Adam can answer. Short, newest first. Remove
   a question when he has answered it.
+- `agent/FOCUS.md`: Adam's own list of what to work on and what to add
+  (2026-12-07). His words only; it comes before the queue. When he says
+  "add to focus: ..." in any session, write it there, dated, and push.
+- `agent/CAPABILITIES.md`: what was added, newest first, and every tile with
+  what it is weighed against (Writer against Word and Google Docs, and so
+  on); a tile's own sheet is `agent/tiles/<tile>.md`. When he asks for the
+  capability list, send it as a PDF.
 - Adam's phone does not show `.md` files. Anything written for him to read is
   a chat message or a PDF.
