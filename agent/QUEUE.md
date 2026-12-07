@@ -35,9 +35,17 @@ in it now means a kind of order.
    which already chooses a model by what the computer has. The repository's
    `Start Lantern (Windows).bat` and the engine's "Start Lantern.bat" become
    one; Mac and Linux get the same.
-2. **Split the modules the AI work lives in**, so that several workers can
-   work there: ASSIST_CHAT, AI_CONTROL, AI_CODE, AI_DOOR_SHEET, AI_DOOR_READ
-   first. No behaviour changed; the whole `npm test` and the probe say so.
+2. **The split: every module of Lantern's own under 2,500 tokens** (Adam,
+   2026-12-07: "split everything up into smaller than 2500 ... per module
+   with the emergent behavior rule enforced for all"). 227 of 588 are over,
+   and hold most of the code. A programme over many versions
+   (`LANTERN_LEAD.md`, "Scale"): family by family, the ones most worked in
+   first (ASSIST_CHAT, AI_CONTROL, AI_CODE, AI_DOOR_SHEET, AI_DOOR_READ, then
+   the rest of AI_*, then SHEET_*, WRITER_*, PDF_*, PHOTO_*, VIDEO_* and the
+   lessons, one lesson a module). A sub-lead plans a family's split; a
+   worker carries out one module's. No behaviour changed; the whole
+   `npm test` and the probe say so each version. It runs beside other
+   orders in the same wave wherever the modules do not overlap.
 3. **The content lane's work, done again as orders** (Adam, 2026-12-07:
    "redone as orders"). Three orders, each from his answers of 2026-12-02,
    which are written out in `agent/lanes/content.md` on the branch

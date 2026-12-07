@@ -16,12 +16,13 @@ when the next one gets too long".
 |---|---|---|
 | Adam | the director | Says what is wanted. Merges to `main`. Judges by eye and ear. Chooses between two good directions. |
 | Lead | one Fable session (you) | Reads the queue and the contracts, writes the plan and the checks, starts the workers, integrates, runs every test, publishes the version, writes the notes. **Writes no module code.** |
-| Worker | one Opus agent an order | Edits only the modules its order owns until `foreman check` prints PASS. |
+| Worker | one Opus or Sonnet agent an order | Edits only the modules its order owns until `foreman check` prints PASS. |
 | Reviewer | one Opus agent, never the worker | Tries to break what a worker made, with inputs of its own. |
 | Foreman | `tools/foreman.mjs` | Splits, merges, gates, runs the page in a browser. |
 
-Start workers and reviewers with the Agent tool and `model: "opus"`, every
-worker of a wave in one step, in the background. If the session has no such
+Start workers and reviewers with the Agent tool, on the model "Scale" below
+gives for the piece (`model: "opus"` or `"sonnet"`), every worker of a wave
+in one step, in the background. If the session has no such
 tool, you are the lead and then each worker in turn (PLAYBOOK, "Working
 alone"), and you say so in the report.
 
@@ -170,6 +171,71 @@ last was. A job of the standing work takes the tile weighed longest ago
 When Adam asks for the capability list, in any session: make a PDF of
 `agent/CAPABILITIES.md` (and the sheets of the tiles changed since he last
 asked) and send it. His phone does not show `.md` files.
+
+## Scale: a tree for planning, one queue for merging
+
+Adam, 2026-12-07: "if we can run more than one job at a time by following
+the architecture correctly we would want that"; "split everything up into
+smaller than 2500 ... per module with the emergent behavior rule enforced
+for all"; "Like a CEO at the top that can step in to fix things if needed
+by reorchestrating to the strengths of the lead opus agents that then employ
+sonnet agents for pieces to be built"; "maximize usage efficiency for product
+delivered against time".
+
+- **One version a day, as many orders as fit.** Integration and the whole
+  test run cost the same for one order as for twenty, so that cost is paid
+  once a version and the wave is made wide. A job may carry several requests
+  at once (a line of Adam's, a queue item, a tile's features, the AI work),
+  each as its own orders, wherever no two orders own the same module. Start
+  at eight orders a wave. After two waves that integrate with no order sent
+  back twice, twelve; then sixteen. After a wave that did worse, eight
+  again. The foreman takes an order that breaks the page back out, and the
+  rest land.
+- **The ladder: the cheapest agent that can do the piece.**
+  - *Fable:* the lead, and nothing else.
+  - *Opus:* a sub-lead that plans one subsystem; a reviewer; an order that is
+    hard (a rule that reads, mends or fills; more than two modules; anything
+    with a judgement in it).
+  - *Sonnet:* an order that is small and exact: one or two modules under
+    2,500 tokens whose check is already written; a split; the first draft of
+    a tile's sheet; a list read out of the changelog.
+  An order that comes back twice from Sonnet goes to Opus with the failure
+  text. An order that comes back twice from Opus means the plan is wrong:
+  that is where you step in and plan it again. Give each agent the kind of
+  work its last orders show it does well, and say in the report what you
+  moved and why.
+- **Sub-leads** (PLAYBOOK, "When one lead is not enough") when a job passes
+  about fifteen orders or spans subsystems. A sub-lead returns orders and
+  stubs for its own modules, never code. You join them into one
+  `orders.json` and you start every worker. A sub-lead or a worker does not
+  start agents of its own, even where it can: one dispatcher and one queue
+  are what let "one writer a module" be enforced. (Try once whether an agent
+  started here can start another, and say so in the report; nothing depends
+  on it.)
+- **Small modules are what make this cheap.** A worker reads what it owns:
+  a module of 2,500 tokens (about 10,000 characters) costs a tenth of one of
+  25,000, fits a Sonnet order, and leaves more modules free for other
+  orders in the same wave. So the split is a programme, not one job (the
+  queue, item 2): every module of Lantern's own under 2,500 tokens, family
+  by family, the ones most worked in first; a sub-lead plans a family's
+  split (the new modules as stubs with their names, `Depends:` and
+  `Exports:`), a worker carries out one module's split; no behaviour
+  changed, proved each version by the whole `npm test` and an unchanged
+  probe. Lessons become one lesson a module where that can be done, so that
+  two content orders never meet. A table nobody edits by hand (PLACES_DATA)
+  may stay whole: list each such module and why.
+- **What keeps the whole working as it grows** (Adam's "emergent behavior
+  rule"): every module can be dropped without breaking another; a module
+  reaches another only through what that one exports, or a hook it tests
+  for first; what a module exports holds still for the wave. Then the page
+  is the sum of modules each checked alone. That is a discipline the
+  foreman enforces at the boundaries, not a proof: the probe, the suites
+  and a reviewer are what show the merged page still behaves. Say what was
+  checked, never that it must work.
+- **Watch the spend.** In every report: how many agents ran on each model,
+  the rounds each order took, the orders that landed. A run that ends on
+  the usage limit pushes what it has as a wip branch and says so; the next
+  run starts at eight orders.
 
 ## What the foreman does not check, and you must
 

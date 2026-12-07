@@ -539,9 +539,14 @@ own manual. In short:
 - One lead a job (a Fable session, scheduled daily or started by Adam). It
   plans, writes the checks, starts the workers, integrates, runs every test
   and publishes the version. It writes no module code.
-- Workers are Opus agents the lead starts inside its own session, one an
-  order, each editing only the modules its order owns until
+- Workers are agents the lead starts inside its own session (Opus for the
+  hard orders, sub-leads and reviewers; Sonnet for the small exact ones),
+  one an order, each editing only the modules its order owns until
   `node tools/foreman.mjs check <id>` passes. One writer a module.
+- One version a day carries as many orders as fit, from several requests
+  at once, wherever no two orders own the same module; and every module of
+  Lantern's own is being split to under 2,500 tokens so that more can be
+  worked on at once and more cheaply (`LANTERN_LEAD.md`, "Scale").
 - The foreman (`tools/foreman.mjs`) merges, gates and runs the page against
   `foreman.probe.js`; its output goes into `src/lantern.inner.html`, and then
   every rule in this file still holds: the whole `npm test`, a reviewer who
