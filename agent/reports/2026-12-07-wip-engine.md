@@ -1,3 +1,5 @@
+IN PROGRESS since 2026-12-07T19:28Z
+
 # 2026-12-07: the engine build on its way into the repository (wip)
 
 **UNFINISHED.** This branch (`wip-2026-12-07-engine`) holds Lantern 1.24.46 with
