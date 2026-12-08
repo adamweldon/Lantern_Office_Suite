@@ -3,6 +3,17 @@
 Only what he alone can answer. Newest first. Remove a question when he has
 answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
 
+0a. **Resources, 1.24.49 (2026-12-08): only your laptop can show whether it works.** With 1.24.49 on the
+   D: stick and a model on the NVIDIA card (the built-in engine): (1) open Video: a card should say the AI
+   holds the graphics card; choose "Set the AI aside while I use this", then load and play a video: does it
+   show and play now? (2) leave Video: the AI should come back by itself (a question in Chat answers);
+   (3) in the AI tile, "This computer and the AI": what do the two chip buttons say the browser offers
+   (the NVIDIA card and the Intel chip, or the same chip twice)? (4) choose "The power-saving graphics
+   chip", reload, load the 4B: does Task Manager show the Intel chip working, how fast is a quick run, and
+   does Video play beside it? (5) how the card and the section look and read: yours to judge.
+   **And one choice that is yours:** while the AI is set aside it cannot edit the video for you. Next,
+   should the card also offer "use a smaller model" or "use the kit's server" in one tap, so the AI stays
+   while you edit? My choice: yes, after your try says which of them leaves Video playing.
 0. **One starter, one engine at a time: built in 1.24.48 (2026-12-08) as proposed; say if any
    should be otherwise.** (a) On a Mac or Linux the starter always chooses the kit's server (a
    Mac's server already uses its GPU); the AI tile gives the steps in words there. (b) When the

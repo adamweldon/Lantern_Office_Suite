@@ -4,6 +4,7 @@
 // answered, a too-long request shortened); panel (the AI app's "Built-in engine" section and its choice button);
 // library (Job 16a: a file page looks for the kit's library only when asked or remembered; Lantern.libraryStarter is the one starter);
 // starter (1.24.48: Lantern.starter's Windows text for auto, builtin and server; the AI app's "Switch engines" section);
+// resources (1.24.49: Lantern.resources, the card when Video is opened beside a loaded model, the AI app's section);
 // one (1.24.48: Lantern.engineOne, never the built-in engine beside the kit's server or after it was set aside).
 // Facts recorded are stable ones (names, counts, booleans); timings never.
 (async () => {
@@ -115,7 +116,7 @@
     r.model = !!sec && /tiny-qwen\.gguf/.test(sec.textContent);
     r.buttons = sec ? [...sec.querySelectorAll('button')].map((b) => b.textContent).filter((t) => /Load now|Unload/.test(t)).sort() : [];
     r.fileInput = !!sec && !!sec.querySelector('input[type=file][accept=".gguf"]');
-    r.choice = [...document.querySelectorAll('.la-choice button')].map((b) => b.textContent);
+    r.choice = [...((document.querySelector('.la-choice') || document).querySelectorAll('.la-choice button, :scope > button'))].map((b) => b.textContent);   // the engine's own row of choices (the first): other sections may use the class (1.24.49)
     r.first = !!sec && sec === document.querySelector('.la-app .la-sec + div .la-sec');
     const box = sec && sec.querySelector('input[type=checkbox]');
     r.preload = !!box && box.checked && /as soon as it is chosen/.test(sec.textContent) && /Allow on every visit/.test(sec.textContent);
@@ -210,6 +211,52 @@
     check(r.restored === 'webgpu', `after it: resolve() ${r.restored}`);
     check(r.held.held && r.held.refused && r.held.unload, `set aside in this tab: ${JSON.stringify(r.held)} (${JSON.stringify(m2)})`);
     check(!r.again.held && r.again.answered && r.again.engine === 'webgpu' && r.again.why === '', `taken up again: ${JSON.stringify(r.again)}`);
+    return r;
+  });
+  // (1.24.49) resources: what a tile needs against what the AI holds on the graphics card; the card when Video is opened beside a loaded model
+  await section('resources', async () => {
+    const r = {}, R = L.resources, M = L.llm, AI = L.ai, E = L.engineOne, was = AI.choice();
+    if (!R || typeof R.conflict !== 'function' || typeof R.setAside !== 'function') return notBuilt('resources');
+    const $id = (i) => document.getElementById(i);
+    try {
+      AI.setChoice('webgpu');
+      const v = R.needs('video');
+      r.needs = { video: !!v && v.gpu === 'own' && typeof v.why === 'string' && v.why.length > 10, writer: R.needs('writer') === null };
+      await M.unload();
+      r.idle = { onGpu: R.assess().onGpu, conflict: R.conflict('video') === null };
+      await M.warm();
+      const a = R.assess(), c = R.conflict('video');
+      r.loaded = { ai: a.ai, model: a.model, onGpu: a.onGpu, aside: a.aside, conflict: !!c && c.app === 'video' && JSON.stringify(c.options) === '["aside","keep"]' && /tiny-qwen/.test(c.why), writer: R.conflict('writer') === null };
+      location.hash = '#video';
+      r.card = { shown: await until(() => !!$id('lantern-resource-card'), 6000) };
+      const card = $id('lantern-resource-card');
+      r.card.role = !!card && card.getAttribute('role') === 'dialog';
+      r.card.buttons = card ? [...card.querySelectorAll('button')].map((b) => b.textContent) : [];
+      const first = card && card.querySelector('button');
+      if (first) first.click();
+      r.aside = { done: await until(() => R.asideFor() === 'video' && M.state().weights === false, 6000), held: !!E && E.held(), why: !!E && /set aside while Video is open/.test(E.why()),
+        cardGone: await until(() => !$id('lantern-resource-card'), 3000), bar: await until(() => !!$id('lantern-resource-bar'), 3000), conflict: R.conflict('video') === null, assess: R.assess().aside };
+      L.store.set('ai.webgpu.preload', false);
+      location.hash = '';
+      r.left = { back: await until(() => R.asideFor() === '' && !!E && !E.held(), 4000), barGone: await until(() => !$id('lantern-resource-bar'), 3000) };
+      L.store.set('ai.webgpu.preload', true);
+      location.hash = '#writer';
+      await sleep(600);
+      r.writer = { noCard: !$id('lantern-resource-card') };
+      location.hash = '#ai';
+      r.section = await until(() => [...document.querySelectorAll('.la-sec h3')].some((h) => /^This computer and the AI/.test(h.textContent)), 5000);
+      const sec = [...document.querySelectorAll('.la-sec')].find((x) => /^This computer and the AI/.test((x.querySelector('h3') || {}).textContent || ''));
+      r.chips = sec ? [...sec.querySelectorAll('button')].map((b) => b.textContent).filter((t) => /graphics/.test(t)).sort() : [];
+      location.hash = '';
+      await sleep(200);
+    } finally { L.store.set('ai.webgpu.preload', true); if (R.asideFor()) R.bringBack(); AI.setChoice(was); await M.unload(); location.hash = ''; }
+    check(r.needs.video && r.needs.writer, `what tiles need: ${JSON.stringify(r.needs)}`);
+    check(r.idle.onGpu === false && r.idle.conflict, `no model on the card, no conflict: ${JSON.stringify(r.idle)}`);
+    check(r.loaded.ai === 'builtin' && r.loaded.model === 'tiny-qwen.gguf' && r.loaded.onGpu === true && r.loaded.aside === false && r.loaded.conflict && r.loaded.writer, `a model on the card: ${JSON.stringify(r.loaded)}`);
+    check(r.card.shown && r.card.role && r.card.buttons.join('|') === 'Set the AI aside while I use this|Keep both running|Open the AI tile', `the card when Video is opened: ${JSON.stringify(r.card)}`);
+    check(r.aside.done && r.aside.held && r.aside.why && r.aside.cardGone && r.aside.bar && r.aside.conflict && r.aside.assess, `set aside: ${JSON.stringify(r.aside)}`);
+    check(r.left.back && r.left.barGone && r.writer.noCard, `leaving Video brings the AI back; Writer shows no card: ${JSON.stringify(r.left)} ${JSON.stringify(r.writer)}`);
+    check(r.section && r.chips.join('|') === 'The fast graphics card|The power-saving graphics chip', `the AI app's section: ${r.section}, ${JSON.stringify(r.chips)}`);
     return r;
   });
   return out;

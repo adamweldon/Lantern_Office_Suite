@@ -16,7 +16,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.48 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.49 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -220,7 +220,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.48",
+  version: "1.24.49",
   apps: {},
   order: []
 };
@@ -28504,7 +28504,7 @@ Lantern.RFB = (function () {
 // MODULE: ENGINE_ONE - START
 // Depends: AI_ENGINE, AI_WEBGPU_ROUTE
 // Exports: NONE
-// Boundary: Lantern.engineOne {serverHere(), hold(on), held(), why(), unguarded()}: never the built-in engine beside the kit's server, nor after it was set aside in this tab
+// Boundary: Lantern.engineOne {serverHere(), hold(on, sentence), held(), said(), why(), unguarded()}: never the built-in engine beside the kit's server, nor after it was set aside in this tab
 // One engine at a time (ONE_STARTER_SPEC.md, sections 9 and 14). The built-in engine is refused, and its calls never reach it,
 // while the kit's server serves this page (answering or loading), or after it was set aside in this tab for the server
 // (hold(true), per tab, never stored). unload is never blocked; chat is refused with the rest. A file page with no server and nothing held: as before.
@@ -28512,7 +28512,7 @@ Lantern.RFB = (function () {
   "use strict";
   var L = window.Lantern;
   if (!L || !L.ai) return;
-  var AI = L.ai, engineOneHeld = false, engineOneLeft = [], engineOneOurs = {}, engineOneAsk = 0, engineOneAskAt = 0;
+  var AI = L.ai, engineOneHeld = false, engineOneLeft = [], engineOneOurs = {}, engineOneAsk = 0, engineOneAskAt = 0, engineOneSaid = "";
   var ENGINE_ONE_METHODS = ["check", "use", "loadFiles", "warm", "setContext", "chat"];
   var ENGINE_ONE_SERVER = "The kit\x27s server serves this page, so the built-in engine stays off. To use the built-in engine, start Lantern with it: the AI tile says how.";
   var ENGINE_ONE_HELD = "The built-in engine was set aside in this tab for the kit\x27s server: start the server with the starter from the AI tile\x27s Switch engines section, or choose Use the built-in engine there to bring it back.";
@@ -28523,7 +28523,7 @@ Lantern.RFB = (function () {
     if (on) engineOneWrapAll();
     return on;
   }
-  function engineOneWhy(here) { return here ? ENGINE_ONE_SERVER : engineOneHeld ? ENGINE_ONE_HELD : ""; }
+  function engineOneWhy(here) { return here ? ENGINE_ONE_SERVER : engineOneHeld ? engineOneSaid || ENGINE_ONE_HELD : ""; }
   function why() { return engineOneWhy(serverHere()); }
   // refused because the server serves the page: ask again, not waited for, so a server that has stopped is noticed.
   // At most one in flight; one not answered after ten seconds no longer counts.
@@ -28580,8 +28580,10 @@ Lantern.RFB = (function () {
   }
   L.engineOne = {
     serverHere: serverHere,
-    hold: function (on) { engineOneHeld = !!on; if (engineOneHeld) engineOneWrapAll(); },
+    hold: function (on, said) { engineOneHeld = !!on; engineOneSaid = engineOneHeld && typeof said === "string" ? said : ""; if (engineOneHeld) engineOneWrapAll(); },
     held: function () { return engineOneHeld; },
+    // the sentence given to hold(true, sentence) while held, else "": who holds, read without the server's sentence first
+    said: function () { return engineOneHeld ? engineOneSaid : ""; },
     why: why,
     // the guarded methods that could not be replaced here (not writable, a getter, frozen, a Proxy that ignores the set)
     unguarded: function () { engineOneWrapAll(); return engineOneLeft.slice(); }
@@ -28606,6 +28608,172 @@ Lantern.RFB = (function () {
   if (window.addEventListener) window.addEventListener("lantern:llm", engineOneWrapAll);
 })();
 // MODULE: ENGINE_ONE - END
+
+// MODULE: RESOURCE_NEEDS - START
+// Depends: AI_ENGINE, ENGINE_ONE
+// Exports: NONE
+// Boundary: Lantern.resources {need, needs, assess, conflict, setAside, bringBack, asideFor, dismiss, dismissed}: what a tile needs against what the AI holds on the graphics card
+// RESOURCES_SPEC.md 2, 3, 7-9. Only Video is registered: WebCodecs (VIDEO_DECODE), canvases kept on the card (VIDEO_RENDER,
+// VIDEO_MONITORS) while it plays; Photo draws a 2D canvas only on a change (PHOTO_VIEW): not registered (rule 7).
+(function () {
+  "use strict";
+  var L = window.Lantern;
+  if (!L) return;
+  var OWN = Object.prototype.hasOwnProperty;
+  var RESOURCE_NEEDS_need = Object.create(null), RESOURCE_NEEDS_tile = "", RESOURCE_NEEDS_said = "", RESOURCE_NEEDS_bare = false, RESOURCE_NEEDS_run = 0, RESOURCE_NEEDS_end = null, RESOURCE_NEEDS_dism = Object.create(null);
+  var RESOURCE_NEEDS_AI = { webgpu: "builtin", server: "server", device: "device" };
+  function RESOURCE_NEEDS_copy(o) { var c = {}, k; for (k in o) if (OWN.call(o, k)) c[k] = o[k]; return c; }
+  function RESOURCE_NEEDS_name(id) {
+    var A = L.apps, a = null;
+    try { a = A && OWN.call(A, id) ? A[id].name : null; } catch (e) { a = null; }
+    return (typeof a === "string" && a) || id;
+  }
+  function RESOURCE_NEEDS_state() {
+    var g = L.llm;
+    if (!g || typeof g.state !== "function") return null;
+    try { var s = g.state(); return s && typeof s === "object" ? s : null; } catch (e) { return null; }
+  }
+  function RESOURCE_NEEDS_onGpu(s) { return !!s && s.engine !== "cpu" && (s.weights === true || typeof s.reading === "number"); }
+  function RESOURCE_NEEDS_serverHere() {
+    var E = L.engineOne, s;
+    if (E && typeof E.serverHere === "function") { try { return !!E.serverHere(); } catch (e) { return false; } }
+    s = L.ai && L.ai.server;
+    return !!(s && s.sameOrigin && (s.state === "ready" || s.state === "loading"));
+  }
+  function RESOURCE_NEEDS_hold() {
+    var E = L.engineOne;
+    try {
+      if (!E || typeof E.held !== "function" || !E.held()) return null;
+      return typeof E.said === "function" ? String(E.said()) : "";
+    } catch (e) { return null; }
+  }
+  function RESOURCE_NEEDS_mine() {
+    if (!RESOURCE_NEEDS_tile) return false;
+    if (RESOURCE_NEEDS_hold() === RESOURCE_NEEDS_said) return true;
+    RESOURCE_NEEDS_tile = RESOURCE_NEEDS_said = "";
+    return false;
+  }
+  function RESOURCE_NEEDS_num(v) { return typeof v === "number" && isFinite(v) && v > 0 ? v : null; }
+  function RESOURCE_NEEDS_id(id) { return typeof id === "string" && id !== "" && OWN.call(RESOURCE_NEEDS_need, id); }
+  function need(appId, spec) {
+    if (!appId || typeof appId !== "string") return;
+    if (spec && typeof spec === "object") RESOURCE_NEEDS_need[appId] = RESOURCE_NEEDS_copy(spec);
+    else delete RESOURCE_NEEDS_need[appId];
+  }
+  function needs(appId) { return RESOURCE_NEEDS_id(appId) ? RESOURCE_NEEDS_copy(RESOURCE_NEEDS_need[appId]) : null; }
+  function assess() {
+    var r = "", s = RESOURCE_NEEDS_state(), nav = window.navigator || {}, ai;
+    try { r = L.ai && typeof L.ai.resolve === "function" ? L.ai.resolve() : ""; } catch (e) { r = ""; }
+    ai = OWN.call(RESOURCE_NEEDS_AI, r) ? RESOURCE_NEEDS_AI[r] : "none";
+    return {
+      ai: ai,
+      model: ai === "builtin" && s && typeof s.model === "string" ? s.model : "",
+      onGpu: RESOURCE_NEEDS_onGpu(s),
+      aside: RESOURCE_NEEDS_mine(),
+      webgpu: !!nav.gpu,
+      cores: RESOURCE_NEEDS_num(nav.hardwareConcurrency),
+      memoryGB: RESOURCE_NEEDS_num(nav.deviceMemory)
+    };
+  }
+  function conflict(appId) {
+    var n = needs(appId), s, m, tile;
+    if (!n || !n.gpu || RESOURCE_NEEDS_mine() || RESOURCE_NEEDS_serverHere()) return null;
+    s = RESOURCE_NEEDS_state();
+    if (!RESOURCE_NEEDS_onGpu(s)) return null;
+    m = typeof s.model === "string" && s.model ? s.model : "a model";
+    tile = RESOURCE_NEEDS_name(appId);
+    return { app: appId, need: n, options: ["aside", "keep"],
+      why: (s.weights === true ? "The AI holds the graphics card with " + m : "The AI is reading " + m + " onto the graphics card") +
+        ", and " + tile + " needs that card to show its pictures, so " + tile + " may stay empty or drop frames while both run." };
+  }
+  function RESOURCE_NEEDS_sentence(appId) {
+    var t = RESOURCE_NEEDS_name(appId);
+    return "The AI is set aside while " + t + " is open, so the graphics card is free for it. Choose Bring the AI back, or leave " + t + ", to use the AI again.";
+  }
+  // one chain of tries at a time: a new setAside or a bringBack ends it, and its promise says why
+  function RESOURCE_NEEDS_halt() { var f = RESOURCE_NEEDS_end; RESOURCE_NEEDS_end = null; RESOURCE_NEEDS_run++; if (f) f(); }
+  function setAside(appId) {
+    var E = L.engineOne, other = RESOURCE_NEEDS_hold(), said, pre, still, again = true, run;
+    if (!RESOURCE_NEEDS_id(appId)) return Promise.resolve("No tile with a need for the graphics card was named, so nothing was set aside.");
+    if (!L.llm || typeof L.llm.unload !== "function") return Promise.resolve("The built-in engine is not running in this page, so there was nothing to set aside.");
+    if (RESOURCE_NEEDS_mine() && RESOURCE_NEEDS_tile === appId) {
+      if (RESOURCE_NEEDS_end) return Promise.resolve("The AI is being set aside: its model is taken off the graphics card when the engine is free.");
+      if (!RESOURCE_NEEDS_onGpu(RESOURCE_NEEDS_state())) return Promise.resolve(RESOURCE_NEEDS_said);
+    }
+    RESOURCE_NEEDS_bare = false;
+    if (other !== null && !RESOURCE_NEEDS_mine()) {
+      // held by another: only unload while that hold is on
+      said = "The built-in engine was already held in this tab, so its model was only taken off the graphics card.";
+      pre = "The built-in engine was already held in this tab, but it ";
+      still = function () { return RESOURCE_NEEDS_hold() === other && !RESOURCE_NEEDS_mine(); };
+    } else if (RESOURCE_NEEDS_mine() && RESOURCE_NEEDS_tile === appId) said = RESOURCE_NEEDS_said;
+    else {
+      said = RESOURCE_NEEDS_sentence(appId);
+      RESOURCE_NEEDS_tile = RESOURCE_NEEDS_said = "";
+      try {
+        if (E && typeof E.hold === "function" && typeof E.said === "function") {
+          E.hold(true, said);
+          if (RESOURCE_NEEDS_hold() === said) { RESOURCE_NEEDS_tile = appId; RESOURCE_NEEDS_said = said; }
+        }
+      } catch (e) {}
+      if (!RESOURCE_NEEDS_tile) {
+        said = "The AI\x27s model was taken off the graphics card, but this page cannot keep it off: it is read back the next time the AI is asked.";
+        pre = "The AI could not be set aside, and the engine ";
+        again = false;
+        RESOURCE_NEEDS_bare = true;
+      }
+    }
+    if (!pre) {
+      pre = "The AI is set aside while " + RESOURCE_NEEDS_name(appId) + " is open, but the engine ";
+      still = function () { return RESOURCE_NEEDS_mine() && RESOURCE_NEEDS_tile === appId; };
+    }
+    RESOURCE_NEEDS_halt();
+    run = RESOURCE_NEEDS_run;
+    // busy: asked again each half second while this chain runs and its hold is on, through Lantern.llm as it is then
+    return new Promise(function (ok) {
+      var n = 0, t = null;
+      function fin(v) { if (RESOURCE_NEEDS_end === stop) RESOURCE_NEEDS_end = null; clearTimeout(t); ok(v); }
+      function stop() {
+        fin(RESOURCE_NEEDS_mine() && RESOURCE_NEEDS_tile !== appId ? "The AI was set aside for " + RESOURCE_NEEDS_name(RESOURCE_NEEDS_tile) + " instead." :
+          "The AI was brought back before the engine let go of the graphics card, so its model stays.");
+      }
+      function go() {
+        var g = L.llm, u;
+        if (!g || typeof g.unload !== "function") return fin("The built-in engine is no longer running in this page.");
+        try { u = g.unload(); } catch (e) { u = Promise.reject(e); }
+        Promise.resolve(u).then(function () { fin(said); }, function (e) {
+          var s = RESOURCE_NEEDS_state();
+          if (RESOURCE_NEEDS_run !== run) return;
+          if (!(again && s && s.busy && still())) return fin(pre + "did not let go of the graphics card: " + String((e && e.message) || e));
+          if (++n === 120) ok(pre + "is still busy and did not let go of the graphics card yet; its model is taken off as soon as it is free.");
+          t = setTimeout(function () { t = null; if (RESOURCE_NEEDS_run === run && still()) go(); else stop(); }, 500);
+        });
+      }
+      RESOURCE_NEEDS_end = stop;
+      go();
+    });
+  }
+  // releases only its own hold
+  function bringBack() {
+    var E = L.engineOne, g = L.llm, pre = null;
+    if (RESOURCE_NEEDS_mine()) {
+      RESOURCE_NEEDS_tile = RESOURCE_NEEDS_said = "";
+      RESOURCE_NEEDS_halt();
+      try { E.hold(false); } catch (e) { return; }
+    } else if (!RESOURCE_NEEDS_bare) return;
+    RESOURCE_NEEDS_bare = false;
+    try { pre = L.store && typeof L.store.get === "function" ? L.store.get("ai.webgpu.preload", null) : null; } catch (e) { pre = null; }
+    if (pre === false || !g || typeof g.warm !== "function") return;
+    try { var p = g.warm(); if (p && typeof p.then === "function") p.then(null, function () {}); } catch (e) {}
+  }
+  function asideFor() { return RESOURCE_NEEDS_mine() ? RESOURCE_NEEDS_tile : ""; }
+  function dismiss(appId) { if (typeof appId === "string" && appId) RESOURCE_NEEDS_dism[appId] = true; }
+  function dismissed(appId) { return typeof appId === "string" && RESOURCE_NEEDS_dism[appId] === true; }
+  need("video", { gpu: "own", why: "Video decodes and shows its pictures with the graphics card while it plays and while it is edited." });
+  L.resources = { need: need, needs: needs, assess: assess, conflict: conflict, setAside: setAside, bringBack: bringBack,
+    asideFor: asideFor, dismiss: dismiss, dismissed: dismissed };
+})();
+// MODULE: RESOURCE_NEEDS - END
 // ===========================================================================
 // ===========================================================================
 // MODULE: AI_CHECKS - START
@@ -32046,6 +32214,172 @@ Lantern.RFB = (function () {
 })();
 // ===========================================================================
 // MODULE: ENGINE_SWITCH - END
+
+// MODULE: RESOURCE_PROMPT - START
+// Depends: AI_APP, RESOURCE_NEEDS
+// Exports: NONE
+// Boundary: the card shown when a tile is opened that the AI's use of the graphics card leaves short (lantern-resource-card), the bar while the AI is set aside, and the AI tile's section resources (order 7)
+// ===========================================================================
+// RESOURCES_SPEC.md sections 4 and 5. When a tile opened by the hash needs the graphics card and the AI holds it
+// (Lantern.resources.conflict), and only then, a small card offers to set the AI aside; a bar says so while it is
+// aside, and leaving the tile brings the AI back. The AI tile's section says what this computer has and lets a
+// person choose which graphics chip the built-in engine asks for (store key ai.webgpu.power). The card and the bar
+// are children of document.body (the shell empties <main> at every route). Without Lantern.resources: nothing.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.el || !document.body) return;
+  var el = L.el, card = null, cardApp = "", bar = null, quiet = "", busy = false, hooked = null;
+  var BTN = ["Set the AI aside while I use this", "Keep both running", "Open the AI tile"];
+  var RELOAD = "Reload this page for the change to take hold.";
+  function R() { var r = window.Lantern.resources; return r && typeof r.conflict === "function" ? r : null; }
+  function call(o, k, a) { try { return o && typeof o[k] === "function" ? o[k](a) : undefined; } catch (e) { return undefined; } }
+  function here() { return String(location.hash || "").replace("#", ""); }
+  function name(id) { var a = L.apps && L.apps[id]; return (a && a.name) || id; }
+  function drop(n) { if (n && n.parentNode) n.parentNode.removeChild(n); return null; }
+  var css = document.createElement("style");
+  css.textContent = ".lr-card{position:fixed;right:12px;bottom:60px;z-index:9996;max-width:min(92vw,380px);background:var(--paper,#fafaf7);color:var(--ink,#1b2430);" +
+    "border:1px solid var(--line,#d7d7cf);border-radius:12px;padding:12px 14px;font:15px/1.4 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.2)}" +
+    ".lr-card p{margin:0 0 8px}.lr-card .row{gap:6px}.lr-bar{padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.lr-bar p{margin:0;flex:1 1 200px}" +
+    ".lr-chip{display:block;margin:6px 0}.lr-chip p{margin:2px 0 0 2px}";
+  document.head.appendChild(css);
+  function closeCard() { card = drop(card); cardApp = ""; }
+  function showCard(app, c) {
+    if (card && cardApp === app) return;
+    closeCard();
+    var r = R();
+    function pick(i) {
+      return function () {
+        closeCard();
+        if (i === 0) {
+          quiet = app; busy = true;
+          var p = call(r, "setAside", app);
+          Promise.resolve(p).then(done, done);
+        } else if (i === 1) call(r, "dismiss", app);
+        else location.hash = "#ai";
+      };
+    }
+    function done() { busy = false; look(); }
+    var row = el("div", { "class": "row" });
+    for (var i = 0; i < 3; i++) row.appendChild(el("button", { "class": i ? "" : "primary", text: BTN[i], onclick: pick(i) }));
+    card = el("div", { id: "lantern-resource-card", "class": "lr-card", role: "dialog", "aria-label": "The graphics card", onkeydown: function (e) {
+      if (e.key === "Escape" || e.keyCode === 27) { e.preventDefault(); pick(1)(); }
+    } }, [el("p", { text: String(c.why || "") }), row]);
+    cardApp = app;
+    document.body.appendChild(card);
+    try { row.firstChild.focus(); } catch (e) {}
+  }
+  function showBar(app) {
+    if (bar && bar.getAttribute("data-app") === app) return;
+    bar = drop(bar);
+    var r = R();
+    bar = el("div", { id: "lantern-resource-bar", "class": "lr-card lr-bar", role: "status", "data-app": app }, [
+      el("p", { text: "The AI is set aside while " + name(app) + " is open, so the graphics card is free for it." }),
+      el("button", { text: "Bring the AI back", onclick: function () {
+        call(r, "bringBack");
+        call(r, "dismiss", app);
+        bar = drop(bar);
+        look();
+      } })]);
+    document.body.appendChild(bar);
+  }
+  function hook() {
+    var m = window.Lantern.llm;
+    if (m && m !== hooked && typeof m.onChange === "function") { hooked = m; try { m.onChange(look); } catch (e) {} }
+  }
+  function look() {
+    hook(); panel();
+    var r = R(), app = here();
+    if (!r) { closeCard(); bar = drop(bar); return; }
+    if (quiet && quiet !== app) quiet = "";
+    var aside = call(r, "asideFor") || "";
+    if (aside && aside !== app) { call(r, "bringBack"); aside = ""; }
+    if (aside) { closeCard(); showBar(aside); return; }
+    bar = drop(bar);
+    if (!app || busy) { closeCard(); return; }
+    var c = call(r, "conflict", app);
+    if (!c || quiet === app || call(r, "dismissed", app) === true) { closeCard(); return; }
+    showCard(app, c);
+  }
+  window.addEventListener("hashchange", look);
+  window.addEventListener("lantern:llm", look);
+  setTimeout(look, 0);
+
+  // The AI tile's section
+  var P = window.Lantern.aiPanels = window.Lantern.aiPanels || [], added = false;
+  function info(ad) {
+    if (!ad) return null;
+    var i = ad.info || {};
+    return [i.vendor || "", i.architecture || "", i.description || ""];
+  }
+  function tell(f) {
+    if (!f) return "The browser offers no chip for this.";
+    var w = ["Maker", "Kind", "Name"], s = [];
+    for (var i = 0; i < 3; i++) s.push(w[i] + ": " + (f[i] || "not told") + ".");
+    return "The browser offers: " + s.join(" ");
+  }
+  function panel() {
+  if (added || !R()) return;
+  added = true;
+  P.push({ id: "resources", title: "This computer and the AI: what it has and what the AI holds", order: 7, render: function (box) {
+    var r = R(), said = "", got = null, asked = false;
+    function p(t, muted) { box.appendChild(el("p", muted ? { "class": "muted", text: t } : { text: t })); }
+    function ask() {
+      asked = true;
+      var g = navigator.gpu;
+      if (!g || typeof g.requestAdapter !== "function") return;
+      function one(pp) { try { return Promise.resolve(g.requestAdapter({ powerPreference: pp })).then(info, function () { return null; }); } catch (e) { return Promise.resolve(null); } }
+      Promise.all([one("high-performance"), one("low-power")]).then(function (v) { got = v; paint(); });
+    }
+    function paint() {
+      if (!document.contains(box) && asked) return;
+      box.innerHTML = "";
+      if (!r) { p("Lantern cannot tell what this computer has here.", true); return; }
+      var a = call(r, "assess") || {}, m = a.model ? ", with the model " + a.model : "";
+      if (a.aside) p("The AI is set aside now, so the graphics card is free for the tiles.");
+      else if (a.ai === "builtin") p(a.onGpu ? "The AI runs in this page on the graphics card" + m + ". It holds the card while it is loaded." : "The AI runs in this page, but no model is on the graphics card now.");
+      else if (a.ai === "server") p("The AI runs on the kit's server, on the processor. The graphics card is free for the tiles.");
+      else if (a.ai === "device") p("The AI runs on this device's own engine.");
+      else p("No AI answers now.");
+      p(a.webgpu ? "This browser can use the graphics card for the AI." : "This browser cannot use the graphics card for the AI.");
+      p(typeof a.cores === "number" ? "The processor has " + a.cores + " cores." : "The browser does not say how many cores the processor has.", true);
+      p(typeof a.memoryGB === "number" ? "The browser says this computer has at least " + a.memoryGB + " GB of memory." : "The browser does not say how much memory this computer has.", true);
+      var ids = [], k;
+      for (k in (L.apps || {})) if (call(r, "needs", k)) ids.push(k);
+      if (!ids.length) p("No tile has said that it needs the graphics card.", true);
+      else {
+        p("Tiles that need the graphics card:");
+        var ul = el("ul", { style: "margin:2px 0 6px 20px" });
+        ids.forEach(function (id) {
+          var n = call(r, "needs", id) || {}, c = call(r, "conflict", id);
+          ul.appendChild(el("li", { text: name(id) + ": " + (n.why ? n.why + " " : "") + (c ? "Not met now: the AI holds the card. Lantern offers to set it aside when you open " + name(id) + "." : "Met now.") }));
+        });
+        box.appendChild(ul);
+      }
+      p("Which graphics chip the built-in engine asks for:");
+      var cur = call(L.store, "get", "ai.webgpu.power") === "low-power" ? "low-power" : "high-performance";
+      [["high-performance", "The fast graphics card"], ["low-power", "The power-saving graphics chip"]].forEach(function (o, i) {
+        var on = cur === o[0];
+        box.appendChild(el("div", { "class": "lr-chip la-choice" }, [
+          el("button", { "class": on ? "on" : "", "aria-pressed": on ? "true" : "false", text: o[1], onclick: function () {
+            try { L.store.set("ai.webgpu.power", o[0]); said = RELOAD; } catch (e) { said = "This choice could not be kept."; }
+            paint();
+          } }),
+          el("p", { "class": "muted", text: !navigator.gpu ? "This browser has no WebGPU, so it offers no chip." : got ? tell(got[i]) : "Asking the browser\u2026" })]));
+      });
+      if (got && got[0] && got[1] && got[0].join("|") === got[1].join("|") && (got[0][0] || got[0][2]))
+        p("The browser offers the same chip for both: on some computers it offers one chip whatever is asked.");
+      p("Lantern asks for the fast card unless you choose otherwise.", true);
+      if (said) p(said);
+      if (!asked) ask();
+    }
+    paint();
+  } });
+  }
+  panel();
+})();
+// ===========================================================================
+// MODULE: RESOURCE_PROMPT - END
+
 // ===========================================================================
 // ===========================================================================
 // MODULE: LIBRARY_BENCH_DATA - START
@@ -100622,9 +100956,9 @@ function createQwenCpuRunner(model, opts = {}) {
  * device: GPUDevice|null; adapterName: text for the badge; error: why there is no device; features: optional features turned on;
  * subgroupMin / subgroupMax: the adapter's subgroup sizes (0 when unknown); dot4: WGSL has packed 4x8-bit integer dot products;
  * intDot: false turns the 8-bit matrix kernels off for runners built afterwards (LLM_SPEC.md, Job 9); vendor / architecture:
- * the adapter's (Job 10).
+ * the adapter's (Job 10); power: the powerPreference asked for (store key ai.webgpu.power).
  */
-const GPU = { device: null, adapterName: '', vendor: '', architecture: '', error: '', features: [], subgroupMin: 0, subgroupMax: 0, dot4: false, intDot: true };
+const GPU = { device: null, adapterName: '', vendor: '', architecture: '', error: '', features: [], subgroupMin: 0, subgroupMax: 0, dot4: false, intDot: true, power: '' };
 let gpuDeviceStarting = null;
 /** Asks for the high-performance adapter with its largest buffer limits and the optional features the engines can use. Safe to call
  * again; after a lost device it asks for a new one. */
@@ -100636,7 +100970,14 @@ async function gpuInit() {
 async function gpuDeviceStart() {
   try {
     if (!('gpu' in navigator)) { GPU.error = 'This browser has no WebGPU (use Chrome or Edge 113+, Firefox 141+ on Windows, or Safari 26).'; return; }
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    let power = 'high-performance';
+    try {
+      const st = window.Lantern && window.Lantern.store;
+      const v = st && typeof st.get === 'function' ? st.get('ai.webgpu.power') : '';
+      if (v === 'low-power' || v === 'high-performance') power = v;
+    } catch (e) { power = 'high-performance'; }
+    GPU.power = power;
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: power });
     if (!adapter) { GPU.error = 'WebGPU is present but no graphics adapter was offered.'; return; }
     const lim = adapter.limits;
     const want = ['subgroups', 'shader-f16', 'timestamp-query'].filter((f) => adapter.features.has(f));

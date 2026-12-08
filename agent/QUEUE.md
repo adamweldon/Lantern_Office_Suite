@@ -15,6 +15,21 @@ in it now means a kind of order.
    probe, `tests/foreman_probe.js`). Left for item 1: the two starters, and
    both engines able to be loaded at once. The kit's scripts and README still
    describe a model server.
+**Done in 1.24.49: the page's side of Adam's focus line on resources** (`agent/reports/2026-12-08-1.24.49.md`;
+`RESOURCES_SPEC.md`). What is owed from it, in order:
+- **Adam's try on the laptop** (`agent/QUESTIONS.md`, 0): does Video play once the AI is set aside; what the
+  two chip buttons offer in his Chrome, and the 4B's speed on the Intel chip.
+- **Video's decoder waits with no time limit** (VIDEO_DECODE `stalled`, the monitor's `busy`): a starved
+  decoder shows an empty viewer and says nothing. An order on Video: a time limit, then the `<video>`
+  fallback or a fresh decoder, and a sentence. This is the likeliest cause of his empty viewer (a reading).
+- **The starter measures what the page cannot**: how full each card and the memory are (nvidia-smi's used
+  memory, both chips), passed in the address; the section then says it.
+- **The AI told in its own lines**: with a door open on Video, what Lantern says to the model when the AI
+  was set aside or a conflict stands (the focus line says "the user and or AI").
+- **A smaller model by itself**, or the server, offered in the card where setting aside is not wanted
+  (the AI's door on Video needs the AI while editing).
+- Needs for other tiles, each only when read in its code. A third reviewer for RESOURCE_NEEDS' last form.
+
 **Adam's first try of 1.24.48 on the laptop (2026-12-08), and his focus line.** Both
 engines started from the new starter on Windows (NVIDIA RTX 3500 Ada, 12 GB; an Intel
 chip beside it; 32 GB; 32 threads). Set A quick, the 4B, 19 of 19 both ways: the kit's
