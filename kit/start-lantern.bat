@@ -8,6 +8,13 @@ rem   start-lantern nodownload   do not offer a bigger model
 rem   start-lantern novision     do not load the model's vision part (loaded
 rem                              when models\ has it: the AI can then look at
 rem                              the drawings it makes)
+rem   start-lantern server       the kit's AI server (the same as no engine word)
+rem   start-lantern builtin      Lantern's built-in engine: the page opened as a file in
+rem                              Chrome or Edge runs the model on the graphics card; no AI
+rem                              server is started, and the kit's own one is stopped first
+rem   start-lantern auto         lantern-engine.ps1 looks at the graphics card, the models
+rem                              and the browsers, says why, and goes one of the two ways
+rem The words go in any position. Never both engines at once (1.24.48).
 rem Set by the Lantern starter (1.24.19), which serves the page itself: NO_BROWSER=1
 rem (open no browser), LANTERN_NO_PAUSE=1 (end without waiting for a key).
 rem It uses the best model in models\ that this computer's memory can run.
@@ -33,7 +40,11 @@ set NGL=-ngl 0
 set "AUTO=1"
 set "FORCE="
 set "VISION=1"
+set "ENGINE=server"
 for %%a in (%*) do (
+  if /I "%%a"=="auto" set "ENGINE=auto"
+  if /I "%%a"=="builtin" set "ENGINE=builtin"
+  if /I "%%a"=="server" set "ENGINE=server"
   if /I "%%a"=="share" set HOST=0.0.0.0
   if /I "%%a"=="gpu" set NGL=
   if /I "%%a"=="nodownload" set "AUTO="
@@ -47,6 +58,39 @@ for %%a in (%*) do (
 if "%LANTERN_AUTO_DOWNLOAD%"=="0" set "AUTO="
 if not "%MODEL%"=="" set "AUTO="
 if defined FORCE set "AUTO="
+rem (1.24.48) Which engine. The page: Lantern_Office_Suite.html in the Lantern folder (kit\..).
+for %%P in ("%DIR%..\Lantern_Office_Suite.html") do set "PAGE=%%~fP"
+rem Left by the builtin path just before it stops the kit's AI server, so that the server's
+rem own window ends by itself instead of waiting for a key.
+set "SWITCHED=%TEMP%\lantern-engine-switch.flag"
+rem auto gives way to a person's own words: share, a model word or MODEL ask for the kit's AI server
+if /I "!ENGINE!"=="auto" if "!HOST!"=="0.0.0.0" set "ENGINE=server"
+if /I "!ENGINE!"=="auto" if defined FORCE set "ENGINE=server"
+if /I "!ENGINE!"=="auto" if defined MODEL set "ENGINE=server"
+if /I not "!ENGINE!"=="auto" goto engine_chosen
+set "AENGINE=server"
+set "ABROWSER=none"
+set "AWHY="
+set "CANT="
+if exist "%DIR%lantern-engine.ps1" for /f "usebackq tokens=1,* delims==" %%a in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%DIR%lantern-engine.ps1" assess -Models "%MODELS%"`) do (
+  if /I "%%a"=="ENGINE" set "AENGINE=%%b"
+  if /I "%%a"=="BROWSER" set "ABROWSER=%%b"
+  if /I "%%a"=="WHY" set "AWHY=%%b"
+)
+if defined AWHY echo !AWHY!
+if not defined AWHY echo This computer's graphics card could not be looked at, so the kit's AI server starts, as before.
+set "ENGINE=server"
+if /I "!AENGINE!"=="builtin" set "ENGINE=builtin"
+if /I "!ENGINE!"=="builtin" if not exist "!PAGE!" echo Lantern_Office_Suite.html is not in the Lantern folder, so the kit's AI server starts instead.
+if /I "!ENGINE!"=="builtin" if not exist "!PAGE!" set "ENGINE=server"
+if /I "!ENGINE!"=="server" if /I not "!ABROWSER!"=="none" if exist "!PAGE!" call :canserve
+if defined CANT echo The kit's AI server cannot start here because !CANT!, so Lantern opens with its built-in engine instead.
+if defined CANT set "ENGINE=builtin"
+:engine_chosen
+if /I "!ENGINE!"=="builtin" goto builtin
+rem The kit's AI server. A switch flag left by an earlier builtin start is removed here, at the
+rem start, before anything is started: only a builtin start made after this one leaves it again.
+del "%SWITCHED%" >nul 2>nul
 if not exist "%SITE%\index.html" (
   echo Lantern itself is not in this folder ^(no site\index.html^).
   echo Double-click the Install Lantern file for Windows first, or run setup-kit.bat: it downloads it.
@@ -77,7 +121,7 @@ if "!M!"=="" for %%f in ("%MODELS%\*.gguf") do (
   echo %%~nxf | findstr /I mmproj >nul || if "!M!"=="" set "M=%%~ff"
 )
 if "!M!"=="" (
-  echo No model in %MODELS%. Run setup-kit.bat, or copy a .gguf file there.
+  echo No model in !MODELS!. Run setup-kit.bat, or copy a .gguf file there.
   (if not defined LANTERN_NO_PAUSE pause) & exit /b 1
 )
 rem Lantern Watch (kit\lantern-watch.ps1): is there room in FREE memory for
@@ -148,6 +192,13 @@ if "!PORTSAY:~0,5!"=="PORT=" (
   echo Another program has http://127.0.0.1:%PORT%/, so Lantern uses http://127.0.0.1:!PORTSAY:~5!/ instead.
   set "PORT=!PORTSAY:~5!"
 )
+title Lantern AI server - close this window to stop it
+rem A server window of the 1.24.47 kit, left open while Lantern was updated
+if exist "%TEMP%\lantern-engine-switch.flag" goto server_switched
+if not defined SWITCHED goto server_old_window
+rem ... reads this file on from byte 10496 once its AI server has ended. That byte must stay the
+rem start of the first of these two lines: a change above them is made up by the rem line
+rem before them, shorter or longer by as many bytes. The old window has no SWITCHED variable.
 echo Open http://127.0.0.1:%PORT%/  ^(keep this window open; close it to stop^)
 if "%HOST%"=="0.0.0.0" (
   for /f "tokens=2 delims=:" %%i in ('ipconfig ^| findstr /C:"IPv4"') do (
@@ -193,16 +244,130 @@ if exist "%LW%" (
   set "LWQ=&watch=%LWPORT%"
   start "" /b powershell -NoProfile -ExecutionPolicy Bypass -File "%LW%" watch -Model "!M!" !LWMM! -Port %PORT% -StatusPort %LWPORT%
 )
-if not defined NO_BROWSER start "" /b powershell -NoProfile -Command "$t=[DateTimeOffset]::Now.ToUnixTimeMilliseconds(); for($i=0;$i -lt 60;$i++){ try { $c=New-Object Net.Sockets.TcpClient('127.0.0.1',%PORT%); $c.Close(); break } catch { Start-Sleep -Milliseconds 500 } }; Start-Process ('http://127.0.0.1:%PORT%/?kit=1&model=!MNAME!&bytes=!MBYTES!&vbytes=!VBYTES!!LWQ!&t=' + $t)"
+if not defined NO_BROWSER start "" /b powershell -NoProfile -Command "$t=[DateTimeOffset]::Now.ToUnixTimeMilliseconds(); for($i=0;$i -lt 60;$i++){ try { $c=New-Object Net.Sockets.TcpClient('127.0.0.1',%PORT%); $c.Close(); break } catch { Start-Sleep -Milliseconds 500 } }; Start-Process ('http://127.0.0.1:%PORT%/?kit=1&model=!MNAME!&bytes=!MBYTES!&vbytes=!VBYTES!!LWQ!&t=' + $t + '&engine=server')"
 echo.
 echo The AI model is loading now. That takes a minute or two, longer from a USB
 echo stick; Lantern's page shows a progress bar until it is ready.
 echo Keep this window open: closing it stops Lantern's AI.
 echo.
 pushd "%DIR%engine\windows"
+rem A builtin start since this window began: no AI server. The literal %TEMP% path, not SWITCHED:
+rem a window of an earlier kit has no such variable.
+if exist "%TEMP%\lantern-engine-switch.flag" goto server_switched
 "%BIN%" -m "!M!" !MMARG! --path "%SITE%" --host %HOST% --port %PORT% -c 8192 %NGL% !LWARGS!
 popd
+if exist "%TEMP%\lantern-engine-switch.flag" goto server_switched
 if not defined LANTERN_NO_PAUSE pause
+exit /b 0
+
+:server_old_window
+rem An older kit's server window, whose AI server has ended, read on into this newer file: it
+rem starts nothing more (exit, not exit /b, for the same reason as below).
+echo Lantern was updated while this window was open. Start Lantern again to use the new one.
+if not defined LANTERN_NO_PAUSE pause
+exit
+
+:server_switched
+rem exit, not exit /b: whatever called this window would read its own file on from where it
+rem was, and that file may have been replaced since. The literal path, as above.
+del "%TEMP%\lantern-engine-switch.flag" >nul 2>nul
+echo The built-in engine was started, so the kit's AI server has stopped.
+exit
+
+rem ------------------------------------------------------------------------------
+rem The built-in engine (start-lantern builtin, or auto when a model fits the graphics
+rem card): Lantern's own engine runs the model in Chrome or Edge, from the page opened
+rem as a file. No AI server is started on this path, and the kit's own one, if it is
+rem running, is stopped first, so the two are never loaded at once.
+:builtin
+title Start Lantern
+if not exist "!PAGE!" goto builtin_nopage
+echo.
+echo Lantern with its built-in engine: !PAGE!
+rem (1) the kit's own AI server: stopped, only the one run from this kit's engine folder; and the
+rem kit's own library with it (an old server window holds it, and closing that window would end it)
+> "%SWITCHED%" echo builtin
+rem STOPN stays empty when the helper says nothing (PowerShell blocked, or no helper)
+set "STOPN="
+set "LEFTN=0"
+if exist "%DIR%lantern-engine.ps1" for /f "usebackq tokens=1,* delims==" %%a in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%DIR%lantern-engine.ps1" stop -Engine "%DIR%engine"`) do (
+  if /I "%%a"=="STOPPED" set "STOPN=%%b"
+  if /I "%%a"=="LEFT" set "LEFTN=%%b"
+)
+if not defined STOPN echo The kit's AI server could not be looked for: if an AI server window is open, close it by hand.
+if not defined STOPN del "%SWITCHED%" >nul 2>nul
+if "!STOPN!"=="0" del "%SWITCHED%" >nul 2>nul
+if defined STOPN if not "!STOPN!"=="0" echo The kit's AI server was running and has been stopped, so only one engine holds the memory.
+if not "!LEFTN!"=="0" echo An AI server could not be stopped or checked: if a Lantern AI server window is open, close it by hand so that the built-in engine has the memory to itself.
+rem and a desktop Lantern on the address is asked to stop, as on the server path
+set "PORTSAY=FREE"
+if not defined LANTERN_UI if exist "%DIR%lantern-port.ps1" for /f "usebackq delims=" %%r in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%DIR%lantern-port.ps1" -Port %PORT%`) do set "PORTSAY=%%r"
+if "!PORTSAY!"=="STOPPED" echo The desktop Lantern was running at http://127.0.0.1:%PORT%/ and has been asked to stop.
+rem (2) the offline library, in its own minimized window, left running when this ends; it listens
+rem on this computer only (127.0.0.1), whatever share says: the page that uses it is here
+set "LIBQ="
+set "KIWIX=%DIR%engine\windows\kiwix\kiwix-serve.exe"
+set "ZIMS="
+for %%z in ("%LIBRARY%\*.zim") do set ZIMS=!ZIMS! "%%~fz"
+call :libup
+if defined LIBUP echo The offline library is already running at http://127.0.0.1:!LIBRARY_PORT!/
+if defined LIBUP set "LIBQ=&library=local"
+if defined LIBUP goto builtin_open
+if not defined ZIMS goto builtin_open
+if not exist "!KIWIX!" echo Library files found, but not kiwix-serve: run setup-kit.bat library
+if not exist "!KIWIX!" goto builtin_open
+start "Lantern library - close this window to stop it" /min "!KIWIX!" --port !LIBRARY_PORT! --address 127.0.0.1 -z !ZIMS!
+powershell -NoProfile -Command "for($i=0;$i -lt 40;$i++){ try { $c=New-Object Net.Sockets.TcpClient('127.0.0.1',!LIBRARY_PORT!); $c.Close(); break } catch { Start-Sleep -Milliseconds 250 } }"
+echo Library: !ZIMS! ^(http://127.0.0.1:!LIBRARY_PORT!/^)
+set "LIBQ=&library=local"
+:builtin_open
+rem (3) the page, as a file address: Chrome, else Edge, else the default browser
+set "URL=!PAGE:\=/!"
+set "URL=file:///!URL: =%%20!?engine=builtin!LIBQ!"
+if defined NO_BROWSER echo No browser is opened here ^(NO_BROWSER^). Lantern's address: !URL!
+if defined NO_BROWSER goto builtin_end
+echo Opening Lantern: !URL!
+reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe" >nul 2>nul && goto builtin_chrome
+reg query "HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe" >nul 2>nul && goto builtin_chrome
+reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe" >nul 2>nul && goto builtin_edge
+reg query "HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe" >nul 2>nul && goto builtin_edge
+echo Neither Chrome nor Edge was found: the built-in engine needs one of them ^(WebGPU^).
+start "" "!URL!"
+goto builtin_end
+:builtin_chrome
+start "" chrome "!URL!"
+goto builtin_end
+:builtin_edge
+start "" msedge "!URL!"
+:builtin_end
+rem (4) the end: nothing is left running here but the library's own window
+if not defined NO_BROWSER echo Lantern is open in the browser with its built-in engine. This window closes by itself.
+if not defined LANTERN_NO_PAUSE timeout /t 5 >nul
+exit /b 0
+
+:builtin_nopage
+echo Lantern_Office_Suite.html is not in the Lantern folder, so the built-in engine cannot be opened.
+echo Extract Lantern.zip into the drive again, or start the kit's AI server: start-lantern server
+if not defined LANTERN_NO_PAUSE pause
+exit /b 1
+
+:libup
+rem LIBUP=1 when something answers on the library's port already
+set "LIBUP="
+powershell -NoProfile -Command "try { $c=New-Object Net.Sockets.TcpClient('127.0.0.1',!LIBRARY_PORT!); $c.Close(); exit 0 } catch { exit 1 }" >nul 2>nul && set "LIBUP=1"
+exit /b 0
+
+:canserve
+rem For auto: CANT says why the kit's AI server cannot start here (empty when it can).
+set "CANT="
+set "HAVEM="
+if not "%MODEL%"=="" if exist "%MODEL%" set "HAVEM=1"
+for %%f in ("%MODELS%\*.gguf") do (
+  echo %%~nxf | findstr /I mmproj >nul || set "HAVEM=1"
+)
+if not defined HAVEM set "CANT=there is no model in the kit's models folder"
+if not exist "%DIR%engine\windows\llama-server.exe" set "CANT=the kit's AI server program is not in this kit"
+if not exist "%SITE%\index.html" set "CANT=Lantern's site folder is not in this kit"
 exit /b 0
 
 :pick

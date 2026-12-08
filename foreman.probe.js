@@ -2,7 +2,9 @@
 // Keys: suite (apps and home tiles: the rest of Lantern must not change); llm (the built-in engine's handle, Lantern.llm);
 // route (Lantern.ai with the built-in engine: choices, describe, pictures, the kit's wait note, short prompts, a question
 // answered, a too-long request shortened); panel (the AI app's "Built-in engine" section and its choice button);
-// library (Job 16a: a file page looks for the kit's library only when asked or remembered; the Windows starter).
+// library (Job 16a: a file page looks for the kit's library only when asked or remembered; Lantern.libraryStarter is the one starter);
+// starter (1.24.48: Lantern.starter's Windows text for auto, builtin and server; the AI app's "Switch engines" section);
+// one (1.24.48: Lantern.engineOne, never the built-in engine beside the kit's server or after it was set aside).
 // Facts recorded are stable ones (names, counts, booleans); timings never.
 (async () => {
   const L = window.Lantern, out = { __fail: [] };
@@ -14,6 +16,8 @@
     try { out[key] = await fn(); }
     catch (e) { const m = String((e && e.message) || e).slice(0, 160); out[key] = 'threw: ' + m; fail(key + ' threw: ' + m); }
   };
+  // (1.24.48) an area whose module is absent or still a stub records the same words either way, and fails only in an integration run's last wave
+  const notBuilt = (key) => { if (window.__foreman && last) out.__fail.push(key + ': not built'); return 'not built'; };
   const msgOf = (e) => String((e && e.message) || e);
   const until = async (f, ms = 10000) => { for (let t = 0; t < ms && !f(); t += 50) await sleep(50); return f(); };
   // the LLM Workbench probe's tiny Qwen3.5 model (4 layers, 3 DeltaNet) and an image reader made for it
@@ -134,18 +138,78 @@
       L.store.set('library.local', true);
       r.remembered = location.protocol !== 'file:' || LIB.defaultEndpoint() === 'http://127.0.0.1:8081/';
     } finally { L.store.set('library.local', was); }
-    const bat = S.script(), lines = bat.split('\r\n');
-    r.starter = { name: S.name, lines: lines.length, crlf: !/[^\r]\n/.test(bat), ascii: !/[^\x00-\x7f]/.test(bat),
-      kiwix: /kiwix-serve\.exe/.test(bat) && /--address=127\.0\.0\.1 --port=8081/.test(bat), opens: /\?library=local/.test(bat), noModel: !/llama|ollama/i.test(bat) };
+    r.starter = { name: S.name, same: !!L.starter && S.script() === L.starter.script('windows', 'auto') && S.script().length > 0 };
+    check(r.quiet && r.remembered, `a file page looks for the library only when asked or remembered: quiet ${r.quiet}, remembered ${r.remembered}`);
+    if (window.__foreman || (L.starter && L.starter.script('windows', 'auto'))) check(r.starter.name === 'Start Lantern (Windows).bat' && r.starter.same, `Lantern.libraryStarter is the one starter: ${JSON.stringify(r.starter)}`);
+    return r;
+  });
+
+  // (1.24.48) the one starter: its Windows text for each word, and the AI app's "Switch engines" section
+  await section('starter', async () => {
+    const r = {}, S = L.starter;
+    if (!S || typeof S.script !== 'function' || !S.script('windows', 'auto')) return notBuilt('starter');
+    r.file = S.file('windows'); r.engines = S.engines; r.texts = {};
+    for (const e of ['auto', 'builtin', 'server']) {
+      const bat = S.script('windows', e);
+      r.texts[e] = { crlf: bat.length > 0 && !/[^\r]\n/.test(bat), ascii: !/[^\x00-\x7f]/.test(bat),
+        word: bat.split('\r\n').filter((l) => /^set "LANTERN_ENGINE=/.test(l)).join('|') === `set "LANTERN_ENGINE=${e}"`,
+        kit: /kit\\start-lantern\.bat/.test(bat) && /%LANTERN_ENGINE% %\*/.test(bat),
+        kiwix: /kiwix-serve\.exe/.test(bat) && /--address=127\.0\.0\.1 --port=8081/.test(bat),
+        opens: /\?engine=builtin&library=local/.test(bat), plain: !/llama|ollama/i.test(bat) };
+    }
+    r.none = S.script('windows', 'other') === '' && S.script('plan9', 'auto') === '' && S.script('mac', 'auto') === '' && S.file('mac') === '' && S.download('mac', 'auto') === false;
+    r.opened = S.opened();
     location.hash = '#ai';
-    await until(() => [...document.querySelectorAll('.la-sec h3')].some((h) => /Start the library with Lantern/.test(h.textContent)));
-    const sec = [...document.querySelectorAll('.la-sec')].find((x) => /Start the library with Lantern/.test((x.querySelector('h3') || {}).textContent || ''));
-    r.panel = !!sec && !!sec.querySelector('button.primary') && /Download Start Lantern\.bat/.test(sec.textContent);
+    await until(() => [...document.querySelectorAll('.la-sec h3')].some((h) => /^Switch engines/.test(h.textContent)), 4000);
+    const secs = [...document.querySelectorAll('.la-sec')], head = (x) => (x.querySelector('h3') || {}).textContent || '';
+    const sec = secs.find((x) => /^Switch engines/.test(head(x))), gpu = secs.find((x) => /Built-in engine/.test(head(x)));
+    r.section = { shown: !!sec, buttons: sec ? [...sec.querySelectorAll('button')].map((b) => b.textContent).filter((t) => /^Use the /.test(t)).sort() : [],
+      libraryGone: !secs.some((x) => /Start the library with Lantern/.test(head(x))),
+      builtinFirst: !!gpu && gpu === document.querySelector('.la-app .la-sec + div .la-sec') };
     location.hash = '';
     await sleep(100);
-    check(r.quiet && r.remembered, `a file page looks for the library only when asked or remembered: quiet ${r.quiet}, remembered ${r.remembered}`);
-    check(r.starter.name === 'Start Lantern.bat' && r.starter.crlf && r.starter.ascii && r.starter.kiwix && r.starter.opens && r.starter.noModel, `the starter: ${JSON.stringify(r.starter)}`);
-    check(r.panel, 'the AI app has no "Start the library with Lantern" section with its download button');
+    const good = (t) => t.crlf && t.ascii && t.word && t.kit && t.kiwix && t.opens && t.plain;
+    check(r.file === 'Start Lantern (Windows).bat' && JSON.stringify(r.engines) === '["auto","builtin","server"]', `the starter's name and words: ${JSON.stringify(r.file)} ${JSON.stringify(r.engines)}`);
+    check(good(r.texts.auto) && good(r.texts.builtin) && good(r.texts.server), `the Windows starter text for each word: ${JSON.stringify(r.texts)}`);
+    check(r.none && r.opened === '', `no text for an unknown system or word, none for a Mac: ${r.none}; opened() ${JSON.stringify(r.opened)}`);
+    check(r.section.shown && r.section.buttons.join('|') === "Use the built-in engine|Use the kit's server" && r.section.libraryGone && r.section.builtinFirst, `the AI app's "Switch engines" section: ${JSON.stringify(r.section)}`);
+    return r;
+  });
+
+  // (1.24.48) one engine at a time: never the built-in engine beside the kit's server, nor after it was set aside in this tab
+  await section('one', async () => {
+    const r = {}, AI = L.ai, M = L.llm, E = L.engineOne, was = AI.choice();
+    if (!E || typeof E.hold !== 'function') return notBuilt('one');
+    E.hold(true); if (!E.held()) return notBuilt('one');
+    E.hold(false);
+    let m1 = '', m2 = '';
+    const so0 = AI.server.sameOrigin, st0 = AI.server.state, ask = () => AI.complete([{ role: 'user', content: 'Hello!' }], { max_tokens: 2, noGuard: true });
+    try {
+      AI.setChoice('webgpu');
+      r.idle = { resolve: AI.resolve(), here: E.serverHere(), held: E.held(), why: E.why() };
+      AI.server.sameOrigin = true; AI.server.state = 'ready';
+      r.served = { here: E.serverHere(), resolve: AI.resolve(), why: E.why().length > 0 };
+      const w0 = M.state().weights, why1 = E.why();   // a refusal asks detect() again, which finds no server here: keep the sentence as it was at the call
+      try { await M.warm(); } catch (e) { m1 = msgOf(e); }
+      r.served.warmRefused = m1.length > 0 && m1 === why1 && M.state().weights === w0;
+      await sleep(300);
+      AI.server.sameOrigin = so0; AI.server.state = st0;
+      r.restored = AI.resolve();
+      E.hold(true);
+      try { await ask(); } catch (e) { m2 = msgOf(e); }
+      r.held = { held: E.held(), refused: m2.length > 0 && m2.indexOf(E.why()) >= 0 && E.why().length > 0 };
+      await M.unload();
+      r.held.unload = M.state().weights === false;
+      E.hold(false);
+      const t = await ask();
+      r.again = { held: E.held(), answered: typeof t === 'string', engine: AI.last && AI.last.engine, why: E.why() };
+      await M.unload();
+    } finally { AI.server.sameOrigin = so0; AI.server.state = st0; E.hold(false); AI.setChoice(was); }
+    check(r.idle.resolve === 'webgpu' && !r.idle.here && !r.idle.held && r.idle.why === '', `nothing held, no server: ${JSON.stringify(r.idle)}`);
+    check(r.served.here && r.served.resolve === 'server' && r.served.why && r.served.warmRefused, `with the kit's server serving the page and the choice "webgpu": ${JSON.stringify(r.served)} (${JSON.stringify(m1)})`);
+    check(r.restored === 'webgpu', `after it: resolve() ${r.restored}`);
+    check(r.held.held && r.held.refused && r.held.unload, `set aside in this tab: ${JSON.stringify(r.held)} (${JSON.stringify(m2)})`);
+    check(!r.again.held && r.again.answered && r.again.engine === 'webgpu' && r.again.why === '', `taken up again: ${JSON.stringify(r.again)}`);
     return r;
   });
   return out;

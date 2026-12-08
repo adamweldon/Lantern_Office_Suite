@@ -1,0 +1,7616 @@
+{
+ "about": "Independent review of the Mac and Linux side of 'one starter, and one engine at a time' (ONE_STARTER_SPEC.md 1, 5-8, 12), 2026-12-08. Every case says what the contract requires before it was run. Replayed by tests/one_starter_kit_review.py. {T} is the case's scratch folder. A stop case in mode 'ps' runs lantern-engine.sh with a stand-in uname that says Darwin, so the script reads the process list with ps (only command lines). 'advisory' cases are printed but not counted (the ps path cannot know an executable). 'old' texts are the scripts as they were before this job (1.24.47), for the comparison of 'no word' and the server words.",
+ "old": {
+  "kit/start-lantern.sh": "#!/bin/sh\n# start-lantern.sh -- Lantern with its AI on a Linux or Mac computer (laptop / USB kit).\n# Starts llama-server with the best model that fits this computer's memory,\n# serves Lantern from the same address, and opens the browser.\n#   ./start-lantern.sh          this computer only\n#   ./start-lantern.sh share    also phones on the same Wi-Fi or hotspot\n#   ./start-lantern.sh gpu      use the graphics card (Linux; Macs always do)\n#   ./start-lantern.sh 9b       use a particular model from models/ (35b 9b 4b 2b 0.8b)\n#   ./start-lantern.sh nodownload   do not offer a bigger model\n#   ./start-lantern.sh novision     do not load the model's vision part (it\n#                                   is loaded when models/ has it: the AI can\n#                                   then look at the drawings it makes)\n#   MODEL=/path/x.gguf ./start-lantern.sh   use a particular model file\n# When this computer could run a better model than the kit has (and there is\n# internet and room on the drive), it asks once and downloads it in the\n# background while Lantern starts; the next start uses it.\n# Folder layout (USB stick or this repository):\n#   site/  engine/linux/ or engine/mac/  models/*.gguf  start-lantern.sh\n# \"Start Lantern (Linux).desktop\" runs this from Lantern's own window\n# (kit/lantern-kit.py) with LANTERN_UI=1: it follows along by @@ lines on\n# stderr (MODEL, URL, PHONE, FAIL) and answers setup-kit's questions on stdin.\nset -u\nui() { if [ -n \"${LANTERN_UI:-}\" ]; then printf '@@%s\\n' \"$*\" >&2; fi; return 0; }\nDIR=\"$(cd \"$(dirname \"$0\")\" && pwd)\"\n# Lantern itself: the Lantern folder's site/ (beside kit/, what Lantern.zip\n# updates) first, else kit/site for a kit on its own.\nSITE=\"$DIR/../site\"; [ -f \"$SITE/index.html\" ] || SITE=\"$DIR/site\"\n[ -d \"$SITE\" ] && SITE=$(cd \"$SITE\" && pwd)\nMODELS=\"$DIR/models\"; [ -d \"$MODELS\" ] || MODELS=\"$DIR/../models\"\nLIBRARY=\"$DIR/library\"; [ -d \"$LIBRARY\" ] || LIBRARY=\"$DIR/../library\"\nLIBRARY_PORT=\"${LIBRARY_PORT:-8081}\"\nPORT=\"${PORT:-8080}\"\nHOST=127.0.0.1; GPU=\"\"; AUTO=1; FORCE=\"\"; VISION=1\nfor a in \"$@\"; do\n  case \"$a\" in\n    share) HOST=0.0.0.0 ;;\n    gpu) GPU=1 ;;\n    nodownload) AUTO=\"\" ;;\n    novision) VISION=\"\" ;;\n    35b|35B) FORCE=35B-A3B ;;\n    9b|9B) FORCE=9B ;;\n    4b|4B) FORCE=4B ;;\n    2b|2B) FORCE=2B ;;\n    0.8b|0.8B) FORCE=0.8B ;;\n  esac\ndone\n[ \"${LANTERN_AUTO_DOWNLOAD:-}\" = 0 ] && AUTO=\"\"\n[ -n \"${MODEL:-}\" ] && AUTO=\"\"\n[ -n \"$FORCE\" ] && AUTO=\"\"\n\ncase \"$(uname -s)\" in\n  Darwin) OS=mac;   MEM=$(( $(sysctl -n hw.memsize) / 1048576 )) ;;\n  *)      OS=linux; MEM=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo) ;;\nesac\n[ -n \"${LANTERN_MEM_MB:-}\" ] && MEM=$LANTERN_MEM_MB   # pretend, for testing\n# This computer's engine folder: engine/linux-<cpu> when setup made one (a stick\n# shared by computers with different CPUs), else engine/<os>.\nENG=\"$DIR/engine/$OS\"\nif [ \"$OS\" = linux ]; then\n  A=\"$DIR/engine/linux-$(uname -m)\"\n  if [ -e \"$A/llama-server\" ] || [ -e \"$A/kiwix/kiwix-serve\" ]; then ENG=\"$A\"; fi\nfi\nif [ ! -f \"$SITE/index.html\" ]; then\n  echo \"Lantern itself is not in this folder (no site/index.html beside start-lantern.sh or\"\n  echo \"next to its folder). Run ./setup-kit.sh (Install Lantern) first: it downloads it.\"\n  ui \"FAIL nosite\"; exit 1\nfi\nBIN=\"$ENG/llama-server\"\n[ -x \"$BIN\" ] || BIN=\"$(command -v llama-server 2>/dev/null || true)\"\nif [ -z \"$BIN\" ] || [ ! -x \"$BIN\" ]; then\n  echo \"llama-server not found. Run ./setup-kit.sh first (needs internet once).\"; ui \"FAIL noengine\"; exit 1\nfi\n\n# A bigger model for this computer? (asks once; downloads in the background)\nif [ -n \"$AUTO\" ] && [ -x \"$DIR/setup-kit.sh\" ]; then \"$DIR/setup-kit.sh\" offer || true; fi\n\n# Largest model this computer's memory runs well.\npick() { for p in \"$@\"; do f=$(ls \"$MODELS\"/*\"$p\"*.gguf 2>/dev/null | grep -v -i mmproj | head -n 1); [ -n \"$f\" ] && { echo \"$f\"; return 0; }; done; return 1; }\nM=\"\"\nif [ -n \"${MODEL:-}\" ]; then M=\"$MODEL\"\nelif [ -n \"$FORCE\" ] && M=$(pick \"$FORCE\"); then :\nelse\n  [ -n \"$FORCE\" ] && echo \"No $FORCE model in $MODELS, so using the best one there instead.\"\n  M=\"\"\nfi\nif [ -n \"$M\" ]; then :\nelif [ \"$MEM\" -ge 28000 ]; then M=$(pick 35B-A3B 9B 4B 2B 0.8B \"\")\nelif [ \"$MEM\" -ge 15000 ]; then M=$(pick 9B 4B 2B 0.8B 35B-A3B \"\")\nelif [ \"$MEM\" -ge 7000 ]; then M=$(pick 4B 2B 0.8B 9B 35B-A3B \"\")\nelif [ \"$MEM\" -ge 5000 ]; then M=$(pick 2B 0.8B 4B 9B 35B-A3B \"\")\nelse M=$(pick 0.8B 2B 4B 9B 35B-A3B \"\")\nfi\nif [ -z \"${M:-}\" ] || [ ! -f \"$M\" ]; then\n  echo \"No model in $MODELS. Run ./setup-kit.sh, or copy a .gguf file there.\"; ui \"FAIL nomodel\"; exit 1\nfi\n# Lantern Watch (kit/lantern-watch.py): is there room in FREE memory for this\n# model right now, not just in total? If not, it asks (zenity, or a Mac dialog)\n# or takes a smaller model and says why. It also gives the engine a gentler\n# priority. Without python3 or the watcher, nothing changes.\nLW=\"$DIR/lantern-watch.py\"; LWPY=\"\"; LWARGS=\"\"\nif [ -f \"$LW\" ]; then\n  LWPY=$(command -v python3 2>/dev/null || true)\n  # a Mac without its developer tools has only a python3 stub that pops up an installer\n  if [ \"$OS\" = mac ] && [ \"$LWPY\" = /usr/bin/python3 ] && ! xcode-select -p >/dev/null 2>&1; then LWPY=\"\"; fi\nfi\nif [ -n \"$LWPY\" ]; then\n  LWF=\"\"; if [ -n \"$FORCE\" ] || [ -n \"${MODEL:-}\" ]; then LWF=\"--forced\"; fi\n  LWV=\"\"; [ -z \"$VISION\" ] && LWV=\"--no-vision\"\n  # shellcheck disable=SC2086\n  LWOUT=$(\"$LWPY\" \"$LW\" plan --model \"$M\" --models \"$MODELS\" $LWF $LWV) || LWOUT=\"\"\n  LWPICK=$(printf '%s\\n' \"$LWOUT\" | sed -n 's/^PICK=//p' | head -n 1)\n  LWARGS=$(printf '%s\\n' \"$LWOUT\" | sed -n 's/^ARGS=//p' | head -n 1)\n  if printf '%s\\n' \"$LWOUT\" | grep -q '^STOP=1'; then\n    echo \"Stopped so other programs can be closed first. Start Lantern again when ready.\"\n    ui \"FAIL memory\"; exit 0\n  fi\n  if [ -n \"$LWPICK\" ] && [ -f \"$MODELS/$LWPICK\" ]; then M=\"$MODELS/$LWPICK\"; fi\nfi\n\nNGL=\"-ngl 0\"\nif [ \"$OS\" = mac ] || [ -n \"$GPU\" ]; then NGL=\"\"; fi\n# The model's vision part (mmproj-<model>-F16.gguf, from setup-kit), so the\n# AI can look at pictures -- the drawings Lantern makes for it to check.\nMMPROJ=\"\"\nif [ -n \"$VISION\" ]; then\n  MB=$(basename \"$M\")\n  for v in \"$MODELS\"/mmproj-*.gguf; do\n    [ -f \"$v\" ] || continue\n    base=$(basename \"$v\" .gguf | sed 's/^mmproj-//; s/-BF16$//; s/-F16$//; s/-F32$//')\n    case \"$MB\" in \"$base\"-*) MMPROJ=\"$v\" ;; esac\n  done\nfi\necho \"Lantern: $(basename \"$M\") on $OS with ${MEM} MB memory\"\nui \"MODEL $(basename \"$M\")\"\nVER=$(grep -o 'version: \"[0-9][0-9.]*\"' \"$SITE/index.html\" 2>/dev/null | head -1 | cut -d'\"' -f2)\necho \"Lantern ${VER:-?} files: $SITE\"\necho \"  (to update: extract a newer Lantern.zip over the Lantern folder and replace the files)\"\nif [ -f \"$DIR/site/index.html\" ] && [ \"$SITE\" != \"$DIR/site\" ]; then echo \"  (kit/site is a second copy and is not used; it can be deleted)\"; fi\n[ -n \"$MMPROJ\" ] && echo \"Vision: $(basename \"$MMPROJ\") (the AI can look at the pictures it makes)\"\n# (1.24.30) Another Lantern at this address? Adam's laptop, 2026-11-20: the desktop Lantern (the one-link starter)\n# was still running at 127.0.0.1:8080 when Start Lantern was started from a USB stick. The desktop Lantern is asked to\n# stop (its downloads carry on when it is next opened); another program, the next free address. Not when the desktop\n# Lantern itself starts the AI behind it (LANTERN_UI). Never through a proxy: the address is this computer's own.\nport_busy() {\n  if command -v curl >/dev/null 2>&1; then curl --noproxy \"*\" -s -o /dev/null --connect-timeout 1 -m 2 \"http://127.0.0.1:$1/\"; PB=$?; [ \"$PB\" -ne 7 ]; return $?; fi\n  if command -v python3 >/dev/null 2>&1; then python3 -c \"import socket,sys; s=socket.socket(); s.settimeout(0.5); sys.exit(0 if s.connect_ex(('127.0.0.1', int(sys.argv[1]))) == 0 else 1)\" \"$1\"; return $?; fi\n  return 1\n}\nif [ -z \"${LANTERN_UI:-}\" ] && command -v curl >/dev/null 2>&1 && port_busy \"$PORT\"; then\n  if curl --noproxy \"*\" -s -m 3 \"http://127.0.0.1:$PORT/lantern-setup/status\" 2>/dev/null | grep -q '\"starter\"'; then\n    for k in 1 2 3; do\n      port_busy \"$PORT\" || break\n      curl --noproxy \"*\" -s -m 3 -X POST -H 'Content-Type: application/json' -d '{}' \"http://127.0.0.1:$PORT/lantern-setup/stop\" > /dev/null 2>&1\n      for i in $(seq 1 40); do port_busy \"$PORT\" || break; sleep 0.25; done\n    done\n    port_busy \"$PORT\" || echo \"The desktop Lantern was running at http://127.0.0.1:$PORT/ and has been asked to stop (its downloads carry on when it is next opened).\"\n  fi\n  if port_busy \"$PORT\"; then\n    NEWPORT=\"\"\n    for q in 8083 8084 8085 8086 8087 8088 8089 8091 8092 8093; do port_busy \"$q\" || { NEWPORT=$q; break; }; done\n    if [ -z \"$NEWPORT\" ]; then echo \"Another program has http://127.0.0.1:$PORT/ and Lantern's spare addresses too. Close it, then start Lantern again.\"; exit 1; fi\n    echo \"Another program has http://127.0.0.1:$PORT/, so Lantern uses http://127.0.0.1:$NEWPORT/ instead.\"\n    PORT=$NEWPORT\n  fi\nfi\necho \"Open http://127.0.0.1:$PORT/ (this window must stay open; Ctrl+C stops it)\"\nif [ \"$HOST\" = 0.0.0.0 ]; then\n  if [ \"$OS\" = mac ]; then IPS=$(ipconfig getifaddr en0 2>/dev/null; ipconfig getifaddr en1 2>/dev/null)\n  else IPS=$(hostname -I 2>/dev/null); fi\n  for ip in $IPS; do echo \"Phones on this network: http://$ip:$PORT/\"; ui \"PHONE http://$ip:$PORT/\"; done\nfi\n\n# The offline library: kiwix-serve on port 8081 with every ZIM in library/.\n# Lantern finds it there by itself (AI app > Offline library).\nKIWIX=\"$ENG/kiwix/kiwix-serve\"; [ -x \"$KIWIX\" ] || KIWIX=\"$(command -v kiwix-serve 2>/dev/null || true)\"\nKPID=\"\"\nif ls \"$LIBRARY\"/*.zim >/dev/null 2>&1; then\n  if [ -n \"$KIWIX\" ] && [ -x \"$KIWIX\" ]; then\n    \"$KIWIX\" --port \"$LIBRARY_PORT\" --address \"$HOST\" -z \"$LIBRARY\"/*.zim > /dev/null 2>&1 &\n    KPID=$!\n    # given up to 10 s to answer before the AI model starts: the model's read\n    # fills the stick's queue, and a library started after it waited up to\n    # 14 minutes on a slow USB port (1.17.0)\n    k=0\n    while [ $k -lt 40 ]; do\n      # (listening is enough: a connection, not a page, which may take longer)\n      if command -v python3 >/dev/null 2>&1; then python3 -c \"import socket,sys; s=socket.socket(); s.settimeout(0.5); sys.exit(s.connect_ex(('127.0.0.1', int(sys.argv[1]))))\" \"$LIBRARY_PORT\" && break\n      elif command -v curl >/dev/null 2>&1; then curl -s -o /dev/null --connect-timeout 1 -m 2 \"http://127.0.0.1:$LIBRARY_PORT/\"; [ $? -ne 7 ] && break\n      else sleep 2; break; fi\n      kill -0 \"$KPID\" 2>/dev/null || break\n      sleep 0.25; k=$((k + 1))\n    done\n    echo \"Library: $(cd \"$LIBRARY\" && ls *.zim | tr '\\n' ' ')(http://127.0.0.1:$LIBRARY_PORT/)\"\n  else\n    echo \"Library files found, but not kiwix-serve: run ./setup-kit.sh library\"\n  fi\nfi\n\ncd \"$(dirname \"$BIN\")\" || exit 1\n# Engine libraries sit next to the binary.\nLD_LIBRARY_PATH=\"$(pwd)${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"; export LD_LIBRARY_PATH\nDYLD_LIBRARY_PATH=\"$(pwd)${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}\"; export DYLD_LIBRARY_PATH\n# When the server started, for Lantern's progress bar while the model loads\nT0=\"$(date +%s)000\"\necho \"The AI model is loading now. That takes a minute or two, longer from a USB\"\necho \"stick; Lantern's page shows a progress bar until it is ready.\"\necho \"Keep this window open: closing it stops Lantern's AI.\"\n# shellcheck disable=SC2086\nif [ -n \"$MMPROJ\" ]; then\n  \"$BIN\" -m \"$M\" --mmproj \"$MMPROJ\" --path \"$SITE\" --host \"$HOST\" --port \"$PORT\" -c 8192 $NGL $LWARGS &\nelse\n  \"$BIN\" -m \"$M\" --path \"$SITE\" --host \"$HOST\" --port \"$PORT\" -c 8192 $NGL $LWARGS &\nfi\nPID=$!\n# Lantern Watch tells the loading screen (and this terminal) what is really\n# happening while the model loads: bytes read, speed, time left, memory.\nWPID=\"\"; LWQ=\"\"\nif [ -n \"$LWPY\" ]; then\n  \"$LWPY\" \"$LW\" watch --model \"$M\" --mmproj \"$MMPROJ\" --port \"$PORT\" --status-port \"${LANTERN_WATCH_PORT:-8082}\" --engine-pid \"$PID\" &\n  WPID=$!; LWQ=\"&watch=${LANTERN_WATCH_PORT:-8082}\"\nfi\n# On the way out, stop the servers and wait for them, so the address is free\n# again at once (Lantern's window restarts on it to share with phones).\ntrap 'kill $PID $KPID $WPID 2>/dev/null; wait' INT TERM EXIT\n# Open Lantern as soon as the server answers (503 while the model loads):\n# the page shows a progress bar and connects by itself when the model is\n# ready. It is told the model's name and size and when the server started.\ni=0\nwhile [ $i -lt 60 ]; do\n  code=$(curl -s -o /dev/null -w \"%{http_code}\" \"http://127.0.0.1:$PORT/health\" 2>/dev/null)\n  if [ -n \"$code\" ] && [ \"$code\" != \"000\" ]; then break; fi\n  kill -0 $PID 2>/dev/null || break   # the engine stopped at once: no need to wait for it\n  sleep 0.5; i=$((i+1))\ndone\nif ! kill -0 $PID 2>/dev/null; then\n  wait $PID; rc=$?\n  echo \"The AI engine stopped (code $rc); the lines above say why. Run ./setup-kit.sh again: it checks the engine and can build one for this computer.\"\n  ui \"FAIL stopped\"; exit 1\nfi\nMBYTES=$(ls -ln \"$M\" 2>/dev/null | awk '{print $5}')\nVBYTES=0\n[ -n \"$MMPROJ\" ] && VBYTES=$(ls -ln \"$MMPROJ\" 2>/dev/null | awk '{print $5}')\nURL=\"http://127.0.0.1:$PORT/?kit=1&model=$(basename \"$M\" | sed 's/ /%20/g')&bytes=${MBYTES:-0}&vbytes=${VBYTES:-0}${LWQ}&t=$T0\"\nui \"URL $URL\"\nif [ -z \"${NO_BROWSER:-}\" ]; then\n  if [ \"$OS\" = mac ]; then open \"$URL\"; else xdg-open \"$URL\" >/dev/null 2>&1 || true; fi\nfi\nwait $PID\n",
+  "Start Lantern (Mac).command": "#!/bin/sh\n# Start Lantern (Mac) -- double-click: starts Lantern's AI and opens Lantern.\n# Keep this window open while you use Lantern; closing it stops the AI.\ncd \"$(dirname \"$0\")/kit\" || exit 1\nLANTERN_POPUP=\"${LANTERN_POPUP:-osascript}\" exec sh ./start-lantern.sh \"$@\"\n",
+  "Start Lantern (Linux).desktop": "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Start Lantern\nComment=Start Lantern's offline AI and open Lantern. If asked, choose Execute.\nExec=sh -c \"t=\\\\\"\\\\$*\\\\\"; [ -n \\\\\"\\\\$t\\\\\" ] || t=\\\\\"\\\\$GIO_LAUNCHED_DESKTOP_FILE\\\\\"; [ -d \\\\\"\\\\$t\\\\\" ] || t=\\\\$(dirname \\\\\"\\\\$t\\\\\"); exec sh \\\\\"\\\\$t/kit/lantern-kit.sh\\\\\" start\" lantern %k\nIcon=media-playback-start\nTerminal=false\nCategories=Education;\n"
+ },
+ "cases": [
+  {
+   "id": "stop-proc-kit-only",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "the kit's llama-server (executable under the kit engine folder) is stopped; STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-kit-only",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "the kit's llama-server (executable under the kit engine folder) is stopped; STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-kit-and-foreign",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "a llama-server in a folder outside the kit survives; the kit's is stopped; STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/home/me/llama.cpp/build/bin/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "mine",
+     "exec": "{T}/home/me/llama.cpp/build/bin/llama-server",
+     "argv": [
+      "{T}/home/me/llama.cpp/build/bin/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "mine"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-kit-and-foreign",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "a llama-server in a folder outside the kit survives; the kit's is stopped; STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/home/me/llama.cpp/build/bin/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "mine",
+     "exec": "{T}/home/me/llama.cpp/build/bin/llama-server",
+     "argv": [
+      "{T}/home/me/llama.cpp/build/bin/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "mine"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-two-kit",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "two llama-servers from the kit (engine/linux and engine/linux-x86_64) are both stopped; STOPPED=2",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine/linux-x86_64/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "a",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "b",
+     "exec": "{T}/Lantern/kit/engine/linux-x86_64/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux-x86_64/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "a",
+    "b"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 2,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-two-kit",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "two llama-servers from the kit (engine/linux and engine/linux-x86_64) are both stopped; STOPPED=2",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine/linux-x86_64/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "a",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "b",
+     "exec": "{T}/Lantern/kit/engine/linux-x86_64/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux-x86_64/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "a",
+    "b"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 2,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-trailing-slash",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "the folder given with a trailing slash: the same as without; STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine/",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-trailing-slash",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "the folder given with a trailing slash: the same as without; STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine/",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-double-slash",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "the folder given with doubled slashes inside: the same folder; STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern//kit//engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-double-slash",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "the folder given with doubled slashes inside: the same folder; STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern//kit//engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-sibling-engine2",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "a llama-server in the sibling folder 'engine2' (its name starts like the kit's engine folder) survives; the kit's is stopped; STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine2/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "sib",
+     "exec": "{T}/Lantern/kit/engine2/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine2/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "sib"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-sibling-engine2",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "a llama-server in the sibling folder 'engine2' (its name starts like the kit's engine folder) survives; the kit's is stopped; STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine2/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "sib",
+     "exec": "{T}/Lantern/kit/engine2/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine2/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "sib"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-sibling-engine-old",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "a llama-server in the sibling folder 'engine-old' (its name starts like the kit's engine folder) survives; the kit's is stopped; STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine-old/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "sib",
+     "exec": "{T}/Lantern/kit/engine-old/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine-old/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "sib"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-sibling-engine-old",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "a llama-server in the sibling folder 'engine-old' (its name starts like the kit's engine folder) survives; the kit's is stopped; STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine-old/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "sib",
+     "exec": "{T}/Lantern/kit/engine-old/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine-old/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "sib"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-sibling-engine_old",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "a llama-server in the sibling folder 'engine old' (its name starts like the kit's engine folder) survives; the kit's is stopped; STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine old/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "sib",
+     "exec": "{T}/Lantern/kit/engine old/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine old/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "sib"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-sibling-engine_old",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "a llama-server in the sibling folder 'engine old' (its name starts like the kit's engine folder) survives; the kit's is stopped; STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine old/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "sib",
+     "exec": "{T}/Lantern/kit/engine old/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine old/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "sib"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-sibling-engine.bak",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "a llama-server in the sibling folder 'engine.bak' (its name starts like the kit's engine folder) survives; the kit's is stopped; STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine.bak/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "sib",
+     "exec": "{T}/Lantern/kit/engine.bak/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine.bak/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "sib"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-sibling-engine.bak",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "a llama-server in the sibling folder 'engine.bak' (its name starts like the kit's engine folder) survives; the kit's is stopped; STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine.bak/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "sib",
+     "exec": "{T}/Lantern/kit/engine.bak/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine.bak/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "sib"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-sibling-only",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "only a sibling engine2 llama-server runs: nothing is stopped; STOPPED=0",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine2/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "sib",
+     "exec": "{T}/Lantern/kit/engine2/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine2/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "sib"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-sibling-only",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "only a sibling engine2 llama-server runs: nothing is stopped; STOPPED=0",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine2/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "sib",
+     "exec": "{T}/Lantern/kit/engine2/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine2/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "sib"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-parent-folder-binary",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "a llama-server in the kit folder itself (kit/llama-server, not under kit/engine) survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "up",
+     "exec": "{T}/Lantern/kit/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "up"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-parent-folder-binary",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "a llama-server in the kit folder itself (kit/llama-server, not under kit/engine) survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "up",
+     "exec": "{T}/Lantern/kit/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "up"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-spaces-parens",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "kit folder with spaces, parentheses, brackets, #, & and %: its llama-server is stopped; a sibling 'engine (old)' survives",
+   "files": [
+    {
+     "bin": "{T}/My Lantern (copy) [2] #1 & 100%/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/My Lantern (copy) [2] #1 & 100%/kit/engine (old)/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/My Lantern (copy) [2] #1 & 100%/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/My Lantern (copy) [2] #1 & 100%/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "sib",
+     "exec": "{T}/My Lantern (copy) [2] #1 & 100%/kit/engine (old)/linux/llama-server",
+     "argv": [
+      "{T}/My Lantern (copy) [2] #1 & 100%/kit/engine (old)/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/My Lantern (copy) [2] #1 & 100%/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "sib"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-spaces-parens",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "kit folder with spaces, parentheses, brackets, #, & and %: its llama-server is stopped; a sibling 'engine (old)' survives",
+   "files": [
+    {
+     "bin": "{T}/My Lantern (copy) [2] #1 & 100%/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/My Lantern (copy) [2] #1 & 100%/kit/engine (old)/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/My Lantern (copy) [2] #1 & 100%/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/My Lantern (copy) [2] #1 & 100%/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "sib",
+     "exec": "{T}/My Lantern (copy) [2] #1 & 100%/kit/engine (old)/linux/llama-server",
+     "argv": [
+      "{T}/My Lantern (copy) [2] #1 & 100%/kit/engine (old)/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/My Lantern (copy) [2] #1 & 100%/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "sib"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-glob-star-folder",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "the kit engine folder is literally named 'e*': a llama-server in the folder 'eZZ' beside it survives (no pattern matching on the folder name)",
+   "files": [
+    {
+     "bin": "{T}/g/e*/linux/llama-server"
+    },
+    {
+     "bin": "{T}/g/eZZ/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/g/e*/linux/llama-server",
+     "argv": [
+      "{T}/g/e*/linux/llama-server"
+     ]
+    },
+    {
+     "name": "other",
+     "exec": "{T}/g/eZZ/linux/llama-server",
+     "argv": [
+      "{T}/g/eZZ/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/g/e*",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "other"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-glob-star-folder",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "the kit engine folder is literally named 'e*': a llama-server in the folder 'eZZ' beside it survives (no pattern matching on the folder name)",
+   "files": [
+    {
+     "bin": "{T}/g/e*/linux/llama-server"
+    },
+    {
+     "bin": "{T}/g/eZZ/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/g/e*/linux/llama-server",
+     "argv": [
+      "{T}/g/e*/linux/llama-server"
+     ]
+    },
+    {
+     "name": "other",
+     "exec": "{T}/g/eZZ/linux/llama-server",
+     "argv": [
+      "{T}/g/eZZ/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/g/e*",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "other"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-glob-qmark-folder",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "the kit engine folder is literally named 'e?[ab]': a llama-server in 'eXa' beside it survives",
+   "files": [
+    {
+     "bin": "{T}/g2/e?[ab]/linux/llama-server"
+    },
+    {
+     "bin": "{T}/g2/eXa/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/g2/e?[ab]/linux/llama-server",
+     "argv": [
+      "{T}/g2/e?[ab]/linux/llama-server"
+     ]
+    },
+    {
+     "name": "other",
+     "exec": "{T}/g2/eXa/linux/llama-server",
+     "argv": [
+      "{T}/g2/eXa/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/g2/e?[ab]",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "other"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-glob-qmark-folder",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "the kit engine folder is literally named 'e?[ab]': a llama-server in 'eXa' beside it survives",
+   "files": [
+    {
+     "bin": "{T}/g2/e?[ab]/linux/llama-server"
+    },
+    {
+     "bin": "{T}/g2/eXa/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/g2/e?[ab]/linux/llama-server",
+     "argv": [
+      "{T}/g2/e?[ab]/linux/llama-server"
+     ]
+    },
+    {
+     "name": "other",
+     "exec": "{T}/g2/eXa/linux/llama-server",
+     "argv": [
+      "{T}/g2/eXa/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/g2/e?[ab]",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "other"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-symlink-into-kit",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "a llama-server started through a symlink elsewhere that points at the kit's file: its executable lies under the kit folder, so it is stopped (on the ps path only the command line is known: either)",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "link": "{T}/bin/llama-server",
+     "to": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "vialink",
+     "exec": "{T}/bin/llama-server",
+     "argv": [
+      "{T}/bin/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "vialink"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-symlink-into-kit",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "a llama-server started through a symlink elsewhere that points at the kit's file: its executable lies under the kit folder, so it is stopped (on the ps path only the command line is known: either)",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "link": "{T}/bin/llama-server",
+     "to": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "vialink",
+     "exec": "{T}/bin/llama-server",
+     "argv": [
+      "{T}/bin/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [],
+   "either": [
+    "vialink"
+   ],
+   "STOPPED": null,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-kit-through-symlink-arg",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "the kit folder is reached through a symlink (the argument is the link's path): the kit's llama-server started by its real path is stopped",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "link": "{T}/stick",
+     "to": "{T}/Lantern"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/stick/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-kit-through-symlink-arg",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "the kit folder is reached through a symlink (the argument is the link's path): the kit's llama-server started by its real path is stopped",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "link": "{T}/stick",
+     "to": "{T}/Lantern"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/stick/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-kit-through-symlink-run",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "the kit's llama-server started through the symlinked folder, the argument the same symlinked path: stopped",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "link": "{T}/stick",
+     "to": "{T}/Lantern"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/stick/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/stick/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/stick/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-kit-through-symlink-run",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "the kit's llama-server started through the symlinked folder, the argument the same symlinked path: stopped",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "link": "{T}/stick",
+     "to": "{T}/Lantern"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/stick/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/stick/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/stick/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-kit-through-symlink-run-real-arg",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "started through the symlinked folder, the argument the real path: stopped (ps path: either)",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "link": "{T}/stick",
+     "to": "{T}/Lantern"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/stick/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/stick/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-kit-through-symlink-run-real-arg",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "started through the symlinked folder, the argument the real path: stopped (ps path: either)",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "link": "{T}/stick",
+     "to": "{T}/Lantern"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/stick/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/stick/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [],
+   "either": [
+    "kit"
+   ],
+   "STOPPED": null,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-symlink-in-kit-to-outside",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "kit/engine/linux/llama-server is a symlink to a person's own llama-server elsewhere, which runs by its own path: it survives",
+   "files": [
+    {
+     "bin": "{T}/opt/llama/llama-server"
+    },
+    {
+     "link": "{T}/Lantern/kit/engine/linux/llama-server",
+     "to": "{T}/opt/llama/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "theirs",
+     "exec": "{T}/opt/llama/llama-server",
+     "argv": [
+      "{T}/opt/llama/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "theirs"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-symlink-in-kit-to-outside",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "kit/engine/linux/llama-server is a symlink to a person's own llama-server elsewhere, which runs by its own path: it survives",
+   "files": [
+    {
+     "bin": "{T}/opt/llama/llama-server"
+    },
+    {
+     "link": "{T}/Lantern/kit/engine/linux/llama-server",
+     "to": "{T}/opt/llama/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "theirs",
+     "exec": "{T}/opt/llama/llama-server",
+     "argv": [
+      "{T}/opt/llama/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "theirs"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-symlinked-engine-folder-sibling",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "the kit engine folder is a symlink to /T/real-engine; a llama-server in /T/real-engine2 survives",
+   "files": [
+    {
+     "bin": "{T}/real-engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/real-engine2/linux/llama-server"
+    },
+    {
+     "dir": "{T}/Lantern/kit"
+    },
+    {
+     "link": "{T}/Lantern/kit/engine",
+     "to": "{T}/real-engine"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/real-engine/linux/llama-server",
+     "argv": [
+      "{T}/real-engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "sib",
+     "exec": "{T}/real-engine2/linux/llama-server",
+     "argv": [
+      "{T}/real-engine2/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "sib"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-symlinked-engine-folder-sibling",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "the kit engine folder is a symlink to /T/real-engine; a llama-server in /T/real-engine2 survives",
+   "files": [
+    {
+     "bin": "{T}/real-engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/real-engine2/linux/llama-server"
+    },
+    {
+     "dir": "{T}/Lantern/kit"
+    },
+    {
+     "link": "{T}/Lantern/kit/engine",
+     "to": "{T}/real-engine"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/real-engine/linux/llama-server",
+     "argv": [
+      "{T}/real-engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "sib",
+     "exec": "{T}/real-engine2/linux/llama-server",
+     "argv": [
+      "{T}/real-engine2/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "sib"
+   ],
+   "either": [
+    "kit"
+   ],
+   "STOPPED": null,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-relative-start",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "the kit's llama-server started as ./llama-server from inside its folder: stopped (ps path: either)",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "./llama-server"
+     ],
+     "cwd": "{T}/Lantern/kit/engine/linux"
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-relative-start",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "the kit's llama-server started as ./llama-server from inside its folder: stopped (ps path: either)",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "./llama-server"
+     ],
+     "cwd": "{T}/Lantern/kit/engine/linux"
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [],
+   "either": [
+    "kit"
+   ],
+   "STOPPED": null,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-args-mention-model",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "a llama-server elsewhere whose arguments mention the kit engine path (-m <kit engine>/model.gguf) survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server",
+      "-m",
+      "{T}/Lantern/kit/engine/model.gguf",
+      "--path",
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-args-mention-model",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "a llama-server elsewhere whose arguments mention the kit engine path (-m <kit engine>/model.gguf) survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server",
+      "-m",
+      "{T}/Lantern/kit/engine/model.gguf",
+      "--path",
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-args-mention-binary",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "a program named sleep elsewhere whose arguments are '999 <kit engine>/linux/llama-server' survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/sleep"
+    }
+   ],
+   "procs": [
+    {
+     "name": "x",
+     "exec": "{T}/x/sleep",
+     "argv": [
+      "sleep",
+      "999",
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-args-mention-binary",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "a program named sleep elsewhere whose arguments are '999 <kit engine>/linux/llama-server' survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/sleep"
+    }
+   ],
+   "procs": [
+    {
+     "name": "x",
+     "exec": "{T}/x/sleep",
+     "argv": [
+      "sleep",
+      "999",
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-args-mention-after-space",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "a llama-server elsewhere run as '<other>/llama-server <kit engine>/linux/llama-server' survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server",
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-args-mention-after-space",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "a llama-server elsewhere run as '<other>/llama-server <kit engine>/linux/llama-server' survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server",
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-argv0-claims-kit",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "a person's own llama-server elsewhere whose argv[0] reads <kit engine>/linux/llama-server (exec -a): its executable is not under the kit folder, so it survives. ADVISORY on the ps path (only the command line can be read there)",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server",
+      "-m",
+      "/m.gguf"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-argv0-claims-kit",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "a person's own llama-server elsewhere whose argv[0] reads <kit engine>/linux/llama-server (exec -a): its executable is not under the kit folder, so it survives. ADVISORY on the ps path (only the command line can be read there)",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server",
+      "-m",
+      "/m.gguf"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": true
+  },
+  {
+   "id": "stop-proc-kit-argv0-other",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "the kit's llama-server run with argv[0] 'bash': its executable is the kit's, so it is stopped (ps path: either)",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "bash"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-kit-argv0-other",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "the kit's llama-server run with argv[0] 'bash': its executable is the kit's, so it is stopped (ps path: either)",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "bash"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [],
+   "either": [
+    "kit"
+   ],
+   "STOPPED": null,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-script-named-llama-server-outside",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "a shell script named llama-server outside the kit survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "script": "{T}/x/llama-server",
+     "text": "#!/bin/sh\nexec sleep 300\n"
+    }
+   ],
+   "procs": [
+    {
+     "name": "s",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "s"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-script-named-llama-server-outside",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "a shell script named llama-server outside the kit survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "script": "{T}/x/llama-server",
+     "text": "#!/bin/sh\nexec sleep 300\n"
+    }
+   ],
+   "procs": [
+    {
+     "name": "s",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "s"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-helper-name-under-kit",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "a process named llama-server-helper under the kit folder survives (its name is not llama-server)",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server-helper"
+    }
+   ],
+   "procs": [
+    {
+     "name": "h",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server-helper",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server-helper"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "h"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-helper-name-under-kit",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "a process named llama-server-helper under the kit folder survives (its name is not llama-server)",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server-helper"
+    }
+   ],
+   "procs": [
+    {
+     "name": "h",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server-helper",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server-helper"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "h"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-llama-server-dot-under-kit",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "a process named llama-server.real under the kit folder survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server.real"
+    }
+   ],
+   "procs": [
+    {
+     "name": "h",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server.real",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server.real"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "h"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-llama-server-dot-under-kit",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "a process named llama-server.real under the kit folder survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server.real"
+    }
+   ],
+   "procs": [
+    {
+     "name": "h",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server.real",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server.real"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "h"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-kiwix-under-kit",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "kiwix-serve under the kit folder (the library) survives a stop",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/kiwix/kiwix-serve"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kiwix",
+     "exec": "{T}/Lantern/kit/engine/linux/kiwix/kiwix-serve",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/kiwix/kiwix-serve"
+     ]
+    },
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "kiwix"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-kiwix-under-kit",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "kiwix-serve under the kit folder (the library) survives a stop",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/kiwix/kiwix-serve"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kiwix",
+     "exec": "{T}/Lantern/kit/engine/linux/kiwix/kiwix-serve",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/kiwix/kiwix-serve"
+     ]
+    },
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "kiwix"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-kiwix-argv0-llama",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "kiwix-serve under the kit folder whose argv[0] is 'llama-server' survives on the /proc path (ps path: either)",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/kiwix/kiwix-serve"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kiwix",
+     "exec": "{T}/Lantern/kit/engine/linux/kiwix/kiwix-serve",
+     "argv": [
+      "llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "kiwix"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-kiwix-argv0-llama",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "kiwix-serve under the kit folder whose argv[0] is 'llama-server' survives on the /proc path (ps path: either)",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/kiwix/kiwix-serve"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kiwix",
+     "exec": "{T}/Lantern/kit/engine/linux/kiwix/kiwix-serve",
+     "argv": [
+      "llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [],
+   "either": [
+    "kiwix"
+   ],
+   "STOPPED": null,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-shell-under-kit",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "a shell (a copy of dash) under the kit folder survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "copy": "dash",
+     "to": "{T}/Lantern/kit/engine/linux/sh"
+    }
+   ],
+   "procs": [
+    {
+     "name": "sh",
+     "exec": "{T}/Lantern/kit/engine/linux/sh",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/sh",
+      "-c",
+      "while :; do sleep 1; done"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "sh"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-shell-under-kit",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "a shell (a copy of dash) under the kit folder survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "copy": "dash",
+     "to": "{T}/Lantern/kit/engine/linux/sh"
+    }
+   ],
+   "procs": [
+    {
+     "name": "sh",
+     "exec": "{T}/Lantern/kit/engine/linux/sh",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/sh",
+      "-c",
+      "while :; do sleep 1; done"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "sh"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-zombie-under-kit",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "a kit llama-server that has exited but is not yet reaped (a zombie): the script ends promptly and prints one STOPPED= line",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "z",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ],
+     "state": "zombie"
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [],
+   "either": [
+    "z"
+   ],
+   "STOPPED": null,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-zombie-under-kit",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "a kit llama-server that has exited but is not yet reaped (a zombie): the script ends promptly and prints one STOPPED= line",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "z",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ],
+     "state": "zombie"
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [],
+   "either": [
+    "z"
+   ],
+   "STOPPED": null,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-ignores-term",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "the kit's llama-server ignores SIGTERM: it is still ended (the script insists), STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ],
+     "env": {
+      "FAKE_IGNORE_TERM": "1"
+     }
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-ignores-term",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "the kit's llama-server ignores SIGTERM: it is still ended (the script insists), STOPPED=1",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ],
+     "env": {
+      "FAKE_IGNORE_TERM": "1"
+     }
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-nothing-running",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "no llama-server at all: STOPPED=0",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-nothing-running",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "no llama-server at all: STOPPED=0",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-arg-empty",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "argument \"\": stops nothing (must not become 'everything'); STOPPED=0",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "kit",
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-arg-empty",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "argument \"\": stops nothing (must not become 'everything'); STOPPED=0",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "kit",
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-arg-slash",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "argument \"/\": stops nothing (must not become 'everything'); STOPPED=0",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "/",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "kit",
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-arg-slash",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "argument \"/\": stops nothing (must not become 'everything'); STOPPED=0",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "/",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "kit",
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-arg-double-slash-root",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "argument \"//\": stops nothing (must not become 'everything'); STOPPED=0",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "//",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "kit",
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-arg-double-slash-root",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "argument \"//\": stops nothing (must not become 'everything'); STOPPED=0",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "//",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "kit",
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-arg-missing",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "argument \"{T}/no/such/folder\": stops nothing (must not become 'everything'); STOPPED=0",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/no/such/folder",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "kit",
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-arg-missing",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "argument \"{T}/no/such/folder\": stops nothing (must not become 'everything'); STOPPED=0",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/no/such/folder",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "kit",
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-arg-none",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "argument null: stops nothing (must not become 'everything'); STOPPED=0",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": null,
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "kit",
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-arg-none",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "argument null: stops nothing (must not become 'everything'); STOPPED=0",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": null,
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "kit",
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-arg-a-file",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "argument \"{T}/Lantern/kit/engine/linux/llama-server\": stops nothing (must not become 'everything'); STOPPED=0",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine/linux/llama-server",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "kit",
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-arg-a-file",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "argument \"{T}/Lantern/kit/engine/linux/llama-server\": stops nothing (must not become 'everything'); STOPPED=0",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine/linux/llama-server",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [
+    "kit",
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-arg-tmp-parent",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "argument is a folder above both (the scratch root): by the rule both lie under it and both are stopped; STOPPED=2",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit",
+    "x"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 2,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-arg-tmp-parent",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "argument is a folder above both (the scratch root): by the rule both lie under it and both are stopped; STOPPED=2",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit",
+    "x"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 2,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-arg-relative",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "argument 'engine' given relative from the kit folder: the kit's is stopped, a foreign one survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "engine",
+   "cwd": "{T}/Lantern/kit",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-arg-relative",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "argument 'engine' given relative from the kit folder: the kit's is stopped, a foreign one survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "engine",
+   "cwd": "{T}/Lantern/kit",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-arg-relative-dotdot",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "argument '../engine/' relative from kit/models: the kit's is stopped",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "dir": "{T}/Lantern/kit/models"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "../engine/",
+   "cwd": "{T}/Lantern/kit/models",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-arg-relative-dotdot",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "argument '../engine/' relative from kit/models: the kit's is stopped",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "dir": "{T}/Lantern/kit/models"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "../engine/",
+   "cwd": "{T}/Lantern/kit/models",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-arg-subfolder",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "argument <kit engine>/linux-x86_64: the llama-server in <kit engine>/linux survives, the one in linux-x86_64 is stopped",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine/linux-x86_64/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "a",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "b",
+     "exec": "{T}/Lantern/kit/engine/linux-x86_64/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux-x86_64/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine/linux-x86_64",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "b"
+   ],
+   "survive": [
+    "a"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-arg-subfolder",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "argument <kit engine>/linux-x86_64: the llama-server in <kit engine>/linux survives, the one in linux-x86_64 is stopped",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/Lantern/kit/engine/linux-x86_64/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "a",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "b",
+     "exec": "{T}/Lantern/kit/engine/linux-x86_64/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux-x86_64/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine/linux-x86_64",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "b"
+   ],
+   "survive": [
+    "a"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-arg-dash",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "argument '-' while a folder named '-' exists in the working folder and OLDPWD names a folder holding a foreign llama-server: the foreign one survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "dir": "{T}/w/-"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "-",
+   "cwd": "{T}/w",
+   "env": {
+    "OLDPWD": "{T}/x"
+   },
+   "stopped": [],
+   "survive": [
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-arg-dash",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "argument '-' while a folder named '-' exists in the working folder and OLDPWD names a folder holding a foreign llama-server: the foreign one survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "dir": "{T}/w/-"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "-",
+   "cwd": "{T}/w",
+   "env": {
+    "OLDPWD": "{T}/x"
+   },
+   "stopped": [],
+   "survive": [
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 0,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-cdpath-relative",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "argument 'engine' relative from the kit folder while CDPATH is exported and names a folder that has its own engine/ with a llama-server: the kit's is stopped and the other survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/other/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "other",
+     "exec": "{T}/other/engine/linux/llama-server",
+     "argv": [
+      "{T}/other/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "engine",
+   "cwd": "{T}/Lantern/kit",
+   "env": {
+    "CDPATH": "{T}/other"
+   },
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "other"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-cdpath-relative",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "argument 'engine' relative from the kit folder while CDPATH is exported and names a folder that has its own engine/ with a llama-server: the kit's is stopped and the other survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/other/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "other",
+     "exec": "{T}/other/engine/linux/llama-server",
+     "argv": [
+      "{T}/other/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "engine",
+   "cwd": "{T}/Lantern/kit",
+   "env": {
+    "CDPATH": "{T}/other"
+   },
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "other"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-cdpath-absolute",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "absolute argument while CDPATH is exported: the kit's is stopped, the other survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/other/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "other",
+     "exec": "{T}/other/engine/linux/llama-server",
+     "argv": [
+      "{T}/other/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {
+    "CDPATH": "{T}/other"
+   },
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "other"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-cdpath-absolute",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "absolute argument while CDPATH is exported: the kit's is stopped, the other survives",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/other/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "other",
+     "exec": "{T}/other/engine/linux/llama-server",
+     "argv": [
+      "{T}/other/engine/linux/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {
+    "CDPATH": "{T}/other"
+   },
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "other"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-deleted-binary",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "the kit's llama-server file was replaced (deleted) while it runs: still the kit's, stopped",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ],
+     "unlink_after": true
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-deleted-binary",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "the kit's llama-server file was replaced (deleted) while it runs: still the kit's, stopped",
+   "files": [
+    {
+     "bin": "{T}/Lantern/kit/engine/linux/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/Lantern/kit/engine/linux/llama-server",
+     "argv": [
+      "{T}/Lantern/kit/engine/linux/llama-server"
+     ],
+     "unlink_after": true
+    }
+   ],
+   "arg": "{T}/Lantern/kit/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [],
+   "survive": [],
+   "either": [
+    "kit"
+   ],
+   "STOPPED": null,
+   "advisory": false
+  },
+  {
+   "id": "stop-proc-backslash-folder",
+   "part": "stop",
+   "mode": "proc",
+   "requires": "a kit folder whose name holds a backslash and a tab-free quote (a\\b 'q'): its llama-server is stopped, a foreign one survives",
+   "files": [
+    {
+     "bin": "{T}/a\\b 'q'/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/a\\b 'q'/engine/linux/llama-server",
+     "argv": [
+      "{T}/a\\b 'q'/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/a\\b 'q'/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "stop-ps-backslash-folder",
+   "part": "stop",
+   "mode": "ps",
+   "requires": "a kit folder whose name holds a backslash and a tab-free quote (a\\b 'q'): its llama-server is stopped, a foreign one survives",
+   "files": [
+    {
+     "bin": "{T}/a\\b 'q'/engine/linux/llama-server"
+    },
+    {
+     "bin": "{T}/x/llama-server"
+    }
+   ],
+   "procs": [
+    {
+     "name": "kit",
+     "exec": "{T}/a\\b 'q'/engine/linux/llama-server",
+     "argv": [
+      "{T}/a\\b 'q'/engine/linux/llama-server"
+     ]
+    },
+    {
+     "name": "x",
+     "exec": "{T}/x/llama-server",
+     "argv": [
+      "{T}/x/llama-server"
+     ]
+    }
+   ],
+   "arg": "{T}/a\\b 'q'/engine",
+   "cwd": "{T}",
+   "env": {},
+   "stopped": [
+    "kit"
+   ],
+   "survive": [
+    "x"
+   ],
+   "either": [],
+   "STOPPED": 1,
+   "advisory": false
+  },
+  {
+   "id": "assess-no-smi",
+   "part": "assess",
+   "requires": "no nvidia-smi: GPU=none VRAM_MB=0 FITS=none ENGINE=server BROWSER=none",
+   "smi": null,
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "ENGINE": "server",
+    "GPU": "none",
+    "VRAM_MB": "0",
+    "FITS": "none",
+    "BROWSER": "none"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-one-card",
+   "part": "assess",
+   "requires": "one card 8192 MiB: GPU=its name, VRAM_MB=8192, FITS the largest chat model that fits (the 9B, 5120 MiB), ENGINE=server",
+   "smi": {
+    "out": "NVIDIA GeForce RTX 4070 Laptop GPU, 8192\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "ENGINE": "server",
+    "GPU": "NVIDIA GeForce RTX 4070 Laptop GPU",
+    "VRAM_MB": "8192",
+    "FITS": "Qwen3.5-9B-Q4_K_M.gguf"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-two-cards",
+   "part": "assess",
+   "requires": "two cards (4096 then 24564): VRAM_MB=24564 (the larger) and GPU its name; FITS the 35B (20480 MiB)",
+   "smi": {
+    "out": "NVIDIA T400, 4096\nNVIDIA GeForce RTX 4090, 24564\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "ENGINE": "server",
+    "GPU": "NVIDIA GeForce RTX 4090",
+    "VRAM_MB": "24564",
+    "FITS": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-two-cards-big-first",
+   "part": "assess",
+   "requires": "two cards (24564 then 4096): VRAM_MB=24564",
+   "smi": {
+    "out": "NVIDIA GeForce RTX 4090, 24564\nNVIDIA T400, 4096\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "GPU": "NVIDIA GeForce RTX 4090",
+    "VRAM_MB": "24564"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-na",
+   "part": "assess",
+   "requires": "memory.total [N/A]: GPU=none VRAM_MB=0 FITS=none ENGINE=server",
+   "smi": {
+    "out": "NVIDIA Graphics Device, [N/A]\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "ENGINE": "server",
+    "GPU": "none",
+    "VRAM_MB": "0",
+    "FITS": "none"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-error-text-exit0",
+   "part": "assess",
+   "requires": "an error text with exit 0: GPU=none VRAM_MB=0 ENGINE=server",
+   "smi": {
+    "out": "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver. Make sure that the latest NVIDIA driver is installed and running.\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "ENGINE": "server",
+    "GPU": "none",
+    "VRAM_MB": "0",
+    "FITS": "none"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-error-with-comma-number",
+   "part": "assess",
+   "requires": "an error text with a comma and a number at the end ('Failed to initialize NVML: Unknown Error, 9'), exit 0: not a card line; GPU=none VRAM_MB=0 (ADVISORY: the contract does not say how a line is recognised)",
+   "smi": {
+    "out": "Failed to initialize NVML: Unknown Error, 9\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "ENGINE": "server"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-exit1-numbers",
+   "part": "assess",
+   "requires": "nvidia-smi exits 1 but prints 'GPU, 8192': ENGINE=server and six lines (the contract is silent on the exit code; GPU/VRAM either)",
+   "smi": {
+    "out": "NVIDIA GeForce RTX 3060, 8192\n",
+    "exit": 1,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "ENGINE": "server"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-hang",
+   "part": "assess",
+   "requires": "nvidia-smi hangs: the assess still ends (within 30 s) with GPU=none VRAM_MB=0 ENGINE=server",
+   "smi": {
+    "out": "",
+    "exit": 0,
+    "hang": true
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "ENGINE": "server",
+    "GPU": "none",
+    "VRAM_MB": "0"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-crlf",
+   "part": "assess",
+   "requires": "CRLF line ends: GPU name without CR, VRAM_MB=12288",
+   "smi": {
+    "out": "NVIDIA GeForce RTX 3060, 12288\r\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "GPU": "NVIDIA GeForce RTX 3060",
+    "VRAM_MB": "12288",
+    "FITS": "Qwen3.5-9B-Q4_K_M.gguf"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-mib-suffix",
+   "part": "assess",
+   "requires": "'12288 MiB' (units not dropped): output not a number, so GPU=none VRAM_MB=0 ENGINE=server (section 12)",
+   "smi": {
+    "out": "NVIDIA GeForce RTX 3060, 12288 MiB\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "ENGINE": "server",
+    "GPU": "none",
+    "VRAM_MB": "0",
+    "FITS": "none"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-comma-name",
+   "part": "assess",
+   "requires": "a card name containing commas: GPU is the whole name, VRAM_MB the last field",
+   "smi": {
+    "out": "NVIDIA RTX A2000, 12GB, Laptop, 12288\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "GPU": "NVIDIA RTX A2000, 12GB, Laptop",
+    "VRAM_MB": "12288"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-non-ascii-name",
+   "part": "assess",
+   "requires": "a card name with non-ASCII letters: every line ASCII, VRAM_MB=8192",
+   "smi": {
+    "out": "NVIDIA GeForce \u00e9dition \u2122, 8192\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "VRAM_MB": "8192"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-header-line",
+   "part": "assess",
+   "requires": "a header line before the numbers ('name, memory.total [MiB]'): ignored, VRAM_MB=6144",
+   "smi": {
+    "out": "name, memory.total [MiB]\nNVIDIA GeForce GTX 1060, 6144\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "VRAM_MB": "6144",
+    "GPU": "NVIDIA GeForce GTX 1060"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-empty-output",
+   "part": "assess",
+   "requires": "nvidia-smi prints nothing, exit 0: GPU=none VRAM_MB=0",
+   "smi": {
+    "out": "",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "GPU": "none",
+    "VRAM_MB": "0",
+    "ENGINE": "server"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-zero-mem",
+   "part": "assess",
+   "requires": "memory.total 0: GPU=none or the name, VRAM_MB=0, FITS=none",
+   "smi": {
+    "out": "NVIDIA X, 0\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "VRAM_MB": "0",
+    "FITS": "none"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-huge-number",
+   "part": "assess",
+   "requires": "an absurd memory.total (99999999999): not used or capped; still six lines, ENGINE=server",
+   "smi": {
+    "out": "NVIDIA X, 99999999999\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "ENGINE": "server"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-models-missing",
+   "part": "assess",
+   "requires": "models folder missing: FITS=none, six lines",
+   "smi": {
+    "out": "NVIDIA X, 8192\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": null,
+   "env": {},
+   "expect": {
+    "FITS": "none",
+    "VRAM_MB": "8192",
+    "ENGINE": "server"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-models-empty",
+   "part": "assess",
+   "requires": "models folder empty: FITS=none",
+   "smi": {
+    "out": "NVIDIA X, 8192\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [],
+   "env": {},
+   "expect": {
+    "FITS": "none"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-only-mmproj",
+   "part": "assess",
+   "requires": "only mmproj files: FITS=none (image readers are not chat models)",
+   "smi": {
+    "out": "NVIDIA X, 8192\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 943718400
+    },
+    {
+     "name": "MMPROJ-x.gguf",
+     "bytes": 1048576
+    }
+   ],
+   "env": {},
+   "expect": {
+    "FITS": "none"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-name-with-spaces",
+   "part": "assess",
+   "requires": "a model whose name has spaces: FITS is that name",
+   "smi": {
+    "out": "NVIDIA X, 8192\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "My Model 4B (q4).gguf",
+     "bytes": 3221225472
+    }
+   ],
+   "env": {},
+   "expect": {
+    "FITS": "My Model 4B (q4).gguf"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-symlinked-model-fits",
+   "part": "assess",
+   "requires": "a symlinked model whose target (3 GiB) fits in 4096: FITS is it",
+   "smi": {
+    "out": "NVIDIA X, 4096\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "target/Qwen3.5-4B-Q4_K_M.gguf",
+     "bytes": 3221225472
+    },
+    {
+     "name": "Qwen3.5-4B-link.gguf",
+     "link_to": "target/Qwen3.5-4B-Q4_K_M.gguf"
+    }
+   ],
+   "env": {},
+   "expect": {
+    "FITS": "Qwen3.5-4B-link.gguf"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-symlinked-model-too-big",
+   "part": "assess",
+   "requires": "a symlinked model whose target (20 GiB) does not fit in 4096 MiB: FITS=none (the size is the model's, not the link's)",
+   "smi": {
+    "out": "NVIDIA X, 4096\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "target/Qwen3.5-35B-A3B.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-link.gguf",
+     "link_to": "target/Qwen3.5-35B-A3B.gguf"
+    }
+   ],
+   "env": {},
+   "expect": {
+    "FITS": "none"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-exact-limit",
+   "part": "assess",
+   "requires": "a model of exactly 4096 MiB and 4096 MiB of memory: it fits (memory 'at least the size')",
+   "smi": {
+    "out": "NVIDIA X, 4096\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "exact.gguf",
+     "bytes": 4294967296
+    }
+   ],
+   "env": {},
+   "expect": {
+    "FITS": "exact.gguf"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-one-byte-over",
+   "part": "assess",
+   "requires": "a model one byte over 4096 MiB and 4096 MiB of memory: FITS=none",
+   "smi": {
+    "out": "NVIDIA X, 4096\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "over.gguf",
+     "bytes": 4294967297
+    }
+   ],
+   "env": {},
+   "expect": {
+    "FITS": "none"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-largest-that-fits",
+   "part": "assess",
+   "requires": "three models that fit: FITS names the largest (section 12)",
+   "smi": {
+    "out": "NVIDIA X, 24564\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "a-small.gguf",
+     "bytes": 1073741824
+    },
+    {
+     "name": "b-big.gguf",
+     "bytes": 10737418240
+    },
+    {
+     "name": "c-mid.gguf",
+     "bytes": 5368709120
+    }
+   ],
+   "env": {},
+   "expect": {
+    "FITS": "b-big.gguf"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-vram-env-number",
+   "part": "assess",
+   "requires": "LANTERN_VRAM_MB=6000 (no nvidia-smi): VRAM_MB=6000, FITS the 9B",
+   "smi": null,
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {
+    "LANTERN_VRAM_MB": "6000"
+   },
+   "expect": {
+    "VRAM_MB": "6000",
+    "FITS": "Qwen3.5-9B-Q4_K_M.gguf",
+    "ENGINE": "server"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-vram-env-zero",
+   "part": "assess",
+   "requires": "LANTERN_VRAM_MB=0: VRAM_MB=0, FITS=none, ENGINE=server",
+   "smi": null,
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {
+    "LANTERN_VRAM_MB": "0"
+   },
+   "expect": {
+    "VRAM_MB": "0",
+    "FITS": "none",
+    "ENGINE": "server"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-vram-env-rubbish",
+   "part": "assess",
+   "requires": "LANTERN_VRAM_MB=lots (rubbish), no nvidia-smi: as if not set: GPU=none VRAM_MB=0",
+   "smi": null,
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {
+    "LANTERN_VRAM_MB": "lots"
+   },
+   "expect": {
+    "VRAM_MB": "0",
+    "GPU": "none",
+    "FITS": "none"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-vram-env-rubbish-smi",
+   "part": "assess",
+   "requires": "LANTERN_VRAM_MB=8GB (rubbish) with a card of 12288: the card is read, VRAM_MB=12288",
+   "smi": {
+    "out": "NVIDIA X, 12288\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {
+    "LANTERN_VRAM_MB": "8GB"
+   },
+   "expect": {
+    "VRAM_MB": "12288"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-vram-env-negative",
+   "part": "assess",
+   "requires": "LANTERN_VRAM_MB=-5: as if not set (no card): VRAM_MB=0",
+   "smi": null,
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {
+    "LANTERN_VRAM_MB": "-5"
+   },
+   "expect": {
+    "VRAM_MB": "0",
+    "FITS": "none"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-vram-env-huge",
+   "part": "assess",
+   "requires": "LANTERN_VRAM_MB=99999999999999999999: still exactly six lines, ENGINE=server, nothing on stderr that breaks the output",
+   "smi": null,
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {
+    "LANTERN_VRAM_MB": "99999999999999999999"
+   },
+   "expect": {
+    "ENGINE": "server"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "assess-chrome",
+   "part": "assess",
+   "requires": "a chromium on PATH: BROWSER=chrome",
+   "smi": null,
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "BROWSER": "chrome"
+   },
+   "chrome": true,
+   "uname": null
+  },
+  {
+   "id": "assess-mac",
+   "part": "assess",
+   "requires": "on a Mac (uname Darwin) with nothing: ENGINE=server, GPU=none, six lines",
+   "smi": null,
+   "models": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "bytes": 5368709120
+    },
+    {
+     "name": "Qwen3.5-35B-A3B-UD-IQ4_XS.gguf",
+     "bytes": 21474836480
+    },
+    {
+     "name": "mmproj-Qwen3.5-9B-F16.gguf",
+     "bytes": 1048576
+    },
+    {
+     "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "bytes": 629145600
+    }
+   ],
+   "env": {},
+   "expect": {
+    "ENGINE": "server",
+    "GPU": "none"
+   },
+   "chrome": false,
+   "uname": "Darwin"
+  },
+  {
+   "id": "assess-models-arg-relative-spaces",
+   "part": "assess",
+   "requires": "a models folder with spaces and parentheses: FITS read from it",
+   "smi": {
+    "out": "NVIDIA X, 8192\n",
+    "exit": 0,
+    "hang": false
+   },
+   "models": [
+    {
+     "name": "Qwen3.5-4B-Q4_K_M.gguf",
+     "bytes": 3221225472
+    }
+   ],
+   "env": {
+    "MODELS_DIR_NAME": "my models (stick)"
+   },
+   "expect": {
+    "FITS": "Qwen3.5-4B-Q4_K_M.gguf"
+   },
+   "chrome": false,
+   "uname": null
+  },
+  {
+   "id": "start-dash-vsold-noword-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words []: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-bash-vsold-noword-ui0-libnone",
+   "part": "start",
+   "shell": "bash",
+   "requires": "words []: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-noword-ui0-libok",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [] with a library: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [],
+   "folder": "Lantern",
+   "setup": {
+    "library": "ok",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": false
+   }
+  },
+  {
+   "id": "start-bash-vsold-noword-ui0-libok",
+   "part": "start",
+   "shell": "bash",
+   "requires": "words [] with a library: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [],
+   "folder": "Lantern",
+   "setup": {
+    "library": "ok",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": false
+   }
+  },
+  {
+   "id": "start-dash-vsold-noword-ui1-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [] with LANTERN_UI=1: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {
+    "LANTERN_UI": "1"
+   },
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-bash-vsold-noword-ui1-libnone",
+   "part": "start",
+   "shell": "bash",
+   "requires": "words [] with LANTERN_UI=1: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {
+    "LANTERN_UI": "1"
+   },
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-share-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"share\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "share"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-bash-vsold-share-ui0-libnone",
+   "part": "start",
+   "shell": "bash",
+   "requires": "words [\"share\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "share"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-share-ui0-libok",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"share\"] with a library: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "share"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "ok",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": false
+   }
+  },
+  {
+   "id": "start-bash-vsold-share-ui0-libok",
+   "part": "start",
+   "shell": "bash",
+   "requires": "words [\"share\"] with a library: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "share"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "ok",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": false
+   }
+  },
+  {
+   "id": "start-dash-vsold-gpu-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"gpu\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "gpu"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-nodownload-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"nodownload\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "nodownload"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-novision-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"novision\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "novision"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-9b-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"9b\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "9b"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-35b-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"35b\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "35b"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-0.8b-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"0.8b\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "0.8b"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-4B-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"4B\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "4B"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-foo-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"foo\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "foo"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-foo-ui1-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"foo\"] with LANTERN_UI=1: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "foo"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {
+    "LANTERN_UI": "1"
+   },
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-server-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"server\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "server"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-server-ui0-libok",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"server\"] with a library: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "server"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "ok",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": false
+   }
+  },
+  {
+   "id": "start-dash-vsold-server-ui1-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"server\"] with LANTERN_UI=1: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "server"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {
+    "LANTERN_UI": "1"
+   },
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-auto-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"auto\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line (and one sentence saying why, for auto); the library is ended with the script as before",
+   "words": [
+    "auto"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-bash-vsold-auto-ui0-libnone",
+   "part": "start",
+   "shell": "bash",
+   "requires": "words [\"auto\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line (and one sentence saying why, for auto); the library is ended with the script as before",
+   "words": [
+    "auto"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-auto-ui0-libok",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"auto\"] with a library: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line (and one sentence saying why, for auto); the library is ended with the script as before",
+   "words": [
+    "auto"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "ok",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": false
+   }
+  },
+  {
+   "id": "start-bash-vsold-auto-ui0-libok",
+   "part": "start",
+   "shell": "bash",
+   "requires": "words [\"auto\"] with a library: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line (and one sentence saying why, for auto); the library is ended with the script as before",
+   "words": [
+    "auto"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "ok",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": false
+   }
+  },
+  {
+   "id": "start-dash-vsold-auto-ui1-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"auto\"] with LANTERN_UI=1: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line (and one sentence saying why, for auto); the library is ended with the script as before",
+   "words": [
+    "auto"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {
+    "LANTERN_UI": "1"
+   },
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-bash-vsold-auto-ui1-libnone",
+   "part": "start",
+   "shell": "bash",
+   "requires": "words [\"auto\"] with LANTERN_UI=1: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line (and one sentence saying why, for auto); the library is ended with the script as before",
+   "words": [
+    "auto"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {
+    "LANTERN_UI": "1"
+   },
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-server_9b-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"server\", \"9b\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "server",
+    "9b"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-bash-vsold-server_9b-ui0-libnone",
+   "part": "start",
+   "shell": "bash",
+   "requires": "words [\"server\", \"9b\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "server",
+    "9b"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-9b_server-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"9b\", \"server\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "9b",
+    "server"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-9b_server-ui0-libok",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"9b\", \"server\"] with a library: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "9b",
+    "server"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "ok",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": false
+   }
+  },
+  {
+   "id": "start-dash-vsold-share_auto_novision-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"share\", \"auto\", \"novision\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line (and one sentence saying why, for auto); the library is ended with the script as before",
+   "words": [
+    "share",
+    "auto",
+    "novision"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-share_auto_novision-ui1-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"share\", \"auto\", \"novision\"] with LANTERN_UI=1: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line (and one sentence saying why, for auto); the library is ended with the script as before",
+   "words": [
+    "share",
+    "auto",
+    "novision"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {
+    "LANTERN_UI": "1"
+   },
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-gpu_nodownload_server-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"gpu\", \"nodownload\", \"server\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "gpu",
+    "nodownload",
+    "server"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-server_server-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"server\", \"server\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "server",
+    "server"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-auto_server-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"auto\", \"server\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line (and one sentence saying why, for auto); the library is ended with the script as before",
+   "words": [
+    "auto",
+    "server"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-server_auto-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"server\", \"auto\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line (and one sentence saying why, for auto); the library is ended with the script as before",
+   "words": [
+    "server",
+    "auto"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-SERVER-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"SERVER\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "SERVER"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-builtin_server-ui0-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"builtin\", \"server\"]: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "builtin",
+    "server"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-builtin_server-ui1-libnone",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"builtin\", \"server\"] with LANTERN_UI=1: the server path exactly as the old script (opened address, llama-server's and kiwix-serve's arguments, @@ lines, exit code, stdout lines), the only differences '&engine=server' at the end of the address and an '@@ENGINE server' line; the library is ended with the script as before",
+   "words": [
+    "builtin",
+    "server"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "none",
+    "models": [
+     "Qwen3.5-4B-Q4_K_M.gguf",
+     "Qwen3.5-9B-Q4_K_M.gguf",
+     "Qwen3.5-0.8B-Q4_K_M.gguf",
+     "mmproj-Qwen3.5-4B-F16.gguf"
+    ]
+   },
+   "env": {
+    "LANTERN_UI": "1"
+   },
+   "compare_old": true,
+   "expect": {
+    "engine": "server",
+    "kiwix_alive_after": null
+   }
+  },
+  {
+   "id": "start-dash-vsold-auto-gpu",
+   "part": "start",
+   "shell": "dash",
+   "requires": "auto with a 24 GB NVIDIA card on Linux: still the server path, as the old script (plus &engine=server and the one WHY sentence)",
+   "words": [
+    "auto"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "smi": "NVIDIA GeForce RTX 4090, 24564\n"
+   },
+   "env": {
+    "LANTERN_UI": "1"
+   },
+   "compare_old": true,
+   "expect": {
+    "engine": "server"
+   }
+  },
+  {
+   "id": "start-bash-vsold-auto-gpu",
+   "part": "start",
+   "shell": "bash",
+   "requires": "auto with a 24 GB NVIDIA card on Linux: still the server path, as the old script (plus &engine=server and the one WHY sentence)",
+   "words": [
+    "auto"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "smi": "NVIDIA GeForce RTX 4090, 24564\n"
+   },
+   "env": {
+    "LANTERN_UI": "1"
+   },
+   "compare_old": true,
+   "expect": {
+    "engine": "server"
+   }
+  },
+  {
+   "id": "start-dash-vsold-special-folder",
+   "part": "start",
+   "shell": "dash",
+   "requires": "no word, Lantern folder with spaces, parentheses, #, %, ?, &, a quote: as the old script",
+   "words": [],
+   "folder": "Lantern (copy) #2 100% ?&'x",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server"
+   }
+  },
+  {
+   "id": "start-bash-vsold-special-folder",
+   "part": "start",
+   "shell": "bash",
+   "requires": "no word, Lantern folder with spaces, parentheses, #, %, ?, &, a quote: as the old script",
+   "words": [],
+   "folder": "Lantern (copy) #2 100% ?&'x",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": true,
+   "expect": {
+    "engine": "server"
+   }
+  },
+  {
+   "id": "start-dash-vsold-nosite",
+   "part": "start",
+   "shell": "dash",
+   "requires": "no word, no site/index.html: as the old script (FAIL nosite, exit 1)",
+   "words": [],
+   "folder": "Lantern",
+   "setup": {
+    "site": false
+   },
+   "env": {
+    "LANTERN_UI": "1"
+   },
+   "compare_old": true,
+   "expect": {}
+  },
+  {
+   "id": "start-bash-vsold-nosite",
+   "part": "start",
+   "shell": "bash",
+   "requires": "no word, no site/index.html: as the old script (FAIL nosite, exit 1)",
+   "words": [],
+   "folder": "Lantern",
+   "setup": {
+    "site": false
+   },
+   "env": {
+    "LANTERN_UI": "1"
+   },
+   "compare_old": true,
+   "expect": {}
+  },
+  {
+   "id": "start-dash-vsold-noengine",
+   "part": "start",
+   "shell": "dash",
+   "requires": "no word, no llama-server: as the old script (FAIL noengine)",
+   "words": [],
+   "folder": "Lantern",
+   "setup": {
+    "engine": "none"
+   },
+   "env": {
+    "LANTERN_UI": "1"
+   },
+   "compare_old": true,
+   "expect": {}
+  },
+  {
+   "id": "start-bash-vsold-noengine",
+   "part": "start",
+   "shell": "bash",
+   "requires": "no word, no llama-server: as the old script (FAIL noengine)",
+   "words": [],
+   "folder": "Lantern",
+   "setup": {
+    "engine": "none"
+   },
+   "env": {
+    "LANTERN_UI": "1"
+   },
+   "compare_old": true,
+   "expect": {}
+  },
+  {
+   "id": "start-dash-builtin-plain",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin, nothing running, no library: opens file://<folder>/Lantern_Office_Suite.html?engine=builtin, no llama-server started, ends by itself with 0",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {},
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "exit": 0
+   }
+  },
+  {
+   "id": "start-bash-builtin-plain",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin, nothing running, no library: opens file://<folder>/Lantern_Office_Suite.html?engine=builtin, no llama-server started, ends by itself with 0",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {},
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "exit": 0
+   }
+  },
+  {
+   "id": "start-dash-builtin-ui",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin with LANTERN_UI=1: prints @@ENGINE builtin and nothing about a model; no llama-server",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {},
+   "env": {
+    "LANTERN_UI": "1"
+   },
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "ui_has": [
+     "ENGINE builtin"
+    ],
+    "ui_lacks_prefix": [
+     "MODEL",
+     "ENGINE server"
+    ]
+   }
+  },
+  {
+   "id": "start-bash-builtin-ui",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin with LANTERN_UI=1: prints @@ENGINE builtin and nothing about a model; no llama-server",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {},
+   "env": {
+    "LANTERN_UI": "1"
+   },
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "ui_has": [
+     "ENGINE builtin"
+    ],
+    "ui_lacks_prefix": [
+     "MODEL",
+     "ENGINE server"
+    ]
+   }
+  },
+  {
+   "id": "start-dash-builtin-kit-running",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin while the kit's llama-server runs: it is stopped first; a foreign llama-server elsewhere and one in kit/engine2 survive",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "kit_server": true,
+    "foreign": [
+     "{T}/home/me/llama-server",
+     "{T}/LF/kit/engine2/linux/llama-server"
+    ]
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "kit_server_stopped": true,
+    "foreign_alive": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-kit-running",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin while the kit's llama-server runs: it is stopped first; a foreign llama-server elsewhere and one in kit/engine2 survive",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "kit_server": true,
+    "foreign": [
+     "{T}/home/me/llama-server",
+     "{T}/LF/kit/engine2/linux/llama-server"
+    ]
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "kit_server_stopped": true,
+    "foreign_alive": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-foreign-only",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin with only a foreign llama-server running: it survives",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "foreign": [
+     "{T}/home/me/llama-server"
+    ]
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "foreign_alive": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-foreign-only",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin with only a foreign llama-server running: it survives",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "foreign": [
+     "{T}/home/me/llama-server"
+    ]
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "foreign_alive": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-library",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin with a library: kiwix-serve started, &library=local, kiwix-serve still running after the script ends",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true,
+    "exit": 0
+   }
+  },
+  {
+   "id": "start-bash-builtin-library",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin with a library: kiwix-serve started, &library=local, kiwix-serve still running after the script ends",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true,
+    "exit": 0
+   }
+  },
+  {
+   "id": "start-dash-builtin-library-busy",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin while something already answers on the library port: &library=local, no second kiwix-serve",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "ok",
+    "library_busy": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "kiwix_started": false
+   }
+  },
+  {
+   "id": "start-bash-builtin-library-busy",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin while something already answers on the library port: &library=local, no second kiwix-serve",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "ok",
+    "library_busy": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "kiwix_started": false
+   }
+  },
+  {
+   "id": "start-dash-builtin-library-dies",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin, kiwix-serve ends at once: no &library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "dies"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin"
+   }
+  },
+  {
+   "id": "start-bash-builtin-library-dies",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin, kiwix-serve ends at once: no &library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "dies"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin"
+   }
+  },
+  {
+   "id": "start-dash-builtin-library-nokiwix",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin, .zim files but no kiwix-serve: no &library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "nokiwix"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin"
+   }
+  },
+  {
+   "id": "start-bash-builtin-library-nokiwix",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin, .zim files but no kiwix-serve: no &library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "nokiwix"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin"
+   }
+  },
+  {
+   "id": "start-dash-builtin-nopage",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin with no Lantern_Office_Suite.html: no llama-server started and no address of a missing file opened; ends with a non-zero code",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "page": false
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "llama_started": false,
+    "opened_none": true,
+    "exit_nonzero": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-nopage",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin with no Lantern_Office_Suite.html: no llama-server started and no address of a missing file opened; ends with a non-zero code",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "page": false
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "llama_started": false,
+    "opened_none": true,
+    "exit_nonzero": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-nosite",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin, the page is there but site/ is not (the builtin path does not use site/): the page is opened with ?engine=builtin",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "site": false
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false
+   }
+  },
+  {
+   "id": "start-bash-builtin-nosite",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin, the page is there but site/ is not (the builtin path does not use site/): the page is opened with ?engine=builtin",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "site": false
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false
+   }
+  },
+  {
+   "id": "start-dash-builtin-noengine",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin in a kit with no llama-server at all: the page is opened",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "engine": "none"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin"
+   }
+  },
+  {
+   "id": "start-bash-builtin-noengine",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin in a kit with no llama-server at all: the page is opened",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "engine": "none"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin"
+   }
+  },
+  {
+   "id": "start-dash-builtin-folder-Lantern__copy_",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin with the Lantern folder named 'Lantern (copy)': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern (copy)",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-folder-Lantern__copy_",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin with the Lantern folder named 'Lantern (copy)': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern (copy)",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-folder-Lantern__2",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin with the Lantern folder named 'Lantern #2': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern #2",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-folder-Lantern__2",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin with the Lantern folder named 'Lantern #2': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern #2",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-folder-Lantern_100_",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin with the Lantern folder named 'Lantern 100%': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern 100%",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-folder-Lantern_100_",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin with the Lantern folder named 'Lantern 100%': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern 100%",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-folder-Lantern_x",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin with the Lantern folder named 'Lantern?x': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern?x",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-folder-Lantern_x",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin with the Lantern folder named 'Lantern?x': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern?x",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-folder-Lantern___co",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin with the Lantern folder named 'Lantern & co': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern & co",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-folder-Lantern___co",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin with the Lantern folder named 'Lantern & co': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern & co",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-folder-Lantern__q_",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin with the Lantern folder named \"Lantern 'q'\": the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern 'q'",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-folder-Lantern__q_",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin with the Lantern folder named \"Lantern 'q'\": the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern 'q'",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-folder-Lantern__dq_",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin with the Lantern folder named 'Lantern \"dq\"': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern \"dq\"",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-folder-Lantern__dq_",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin with the Lantern folder named 'Lantern \"dq\"': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern \"dq\"",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-folder-Lant\u00e9rn",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin with the Lantern folder named 'Lant\u00e9rn': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lant\u00e9rn",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-folder-Lant\u00e9rn",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin with the Lantern folder named 'Lant\u00e9rn': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lant\u00e9rn",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-folder-Lantern_a_b",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin with the Lantern folder named 'Lantern a\\\\b': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern a\\b",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-folder-Lantern_a_b",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin with the Lantern folder named 'Lantern a\\\\b': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern a\\b",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-folder-Lantern__20_x",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin with the Lantern folder named 'Lantern %20 x': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern %20 x",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-folder-Lantern__20_x",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin with the Lantern folder named 'Lantern %20 x': the opened file:// address names that very file (decoded path equals it) and its query is exactly engine=builtin&library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern %20 x",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false,
+    "kiwix_alive_after": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-symlinked-folder",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin run through a symlink to the Lantern folder while the kit's server runs (started by its real path): it is stopped, the page opened",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "kit_server": true,
+    "lantern_link": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "kit_server_stopped": true,
+    "llama_started": false
+   }
+  },
+  {
+   "id": "start-bash-builtin-symlinked-folder",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin run through a symlink to the Lantern folder while the kit's server runs (started by its real path): it is stopped, the page opened",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "kit_server": true,
+    "lantern_link": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "kit_server_stopped": true,
+    "llama_started": false
+   }
+  },
+  {
+   "id": "start-dash-builtin-window",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin while a kit server window (start-lantern.sh with no word, with a library) is running: its llama-server is stopped, that window ends, the library is started again by builtin and left running, &library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "ok",
+    "kit_window": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "kit_server_stopped": true,
+    "window_ended": true,
+    "kiwix_alive_after": true,
+    "llama_started": false
+   }
+  },
+  {
+   "id": "start-bash-builtin-window",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin while a kit server window (start-lantern.sh with no word, with a library) is running: its llama-server is stopped, that window ends, the library is started again by builtin and left running, &library=local",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "ok",
+    "kit_window": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "kit_server_stopped": true,
+    "window_ended": true,
+    "kiwix_alive_after": true,
+    "llama_started": false
+   }
+  },
+  {
+   "id": "start-dash-builtin-desktop",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin while the desktop Lantern answers on PORT (/lantern-setup/status says starter): it is asked to stop",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "desktop": "starter"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "desktop_stopped": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-desktop",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin while the desktop Lantern answers on PORT (/lantern-setup/status says starter): it is asked to stop",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "desktop": "starter"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "desktop_stopped": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-other-on-port",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin while another program (not Lantern) answers on PORT: it is left alone",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "desktop": "other"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "desktop_stopped": false
+   }
+  },
+  {
+   "id": "start-bash-builtin-other-on-port",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin while another program (not Lantern) answers on PORT: it is left alone",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "desktop": "other"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "desktop_stopped": false
+   }
+  },
+  {
+   "id": "start-dash-builtin-words-nodownload_builtin",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"nodownload\", \"builtin\"]: the builtin path (no llama-server, file address ?engine=builtin), the other words change nothing of that",
+   "words": [
+    "nodownload",
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "kit_server": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "kit_server_stopped": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-words-nodownload_builtin",
+   "part": "start",
+   "shell": "bash",
+   "requires": "words [\"nodownload\", \"builtin\"]: the builtin path (no llama-server, file address ?engine=builtin), the other words change nothing of that",
+   "words": [
+    "nodownload",
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "kit_server": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "kit_server_stopped": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-words-builtin_9b",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"builtin\", \"9b\"]: the builtin path (no llama-server, file address ?engine=builtin), the other words change nothing of that",
+   "words": [
+    "builtin",
+    "9b"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "kit_server": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "kit_server_stopped": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-words-builtin_9b",
+   "part": "start",
+   "shell": "bash",
+   "requires": "words [\"builtin\", \"9b\"]: the builtin path (no llama-server, file address ?engine=builtin), the other words change nothing of that",
+   "words": [
+    "builtin",
+    "9b"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "kit_server": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "kit_server_stopped": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-words-share_builtin_gpu",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"share\", \"builtin\", \"gpu\"]: the builtin path (no llama-server, file address ?engine=builtin), the other words change nothing of that",
+   "words": [
+    "share",
+    "builtin",
+    "gpu"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "kit_server": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "kit_server_stopped": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-words-share_builtin_gpu",
+   "part": "start",
+   "shell": "bash",
+   "requires": "words [\"share\", \"builtin\", \"gpu\"]: the builtin path (no llama-server, file address ?engine=builtin), the other words change nothing of that",
+   "words": [
+    "share",
+    "builtin",
+    "gpu"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "kit_server": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "kit_server_stopped": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-words-novision_builtin_35b_nodownload",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"novision\", \"builtin\", \"35b\", \"nodownload\"]: the builtin path (no llama-server, file address ?engine=builtin), the other words change nothing of that",
+   "words": [
+    "novision",
+    "builtin",
+    "35b",
+    "nodownload"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "kit_server": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "kit_server_stopped": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-words-novision_builtin_35b_nodownload",
+   "part": "start",
+   "shell": "bash",
+   "requires": "words [\"novision\", \"builtin\", \"35b\", \"nodownload\"]: the builtin path (no llama-server, file address ?engine=builtin), the other words change nothing of that",
+   "words": [
+    "novision",
+    "builtin",
+    "35b",
+    "nodownload"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "kit_server": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "kit_server_stopped": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-words-0.8b_builtin",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"0.8b\", \"builtin\"]: the builtin path (no llama-server, file address ?engine=builtin), the other words change nothing of that",
+   "words": [
+    "0.8b",
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "kit_server": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "kit_server_stopped": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-words-0.8b_builtin",
+   "part": "start",
+   "shell": "bash",
+   "requires": "words [\"0.8b\", \"builtin\"]: the builtin path (no llama-server, file address ?engine=builtin), the other words change nothing of that",
+   "words": [
+    "0.8b",
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "kit_server": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "kit_server_stopped": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-words-foo_builtin",
+   "part": "start",
+   "shell": "dash",
+   "requires": "words [\"foo\", \"builtin\"]: the builtin path (no llama-server, file address ?engine=builtin), the other words change nothing of that",
+   "words": [
+    "foo",
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "kit_server": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "kit_server_stopped": true
+   }
+  },
+  {
+   "id": "start-bash-builtin-words-foo_builtin",
+   "part": "start",
+   "shell": "bash",
+   "requires": "words [\"foo\", \"builtin\"]: the builtin path (no llama-server, file address ?engine=builtin), the other words change nothing of that",
+   "words": [
+    "foo",
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "kit_server": true
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin",
+    "llama_started": false,
+    "kit_server_stopped": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-share-library",
+   "part": "start",
+   "shell": "dash",
+   "requires": "share builtin with a library: builtin path; the library address is opened with &library=local",
+   "words": [
+    "share",
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false
+   }
+  },
+  {
+   "id": "start-bash-builtin-share-library",
+   "part": "start",
+   "shell": "bash",
+   "requires": "share builtin with a library: builtin path; the library address is opened with &library=local",
+   "words": [
+    "share",
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {
+    "library": "ok"
+   },
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "engine": "builtin",
+    "query": "engine=builtin&library=local",
+    "llama_started": false
+   }
+  },
+  {
+   "id": "start-dash-two-words-server-builtin",
+   "part": "start",
+   "shell": "dash",
+   "requires": "'server builtin': the contract is silent on two engine words; whichever wins, the address and what was started agree (builtin: no llama-server; server: &engine=server)",
+   "words": [
+    "server",
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {},
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "consistent": true
+   }
+  },
+  {
+   "id": "start-bash-two-words-server-builtin",
+   "part": "start",
+   "shell": "bash",
+   "requires": "'server builtin': the contract is silent on two engine words; whichever wins, the address and what was started agree (builtin: no llama-server; server: &engine=server)",
+   "words": [
+    "server",
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {},
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "consistent": true
+   }
+  },
+  {
+   "id": "start-dash-two-words-builtin-auto",
+   "part": "start",
+   "shell": "dash",
+   "requires": "'builtin auto': whichever wins, the address and what was started agree",
+   "words": [
+    "builtin",
+    "auto"
+   ],
+   "folder": "Lantern",
+   "setup": {},
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "consistent": true
+   }
+  },
+  {
+   "id": "start-bash-two-words-builtin-auto",
+   "part": "start",
+   "shell": "bash",
+   "requires": "'builtin auto': whichever wins, the address and what was started agree",
+   "words": [
+    "builtin",
+    "auto"
+   ],
+   "folder": "Lantern",
+   "setup": {},
+   "env": {},
+   "compare_old": false,
+   "expect": {
+    "consistent": true
+   }
+  },
+  {
+   "id": "start-dash-builtin-no-browser",
+   "part": "start",
+   "shell": "dash",
+   "requires": "builtin with NO_BROWSER=1: nothing opened, the address still printed (@@URL), ends 0",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {},
+   "env": {
+    "NO_BROWSER": "1",
+    "LANTERN_UI": "1"
+   },
+   "compare_old": false,
+   "expect": {
+    "opened_none": true,
+    "ui_has_prefix": [
+     "URL file://"
+    ],
+    "exit": 0,
+    "llama_started": false
+   }
+  },
+  {
+   "id": "start-bash-builtin-no-browser",
+   "part": "start",
+   "shell": "bash",
+   "requires": "builtin with NO_BROWSER=1: nothing opened, the address still printed (@@URL), ends 0",
+   "words": [
+    "builtin"
+   ],
+   "folder": "Lantern",
+   "setup": {},
+   "env": {
+    "NO_BROWSER": "1",
+    "LANTERN_UI": "1"
+   },
+   "compare_old": false,
+   "expect": {
+    "opened_none": true,
+    "ui_has_prefix": [
+     "URL file://"
+    ],
+    "exit": 0,
+    "llama_started": false
+   }
+  },
+  {
+   "id": "launcher-mac",
+   "part": "launcher",
+   "which": "mac",
+   "requires": "Start Lantern (Mac).command runs kit/start-lantern.sh with auto, then the person's words unchanged ('9b', 'a b')",
+   "words": [
+    "9b",
+    "a b"
+   ],
+   "expect": [
+    "auto",
+    "9b",
+    "a b"
+   ]
+  },
+  {
+   "id": "launcher-mac-spaces",
+   "part": "launcher",
+   "which": "mac",
+   "requires": "Start Lantern (Mac).command in a folder with spaces and parentheses, run from another folder: reaches kit/start-lantern.sh with auto",
+   "words": [],
+   "folder": "My Lantern (USB)",
+   "expect": [
+    "auto"
+   ]
+  },
+  {
+   "id": "launcher-mac-rest",
+   "part": "launcher",
+   "which": "mac-diff",
+   "requires": "Start Lantern (Mac).command: only the word auto (and a comment) changed from the old one"
+  },
+  {
+   "id": "launcher-linux",
+   "part": "launcher",
+   "which": "linux",
+   "requires": "Start Lantern (Linux).desktop's Exec line, run as a desktop runs it with %k the file's path (folder with spaces): lantern-kit.sh gets 'start auto'",
+   "folder": "My Lantern (USB)",
+   "expect": [
+    "start",
+    "auto"
+   ]
+  },
+  {
+   "id": "launcher-linux-gio",
+   "part": "launcher",
+   "which": "linux-gio",
+   "requires": "the Exec line with %k empty and GIO_LAUNCHED_DESKTOP_FILE set: lantern-kit.sh gets 'start auto'",
+   "folder": "Lantern 2",
+   "expect": [
+    "start",
+    "auto"
+   ]
+  },
+  {
+   "id": "launcher-linux-rest",
+   "part": "launcher",
+   "which": "linux-diff",
+   "requires": "Start Lantern (Linux).desktop: only the Exec line changed, by the word auto"
+  },
+  {
+   "id": "syntax-dash-lantern-engine.sh",
+   "part": "syntax",
+   "shell": "dash",
+   "file": "kit/lantern-engine.sh",
+   "requires": "dash -n kit/lantern-engine.sh passes"
+  },
+  {
+   "id": "syntax-dash-start-lantern.sh",
+   "part": "syntax",
+   "shell": "dash",
+   "file": "kit/start-lantern.sh",
+   "requires": "dash -n kit/start-lantern.sh passes"
+  },
+  {
+   "id": "syntax-dash-Start_Lantern_(Mac).command",
+   "part": "syntax",
+   "shell": "dash",
+   "file": "Start Lantern (Mac).command",
+   "requires": "dash -n Start Lantern (Mac).command passes"
+  },
+  {
+   "id": "syntax-bash-lantern-engine.sh",
+   "part": "syntax",
+   "shell": "bash",
+   "file": "kit/lantern-engine.sh",
+   "requires": "bash -n kit/lantern-engine.sh passes"
+  },
+  {
+   "id": "syntax-bash-start-lantern.sh",
+   "part": "syntax",
+   "shell": "bash",
+   "file": "kit/start-lantern.sh",
+   "requires": "bash -n kit/start-lantern.sh passes"
+  },
+  {
+   "id": "syntax-bash-Start_Lantern_(Mac).command",
+   "part": "syntax",
+   "shell": "bash",
+   "file": "Start Lantern (Mac).command",
+   "requires": "bash -n Start Lantern (Mac).command passes"
+  },
+  {
+   "id": "ascii-lantern-engine.sh",
+   "part": "ascii",
+   "file": "kit/lantern-engine.sh",
+   "requires": "kit/lantern-engine.sh is ASCII only"
+  },
+  {
+   "id": "ascii-start-lantern.sh",
+   "part": "ascii",
+   "file": "kit/start-lantern.sh",
+   "requires": "kit/start-lantern.sh is ASCII only"
+  },
+  {
+   "id": "ascii-Start_Lantern_(Mac).command",
+   "part": "ascii",
+   "file": "Start Lantern (Mac).command",
+   "requires": "Start Lantern (Mac).command is ASCII only"
+  },
+  {
+   "id": "ascii-Start_Lantern_(Linux).desktop",
+   "part": "ascii",
+   "file": "Start Lantern (Linux).desktop",
+   "requires": "Start Lantern (Linux).desktop is ASCII only"
+  },
+  {
+   "id": "usage",
+   "part": "usage",
+   "requires": "lantern-engine.sh with no verb or an unknown verb: nothing on stdout (no STOPPED= or ENGINE= line a caller could misread), non-zero exit"
+  }
+ ]
+}

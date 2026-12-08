@@ -11,6 +11,14 @@
 #                                   is loaded when models/ has it: the AI can
 #                                   then look at the drawings it makes)
 #   MODEL=/path/x.gguf ./start-lantern.sh   use a particular model file
+#   ./start-lantern.sh auto     look at this computer (lantern-engine.sh assess)
+#                               and start what it says (on a Mac and on Linux:
+#                               the kit's AI server)
+#   ./start-lantern.sh builtin  the built-in engine: stops the kit's own AI
+#                               server, starts the library (left running) and
+#                               opens Lantern_Office_Suite.html as a file; no
+#                               AI server is started
+#   ./start-lantern.sh server   the kit's AI server (the same as no word)
 # When this computer could run a better model than the kit has (and there is
 # internet and room on the drive), it asks once and downloads it in the
 # background while Lantern starts; the next start uses it.
@@ -18,8 +26,9 @@
 #   site/  engine/linux/ or engine/mac/  models/*.gguf  start-lantern.sh
 # "Start Lantern (Linux).desktop" runs this from Lantern's own window
 # (kit/lantern-kit.py) with LANTERN_UI=1: it follows along by @@ lines on
-# stderr (MODEL, URL, PHONE, FAIL) and answers setup-kit's questions on stdin.
+# stderr (MODEL, URL, PHONE, FAIL, ENGINE) and answers setup-kit's questions on stdin.
 set -u
+unset CDPATH   # a cd below never goes to another folder of that name (nor prints its path)
 ui() { if [ -n "${LANTERN_UI:-}" ]; then printf '@@%s\n' "$*" >&2; fi; return 0; }
 DIR="$(cd "$(dirname "$0")" && pwd)"
 # Lantern itself: the Lantern folder's site/ (beside kit/, what Lantern.zip
@@ -30,18 +39,24 @@ MODELS="$DIR/models"; [ -d "$MODELS" ] || MODELS="$DIR/../models"
 LIBRARY="$DIR/library"; [ -d "$LIBRARY" ] || LIBRARY="$DIR/../library"
 LIBRARY_PORT="${LIBRARY_PORT:-8081}"
 PORT="${PORT:-8080}"
-HOST=127.0.0.1; GPU=""; AUTO=1; FORCE=""; VISION=1
+HOST=127.0.0.1; GPU=""; AUTO=1; FORCE=""; VISION=1; ENGINE=""; OWN=""
 for a in "$@"; do
+  # the engine words in any letter case (BUILTIN, Server, Auto); the last one given wins
+  case "$(printf '%s' "$a" | tr 'A-Z' 'a-z')" in
+    auto) ENGINE=auto; continue ;;
+    builtin) ENGINE=builtin; continue ;;
+    server) ENGINE=server; continue ;;
+  esac
   case "$a" in
-    share) HOST=0.0.0.0 ;;
+    share) HOST=0.0.0.0; OWN=1 ;;
     gpu) GPU=1 ;;
     nodownload) AUTO="" ;;
     novision) VISION="" ;;
-    35b|35B) FORCE=35B-A3B ;;
-    9b|9B) FORCE=9B ;;
-    4b|4B) FORCE=4B ;;
-    2b|2B) FORCE=2B ;;
-    0.8b|0.8B) FORCE=0.8B ;;
+    35b|35B) FORCE=35B-A3B; OWN=1 ;;
+    9b|9B) FORCE=9B; OWN=1 ;;
+    4b|4B) FORCE=4B; OWN=1 ;;
+    2b|2B) FORCE=2B; OWN=1 ;;
+    0.8b|0.8B) FORCE=0.8B; OWN=1 ;;
   esac
 done
 [ "${LANTERN_AUTO_DOWNLOAD:-}" = 0 ] && AUTO=""
@@ -60,6 +75,112 @@ if [ "$OS" = linux ]; then
   A="$DIR/engine/linux-$(uname -m)"
   if [ -e "$A/llama-server" ] || [ -e "$A/kiwix/kiwix-serve" ]; then ENG="$A"; fi
 fi
+# Which engine (ONE_STARTER_SPEC.md sections 1, 6, 7, 8). No word: the server, as always.
+[ -n "${MODEL:-}" ] && OWN=1
+if [ "$ENGINE" = auto ] && [ -n "$OWN" ]; then
+  # auto gives way to a person's own words: share, a model word or MODEL mean the kit's AI server
+  ENGINE=server
+  echo "You asked for share, a particular model or MODEL, which the kit's AI server gives, so Lantern starts the kit's AI server."
+elif [ "$ENGINE" = auto ]; then
+  ENGINE=server
+  if [ -f "$DIR/lantern-engine.sh" ]; then
+    EOUT=$(sh "$DIR/lantern-engine.sh" assess "$MODELS" 2>/dev/null) || EOUT=""
+    EWHY=$(printf '%s\n' "$EOUT" | sed -n 's/^WHY=//p' | head -n 1)
+    case "$(printf '%s\n' "$EOUT" | sed -n 's/^ENGINE=//p' | head -n 1)" in builtin) ENGINE=builtin ;; esac
+    [ -n "$EWHY" ] && echo "$EWHY"
+  else
+    echo "lantern-engine.sh is not in the kit, so Lantern starts the kit's AI server."
+  fi
+fi
+[ -n "$ENGINE" ] || ENGINE=server
+# --- The built-in engine: one engine at a time, so the kit's own AI server is stopped first; the library is
+# started and left running when this script ends; Lantern opens as a file. No AI server is started here.
+if [ "$ENGINE" = builtin ]; then
+  ui "ENGINE builtin"
+  # The same look as the server path's (1.24.30) check below (tests/port_check.py runs that one on its own, so it
+  # keeps its own copy): something at the address? the desktop Lantern there is asked to stop.
+  port_busy() {
+    if command -v curl >/dev/null 2>&1; then curl --noproxy "*" -s -o /dev/null --connect-timeout 1 -m 2 "http://127.0.0.1:$1/"; PB=$?; [ "$PB" -ne 7 ]; return $?; fi
+    if command -v python3 >/dev/null 2>&1; then python3 -c "import socket,sys; s=socket.socket(); s.settimeout(0.5); sys.exit(0 if s.connect_ex(('127.0.0.1', int(sys.argv[1]))) == 0 else 1)" "$1"; return $?; fi
+    return 1
+  }
+  # the desktop Lantern on $PORT is asked to stop (only it: it answers /lantern-setup/status with "starter")
+  desktop_stop() {
+    if curl --noproxy "*" -s -m 3 "http://127.0.0.1:$PORT/lantern-setup/status" 2>/dev/null | grep -q '"starter"'; then
+      for k in 1 2 3; do
+        port_busy "$PORT" || break
+        curl --noproxy "*" -s -m 3 -X POST -H 'Content-Type: application/json' -d '{}' "http://127.0.0.1:$PORT/lantern-setup/stop" > /dev/null 2>&1
+        for i in $(seq 1 40); do port_busy "$PORT" || break; sleep 0.25; done
+      done
+      port_busy "$PORT" || echo "The desktop Lantern was running at http://127.0.0.1:$PORT/ and has been asked to stop (its downloads carry on when it is next opened)."
+    fi
+  }
+  LFOLDER=$(cd "$DIR/.." && pwd)
+  PAGE="$LFOLDER/Lantern_Office_Suite.html"
+  if [ ! -f "$PAGE" ]; then
+    echo "Lantern_Office_Suite.html is not in the Lantern folder ($LFOLDER), so the built-in engine cannot be opened."
+    echo "Extract Lantern.zip into this folder again, or start the kit's AI server: ./start-lantern.sh server"
+    ui "FAIL nopage"; exit 1
+  fi
+  # the library listens on this computer only, whatever share says: the page that uses it is here
+  HOST=127.0.0.1
+  STOPPED=0; LEFT=0
+  if [ -f "$DIR/lantern-engine.sh" ]; then
+    SOUT=$(sh "$DIR/lantern-engine.sh" stop "$DIR/engine" 2>/dev/null) || SOUT=""
+    STOPPED=$(printf '%s\n' "$SOUT" | sed -n 's/^STOPPED=//p' | head -n 1)
+    LEFT=$(printf '%s\n' "$SOUT" | sed -n 's/^LEFT=//p' | head -n 1)
+  else
+    echo "lantern-engine.sh is not in the kit, so the kit's AI server, if one is running, could not be stopped by this script: close its window by hand so the built-in engine has the memory to itself."
+  fi
+  case "$STOPPED" in ''|*[!0-9]*) STOPPED=0 ;; esac
+  case "$LEFT" in ''|*[!0-9]*) LEFT=0 ;; esac
+  [ "$STOPPED" -gt 0 ] && echo "The kit's AI server was running and has been stopped, so only the built-in engine uses the memory."
+  [ "$LEFT" -gt 0 ] && echo "An AI server of the kit could not be stopped (it may belong to another user): close it by hand so the built-in engine has the memory to itself."
+  if [ -z "${LANTERN_UI:-}" ] && command -v curl >/dev/null 2>&1 && port_busy "$PORT"; then desktop_stop; fi
+  LIBQ=""
+  if ls "$LIBRARY"/*.zim >/dev/null 2>&1; then
+    # a library a server window of the kit started may take a moment to end with it
+    if [ "$STOPPED" -gt 0 ]; then k=0; while [ $k -lt 20 ] && port_busy "$LIBRARY_PORT"; do sleep 0.25; k=$((k + 1)); done; fi
+    KIWIX="$ENG/kiwix/kiwix-serve"; [ -x "$KIWIX" ] || KIWIX="$(command -v kiwix-serve 2>/dev/null || true)"
+    if port_busy "$LIBRARY_PORT"; then
+      echo "Library: already running at http://127.0.0.1:$LIBRARY_PORT/"; LIBQ="&library=local"
+    elif [ -n "$KIWIX" ] && [ -x "$KIWIX" ]; then
+      # left running after this script ends (nohup: also when its window is closed)
+      if command -v nohup >/dev/null 2>&1; then
+        nohup "$KIWIX" --port "$LIBRARY_PORT" --address "$HOST" -z "$LIBRARY"/*.zim > /dev/null 2>&1 &
+      else
+        "$KIWIX" --port "$LIBRARY_PORT" --address "$HOST" -z "$LIBRARY"/*.zim > /dev/null 2>&1 &
+      fi
+      KPID=$!
+      k=0
+      while [ $k -lt 40 ]; do
+        port_busy "$LIBRARY_PORT" && break
+        kill -0 "$KPID" 2>/dev/null || break
+        sleep 0.25; k=$((k + 1))
+      done
+      if kill -0 "$KPID" 2>/dev/null; then
+        LIBQ="&library=local"
+        echo "Library: $(cd "$LIBRARY" && ls *.zim | tr '\n' ' ')(http://127.0.0.1:$LIBRARY_PORT/, left running; to stop it: kill $KPID)"
+      else
+        echo "The library reader (kiwix-serve) stopped at once, so Lantern opens without the offline library."
+      fi
+    else
+      echo "Library files found, but not kiwix-serve: run ./setup-kit.sh library"
+    fi
+  fi
+  # file:// address of the page: % space # ? and backslash written as %xx (a folder may be named "Lantern (copy)";
+  # a browser reads a backslash in a file address as a slash)
+  URL="file://$(printf '%s' "$PAGE" | sed 's/%/%25/g; s/ /%20/g; s/#/%23/g; s/?/%3F/g; s/\\/%5C/g')?engine=builtin$LIBQ"
+  echo "Lantern opens with the built-in engine: $URL"
+  echo "(It needs Chrome or Edge with WebGPU. The AI tile's Switch engines section goes back to the kit's AI server.)"
+  ui "URL $URL"
+  if [ -z "${NO_BROWSER:-}" ]; then
+    if [ "$OS" = mac ]; then open "$URL"; else xdg-open "$URL" >/dev/null 2>&1 || true; fi
+  fi
+  exit 0
+fi
+
+ui "ENGINE server"
 if [ ! -f "$SITE/index.html" ]; then
   echo "Lantern itself is not in this folder (no site/index.html beside start-lantern.sh or"
   echo "next to its folder). Run ./setup-kit.sh (Install Lantern) first: it downloads it."
@@ -240,7 +361,7 @@ fi
 MBYTES=$(ls -ln "$M" 2>/dev/null | awk '{print $5}')
 VBYTES=0
 [ -n "$MMPROJ" ] && VBYTES=$(ls -ln "$MMPROJ" 2>/dev/null | awk '{print $5}')
-URL="http://127.0.0.1:$PORT/?kit=1&model=$(basename "$M" | sed 's/ /%20/g')&bytes=${MBYTES:-0}&vbytes=${VBYTES:-0}${LWQ}&t=$T0"
+URL="http://127.0.0.1:$PORT/?kit=1&model=$(basename "$M" | sed 's/ /%20/g')&bytes=${MBYTES:-0}&vbytes=${VBYTES:-0}${LWQ}&t=$T0&engine=server"
 ui "URL $URL"
 if [ -z "${NO_BROWSER:-}" ]; then
   if [ "$OS" = mac ]; then open "$URL"; else xdg-open "$URL" >/dev/null 2>&1 || true; fi

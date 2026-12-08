@@ -103,7 +103,11 @@ alone"), and you say so in the report.
    `python3 tools/build_site.py`, the bundle, the three quick gates
    (`tests/structure.py`, `tests/pc_compat.js`, `tests/regex_quotes.js`), the
    whole `npm test` ending ALL CHECKS PASS (about 100 minutes; the Kit suite
-   wants 18.5 GB of free disk), and the browser tests the job touches. A
+   wants 18.5 GB of free disk), and the browser tests the job touches.
+   Before it (found 2026-12-08, at the cost of a second whole run): fetch
+   `lantern-1.24.39`, `lantern-1.24.44` and `lantern-1.24.45` (replays
+   compare against their pages), `pip install psd-tools`, and `git add` any
+   new file (the Lantern.zip suite compares git's files with the folder's). A
    suite that fails goes back to the order that caused it; a test that was
    wrong is mended by you, and said.
 9. **Publish** `lantern-<next>` as CLAUDE.md says (never `main`; a version

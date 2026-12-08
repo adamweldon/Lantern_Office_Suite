@@ -15,33 +15,29 @@ in it now means a kind of order.
    probe, `tests/foreman_probe.js`). Left for item 1: the two starters, and
    both engines able to be loaded at once. The kit's scripts and README still
    describe a model server.
-1. **One starter, and one engine at a time** (Adam, 2026-12-07; his words
-   are in `CLAUDE.md`, "The built-in engine"). The starter the page offers
-   assesses the computer and starts the best available: the built-in engine
-   with a model that fits the GPU's memory, else the kit's server with the
-   larger model. The AI tile's setup switches between them, and one is
-   dropped before the other starts. **A page cannot start or stop a
-   program**, and Adam settled how that is met (2026-12-07): "the html
-   prompts the user to download the .bat file as when necessary with
-   instructions as such ... Then the user can just double click the .bat".
-   So nothing is left running in the background: the page unloads its own
-   engine itself (`Lantern.llm.unload()`), and whenever a program has to be
-   started or stopped (the server, the library) it says so in plain words
-   and offers the starter, which a person double-clicks. The starter does
-   the assessing and the starting and stopping. For the plan: how the
-   starter learns what the person chose in the AI tile (the page writes the
-   starter it offers, as LIBRARY_STARTER does, or opens with a word in its
-   address as `?library=local` does), and read the kit's existing launcher,
-   which already chooses a model by what the computer has. The repository's
-   `Start Lantern (Windows).bat` and the engine's "Start Lantern.bat" become
-   one; Mac and Linux get the same.
-   **A sub-lead's draft plan** (Opus, 2026-12-07, not yet checked by a lead or
-   tried by `foreman plan`): `agent/orders/draft-2026-12-08-one-starter.md`:
-   what exists with line numbers, sixteen decisions to fix, six orders (four
-   on new small modules, two on the kit's scripts, which the foreman does not
-   see), the checks to write first, what cannot be tested without Windows or
-   a GPU. Five questions in it are Adam's (`agent/QUESTIONS.md`, 0): the
-   orders that do not hang on them can start without him.
+1. **Done in 1.24.48: one starter, and one engine at a time** (`agent/reports/2026-12-08-1.24.48.md`;
+   the contract is `ONE_STARTER_SPEC.md`, the plan `agent/orders/2026-12-08-one-starter.json`).
+   Six orders landed. **It has not been run on Windows, in PowerShell, on a Mac or with a
+   real GPU**: the first thing owed is Adam's try on the laptop (the five steps in
+   `agent/QUESTIONS.md`, 0). What is left of it, for orders after that try:
+   - the third round's mends to `kit/start-lantern.bat` and `kit/lantern-engine.ps1` were
+     read by nobody but their writer (an old server window's landing point; the second
+     look before a process is stopped): a reading, or a run where there is PowerShell;
+   - ENGINE_ONE's third form (the refusal outermost) passes both reviews' states but was
+     not tried by a third reviewer;
+   - the engine's own start (LLM_LANTERN) waits at most five seconds to learn that the
+     kit's server serves the page: have it ask `Lantern.engineOne` (an order on the
+     engine's module);
+   - a page opened by hand as a file beside a running server (QUESTIONS 0d);
+   - two kit servers when Start Lantern is double-clicked twice for the server (as in
+     1.24.47): `stop` on the server path too;
+   - `%`, `#` or `!` in the Lantern folder's name on Windows; the library starter's
+     look for a listening port on a Windows not in English (netstat's word);
+   - `kit/lantern-kit.sh` and the kit window pass no engine word on (auto is the server
+     on Linux, so nothing changes yet);
+   - the kit's README still describes a model server only;
+   - `agent/tiles/ai.md`: the AI tile has no sheet yet (the section is listed for
+     Adam's eye in the report).
 2. **The split: every module of Lantern's own under 2,500 tokens** (Adam,
    2026-12-07: "split everything up into smaller than 2500 ... per module
    with the emergent behavior rule enforced for all"). 227 of 588 are over,
