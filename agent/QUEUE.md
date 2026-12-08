@@ -15,6 +15,24 @@ in it now means a kind of order.
    probe, `tests/foreman_probe.js`). Left for item 1: the two starters, and
    both engines able to be loaded at once. The kit's scripts and README still
    describe a model server.
+**Adam's first try of 1.24.48 on the laptop (2026-12-08), and his focus line.** Both
+engines started from the new starter on Windows (NVIDIA RTX 3500 Ada, 12 GB; an Intel
+chip beside it; 32 GB; 32 threads). Set A quick, the 4B, 19 of 19 both ways: the kit's
+server 465.6 s, median 3.4 tokens a second (Firefox; the server runs on the processor,
+`-ngl 0`, unless the word `gpu` is given: "the intel" in his words is the processor and
+memory); the built-in engine 109 s, median 14.6 (Chrome, the NVIDIA card at 100%, 6.2 of
+12 GB held). The two files were pasted into the chat, not attached: they are not in
+`train/runs` (ask him to attach them). **What he found, now the first line of
+`agent/FOCUS.md`:** with a model on the NVIDIA card the Video tile drops its frames (a
+12 GB model: all of them after a second) and with the 4B there the video does not show
+in the viewer at all; with the model on the server it plays, dropping some. He asks for
+an assessment of the computer, what each tile needs, and a prompt to switch to a
+recommended arrangement. For the plan: the built-in engine asks for the
+high-performance adapter (GPU_DEVICE, `powerPreference`), and Video draws on the same
+card; a page cannot read how much of a card others use (the starter can, with
+nvidia-smi); the old page-made "Start Lantern.bat" and "Start Lantern 4B Windows.bat"
+are still in his folder (the 4B one passes `4b`, so auto gives way to the server).
+
 1. **Done in 1.24.48: one starter, and one engine at a time** (`agent/reports/2026-12-08-1.24.48.md`;
    the contract is `ONE_STARTER_SPEC.md`, the plan `agent/orders/2026-12-08-one-starter.json`).
    Six orders landed. **It has not been run on Windows, in PowerShell, on a Mac or with a
