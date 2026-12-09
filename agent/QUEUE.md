@@ -10,6 +10,25 @@ publishes; Opus workers do the orders inside its session (`LANTERN_LEAD.md`,
 `tools/PLAYBOOK.md`). What is below is still the order of the work; a "lane"
 in it now means a kind of order.
 
+**Done in 1.24.50: the first cut of the split's first family, and Video's decoder given a time limit**
+(`agent/reports/2026-12-08-1.24.50.md`; the plan `agent/orders/2026-12-08-split.json`, the sub-leads' plans in
+`agent/orders/2026-12-08-split/`). Six orders landed. What is owed from it, in order:
+- **Adam's try on the laptop** (`agent/QUESTIONS.md`, 0a, step 6): with a model on the NVIDIA card and the AI NOT
+  set aside, does a loaded video now show, and what does the status line say? Every decoder in the tests was a stand-in.
+- **The second cut of the three that still hold a large function** (each planned; one Opus order each, no two
+  share a module): ASSIST_CHAT's turn into a driver and eight round steps (`split_ASSIST_CHAT.json`, order s1b, 11
+  modules; its replay `tests/fixtures/split_assist_chat/` is the proof); AI_CONTROL's `circuit` into nine through a
+  state object and `layout` (`split_AI_CONTROL.json`, `order_next`); AI_DOOR_READ's `readPages` and `fill`
+  (`split_AI_DOOR_READ.json`: the trap in `fill` is `tailFits`, which calls the loop again). These are rewrites,
+  not moves: each needs its old-against-new replay AND a reviewer.
+- **VIDEO_DECODE itself is 13,000 characters** (it was 11,400, over before): its split is an order.
+- **The foreman refuses a NEW module over the ceiling** (size is a hard finding): a large function can only stay
+  in its old module or be rewritten into pieces. Plan every split with that; the lead asked to lift the ceiling
+  for one wave and the session's own check refused it (rightly: the ceiling is the rule).
+- Video's last form was not tried by a third reviewer. The two doors' new parts are not in `tests/ai_isolation.js`
+  (it lists no AI_DOOR_* module): add the door family there.
+- Then the next families of item 2: the rest of AI_* (AI_STATION 117,000, AI_SCENE 108,000), SHEET_*, WRITER_*.
+
 0. **Done in 1.24.47: job zero, the engine build** (`agent/reports/2026-12-07-1.24.47.md`).
    The whole `npm test` passes on it (199 suites, one of them the foreman's
    probe, `tests/foreman_probe.js`). Left for item 1: the two starters, and
@@ -19,7 +38,7 @@ in it now means a kind of order.
 `RESOURCES_SPEC.md`). What is owed from it, in order:
 - **Adam's try on the laptop** (`agent/QUESTIONS.md`, 0): does Video play once the AI is set aside; what the
   two chip buttons offer in his Chrome, and the 4B's speed on the Intel chip.
-- **Video's decoder waits with no time limit** (VIDEO_DECODE `stalled`, the monitor's `busy`): a starved
+- **Done in 1.24.50 (with stand-in decoders; his laptop has yet to show it):** Video's decoder waited with no time limit (VIDEO_DECODE `stalled`, the monitor's `busy`): a starved
   decoder shows an empty viewer and says nothing. An order on Video: a time limit, then the `<video>`
   fallback or a fresh decoder, and a sentence. This is the likeliest cause of his empty viewer (a reading).
 - **The starter measures what the page cannot**: how full each card and the memory are (nvidia-smi's used
@@ -71,7 +90,9 @@ are still in his folder (the 4B one passes `4b`, so auto gives way to the server
    - the kit's README still describes a model server only;
    - `agent/tiles/ai.md`: the AI tile has no sheet yet (the section is listed for
      Adam's eye in the report).
-2. **The split: every module of Lantern's own under 2,500 tokens** (Adam,
+2. **The split: every module of Lantern's own under 2,500 tokens. Begun in 1.24.50** (AI_CODE and AI_DOOR_SHEET
+   wholly under; ASSIST_CHAT, AI_CONTROL and AI_DOOR_READ cut once, each still holding a large function: the block
+   above; 226 of 635 modules are over now) (Adam,
    2026-12-07: "split everything up into smaller than 2500 ... per module
    with the emergent behavior rule enforced for all"). 227 of 588 are over,
    and hold most of the code. A programme over many versions
@@ -94,7 +115,9 @@ are still in his folder (the 4B one passes `4b`, so auto gives way to the server
    the server), `tools/compare_runs.py` refuses to pair runs of different
    engines without saying so, and the 35B's built-in runs on his laptop are
    kept beside its server runs.
-5. **The capability list's history**: one line in `agent/CAPABILITIES.md`
+5. **The capability list's history** (a first draft of 52 lines is in `agent/drafts/capabilities_history_draft.md`,
+   written 2026-12-08 by a worker that skimmed the older entries: a checker holds each line against its changelog
+   entry before any goes into the list): one line in `agent/CAPABILITIES.md`
    for each thing a person or the AI gained from 1.24.0 on, read from
    `CHANGELOG.md` by a worker (nothing invented: a line the changelog does
    not bear out is left off), so that Adam's first check-in has the whole

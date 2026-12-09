@@ -1,0 +1,3223 @@
+{
+ "old_module": "// MODULE: VIDEO_DECODE - START\n// Depends: CORE, VIDEO_MEDIA\n// Exports: Lantern.video.dec = {frame(rt, sec, maxW) -> Promise<ImageBitmap|canvas>, index(rt), release(rt), mode(rt),\n//          clearCache()}\n// ===========================================================================\n// Pictures out of a video file (1.24.43). With the browser's WebCodecs\n// decoder, the frame shown at a time is found exactly: the coded pictures\n// are listed in the order they are shown; the one wanted is the last that\n// starts at or before the time; decoding starts at the sync picture before\n// it (or goes on from where the last request left off, which is what\n// playing and exporting do) and stops when that picture comes out. Each\n// picture is kept small for the screen (an export asks for full size),\n// up to a few hundred in memory, the least used dropped first. Motion JPEG\n// pictures are decoded one by one as JPEGs. Where the browser has no\n// WebCodecs, or cannot decode the codec, a hidden <video> element is moved\n// to the time instead (as close as the browser seeks, usually the exact\n// frame). A camera's rotation is applied here, so every clip is upright.\n(function () {\n  var L = window.Lantern;\n  if (!L) return;\n  var V = L.video = L.video || {};\n  var CACHE_MAX = 240, cache = [], seq = 0;\n  function cacheGet(key) { for (var i = cache.length - 1; i >= 0; i--) if (cache[i].key === key) { cache[i].used = ++seq; return cache[i].img; } return null; }\n  function cachePut(key, img) {\n    cache.push({ key: key, img: img, used: ++seq });\n    if (cache.length > CACHE_MAX) { cache.sort(function (a, b) { return a.used - b.used; }); var old = cache.splice(0, cache.length - CACHE_MAX); old.forEach(function (o) { if (o.img && o.img.close) try { o.img.close(); } catch (e) {} }); }\n  }\n  function clearCache() { cache.forEach(function (o) { if (o.img && o.img.close) try { o.img.close(); } catch (e) {} }); cache = []; }\n  function index(r) {\n    if (r.idx) return r.idx;\n    var t = r.vTrack, list = t.samples.map(function (s, i) { return { i: i, pts: s.cts / t.timescale + t.start }; });\n    list.sort(function (a, b) { return a.pts - b.pts; });\n    var byDec = new Int32Array(t.samples.length); list.forEach(function (x, k) { byDec[x.i] = k; });\n    r.idx = { pts: list.map(function (x) { return x.pts; }), dec: list.map(function (x) { return x.i; }), rank: byDec };\n    return r.idx;\n  }\n  // which presented picture (its place in showing order) is on screen at a time\n  // (a picture's time may be rounded to the millisecond, as WebM keeps it: a little of that is allowed)\n  function which(r, s) {\n    var p = index(r).pts, lo = 0, hi = p.length - 1, tol = Math.min(0.002, 0.25 / (r.vTrack.fps || 30));\n    if (s <= p[0]) return 0;\n    while (lo < hi) { var m = (lo + hi + 1) >> 1; if (p[m] <= s + tol) lo = m; else hi = m - 1; }\n    return lo;\n  }\n  function size(w, h, rot, maxW) { var W = rot % 180 ? h : w, H = rot % 180 ? w : h, k = maxW && W > maxW ? maxW / W : 1; return { w: Math.max(1, Math.round(W * k)), h: Math.max(1, Math.round(H * k)), k: k }; }\n  // draw a decoded picture upright at the size wanted\n  function upright(src, sw, sh, rot, maxW) {\n    var z = size(sw, sh, rot, maxW), c = document.createElement(\"canvas\"); c.width = z.w; c.height = z.h;\n    var x = c.getContext(\"2d\"); x.translate(z.w / 2, z.h / 2); x.rotate(rot * Math.PI / 180);\n    var dw = rot % 180 ? z.h : z.w, dh = rot % 180 ? z.w : z.h; x.drawImage(src, -dw / 2, -dh / 2, dw, dh);\n    return c;\n  }\n  function finish(src, sw, sh, rot, maxW) {\n    if (rot) return Promise.resolve(upright(src, sw, sh, rot, maxW));\n    var z = size(sw, sh, 0, maxW);\n    if (window.createImageBitmap) return createImageBitmap(src, z.k < 1 ? { resizeWidth: z.w, resizeHeight: z.h, resizeQuality: \"medium\" } : undefined);\n    return Promise.resolve(upright(src, sw, sh, 0, maxW));\n  }\n  function mode(r) {\n    if (r.still) return \"still\";\n    if (!r.vTrack) return \"none\";\n    if (r.vTrack.codec === \"mjpeg\") return \"mjpeg\";\n    if (r.decMode) return r.decMode;\n    return typeof VideoDecoder !== \"undefined\" ? \"codecs\" : \"element\";\n  }\n  // one queue per file: requests are answered in turn, the decoder's state shared\n  function queue(r, job) { r.q = (r.q || Promise.resolve()).then(job, job); return r.q; }\n  // WebCodecs: feed coded pictures in decoding order until the one wanted comes out\n  function codecs(r, k, maxW) {\n    var t = r.vTrack, ix = index(r), want = ix.dec[k], d = r.vd;\n    var usOf = function (i) { return Math.round((t.samples[i].cts / t.timescale + t.start) * 1e6); }, target = usOf(want);\n    function reset(from) {\n      var cfg = { codec: t.codec, codedWidth: t.width, codedHeight: t.height, hardwareAcceleration: \"no-preference\" };\n      if (t.description) cfg.description = t.description;\n      return (d && d.cfgOk ? Promise.resolve({ supported: true }) : VideoDecoder.isConfigSupported(cfg)).then(function (s) {\n        if (!s.supported) throw new Error(\"unsupported\");\n        if (d) { for (var kk in d.got) try { d.got[kk].close(); } catch (e) {} if (d.dec && d.dec.state !== \"closed\") try { d.dec.close(); } catch (e2) {} }\n        d = r.vd = { next: from, start: from, got: {}, seen: {}, wake: null, cfgOk: true };\n        d.dec = new VideoDecoder({ output: function (f) { var key = Math.round(f.timestamp); d.got[key] = f; d.seen[key] = 1; if (d.wake) d.wake(); }, error: function (e) { d.err = e; if (d.wake) d.wake(); } });\n        d.dec.configure(cfg);\n      });\n    }\n    var key = want; while (key > 0 && !t.samples[key].key) key--;\n    var ready = Promise.resolve();\n    // start afresh when the picture wanted was already shown and let go, or lies before where this run of decoding began,\n    // or is far from it (a jump); otherwise go on from where the decoder is\n    if (!d || d.err || d.flushed || d.dec.state === \"closed\" || (!d.got[target] && (d.seen[target] || want < d.start || key > d.next || d.next > want + 32))) ready = reset(key);\n    return ready.then(function () {\n      return new Promise(function (ok, no) {\n        var timer = null, over = false;\n        function take() {\n          if (over) return true;\n          var f = d.got[target]; if (!f) return false;\n          over = true; d.wake = null; if (timer) clearTimeout(timer);\n          for (var kk in d.got) if (+kk < target) { try { d.got[kk].close(); } catch (e) {} delete d.got[kk]; }\n          delete d.got[target];\n          finish(f, f.displayWidth, f.displayHeight, r.info.rotation || 0, maxW).then(function (img) { try { f.close(); } catch (e) {} ok(img); }, function (e) { try { f.close(); } catch (e2) {} no(e); });\n          return true;\n        }\n        function fail(e) { if (over) return; over = true; d.wake = null; if (timer) clearTimeout(timer); no(e); }\n        function stalled() {\n          timer = null;\n          if (over || take()) return;\n          if (d.err) return fail(d.err);\n          if (d.dec.decodeQueueSize > 0) { timer = setTimeout(stalled, 10); return; }\n          if (d.next < t.samples.length && d.next <= want + 30) return feed();\n          d.flushed = true;\n          d.dec.flush().then(function () { if (!take()) fail(new Error(\"the picture at this time did not decode\")); }, fail);\n        }\n        function feed() {\n          var upto = Math.min(t.samples.length, Math.max(d.next, want + 1) + 2);\n          if (d.next >= upto) { timer = setTimeout(stalled, 15); return; }\n          var lo = Infinity, hi = 0, i;\n          for (i = d.next; i < upto; i++) { lo = Math.min(lo, t.samples[i].off); hi = Math.max(hi, t.samples[i].off + t.samples[i].size); }\n          r.src.read(lo, hi - lo).then(function (blk) {\n            if (d.flushed || d.dec.state === \"closed\") return fail(new Error(\"the decoder was reset\"));\n            try { for (; d.next < upto; d.next++) { var s = t.samples[d.next]; d.dec.decode(new EncodedVideoChunk({ type: s.key ? \"key\" : \"delta\", timestamp: usOf(d.next), data: blk.subarray(s.off - lo, s.off - lo + s.size) })); } }\n            catch (e) { d.err = e; return fail(e); }\n            if (!take()) timer = setTimeout(stalled, 15);\n          }).catch(fail);\n        }\n        d.wake = function () { if (d.err) fail(d.err); else take(); };\n        if (!take()) feed();\n      });\n    });\n  }\n  function mjpeg(r, k, maxW) {\n    var s = r.vTrack.samples[index(r).dec[k]];\n    return r.src.read(s.off, s.size).then(function (b) { return createImageBitmap(new Blob([b], { type: \"image/jpeg\" })); }).then(function (bm) { var w = bm.width, h = bm.height; return finish(bm, w, h, r.info.rotation || 0, maxW).then(function (img) { if (img !== bm && bm.close) bm.close(); return img; }); });\n  }\n  function element(r, s, maxW) {\n    if (!r.el) { r.el = document.createElement(\"video\"); r.el.muted = true; r.el.preload = \"auto\"; r.el.playsInline = true; r.el.src = URL.createObjectURL(r.file); }\n    var v = r.el;\n    return new Promise(function (ok, no) {\n      function go() {\n        var t = Math.max(0, Math.min((v.duration || 1e9) - 0.001, s + 0.001)), doneOnce = false;\n        function grab() { if (doneOnce) return; doneOnce = true; finish(v, v.videoWidth, v.videoHeight, 0, maxW).then(ok, no); }\n        function seeked() { v.removeEventListener(\"seeked\", seeked); if (v.requestVideoFrameCallback) { v.requestVideoFrameCallback(function () { grab(); }); setTimeout(grab, 120); } else grab(); }\n        if (Math.abs(v.currentTime - t) < 1e-4 && v.readyState >= 2) { grab(); return; }\n        v.addEventListener(\"seeked\", seeked); v.currentTime = t;\n      }\n      if (v.readyState >= 1) go(); else { v.addEventListener(\"loadedmetadata\", go, { once: true }); v.addEventListener(\"error\", function () { no(new Error(\"the browser cannot play \" + r.name)); }, { once: true }); }\n    });\n  }\n  // the picture of a file at a time (seconds of the file), at most maxW wide (0: full size)\n  function frame(r, s, maxW) {\n    var m = mode(r);\n    if (m === \"still\") return Promise.resolve(r.still);\n    if (m === \"none\") return Promise.resolve(null);\n    var k = m === \"element\" ? Math.round(s * 1000) : which(r, s), key = r.id + \"|\" + k + \"|\" + (maxW || 0), hit = cacheGet(key);\n    if (hit) return Promise.resolve(hit);\n    return queue(r, function () {\n      var again = cacheGet(key); if (again) return again;\n      // a decoder that loses its way (a picture that never comes out) is started afresh at the sync picture, once\n      var p = m === \"mjpeg\" ? mjpeg(r, k, maxW) : m === \"codecs\" ? codecs(r, k, maxW).catch(function (e) {\n        if (String(e && e.message) === \"unsupported\" || /unsupported|not supported|NotSupported/i.test(String(e))) { r.decMode = \"element\"; return element(r, s, maxW); }\n        if (r.vd) r.vd.err = r.vd.err || e;\n        return codecs(r, k, maxW);\n      }) : element(r, s, maxW);\n      return p.then(function (img) { cachePut(key, img); return img; });\n    });\n  }\n  function release(r) { if (r.vd && r.vd.dec && r.vd.dec.state !== \"closed\") try { r.vd.dec.close(); } catch (e) {} r.vd = null; if (r.el) { URL.revokeObjectURL(r.el.src); r.el = null; } }\n  V.dec = { frame: frame, index: index, which: which, release: release, mode: mode, clearCache: clearCache };\n})();\n// MODULE: VIDEO_DECODE - END",
+ "cases": [
+  {
+   "id": "R01",
+   "title": "a working decoder over a sequence of steps, jumps and returns",
+   "setup": "decoder 1 ms a picture; requests 0,1,2,30,31,5,99,74,75 in turn",
+   "right": "every exact picture; only no-preference; same decoders, same chunks as 1.24.49; nothing said",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 1
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r01.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 0,
+     "tag": "r0",
+     "on": "A"
+    },
+    {
+     "await": "r0",
+     "cap": 8000
+    },
+    {
+     "f": 1,
+     "tag": "r1",
+     "on": "A"
+    },
+    {
+     "await": "r1",
+     "cap": 8000
+    },
+    {
+     "f": 2,
+     "tag": "r2",
+     "on": "A"
+    },
+    {
+     "await": "r2",
+     "cap": 8000
+    },
+    {
+     "f": 30,
+     "tag": "r30",
+     "on": "A"
+    },
+    {
+     "await": "r30",
+     "cap": 8000
+    },
+    {
+     "f": 31,
+     "tag": "r31",
+     "on": "A"
+    },
+    {
+     "await": "r31",
+     "cap": 8000
+    },
+    {
+     "f": 5,
+     "tag": "r5",
+     "on": "A"
+    },
+    {
+     "await": "r5",
+     "cap": 8000
+    },
+    {
+     "f": 99,
+     "tag": "r99",
+     "on": "A"
+    },
+    {
+     "await": "r99",
+     "cap": 8000
+    },
+    {
+     "f": 74,
+     "tag": "r74",
+     "on": "A"
+    },
+    {
+     "await": "r74",
+     "cap": 8000
+    },
+    {
+     "f": 75,
+     "tag": "r75",
+     "on": "A"
+    },
+    {
+     "await": "r75",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r0": {
+      "ts": 0
+     },
+     "r1": {
+      "ts": 1
+     },
+     "r2": {
+      "ts": 2
+     },
+     "r30": {
+      "ts": 30
+     },
+     "r31": {
+      "ts": 31
+     },
+     "r5": {
+      "ts": 5
+     },
+     "r99": {
+      "ts": 99
+     },
+     "r74": {
+      "ts": 74
+     },
+     "r75": {
+      "ts": 75
+     }
+    },
+    "noSoftware": true,
+    "said": {
+     "A": ""
+    },
+    "mode": {
+     "A": "codecs"
+    }
+   },
+   "sameAsOld": "all"
+  },
+  {
+   "id": "R02",
+   "title": "slow decoder, 150 ms a picture, seek 24 pictures (12 limits long)",
+   "setup": "decoder 150 ms a picture, limit 300; request picture 24",
+   "right": "the exact picture after about 3.6 s; one decoder; nothing said; same as 1.24.49",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 150
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r02.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 24,
+     "tag": "r24",
+     "on": "A"
+    },
+    {
+     "await": "r24",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r24": {
+      "ts": 24,
+      "minMs": 3000
+     }
+    },
+    "configs": [
+     "no-preference"
+    ],
+    "said": {
+     "A": ""
+    }
+   },
+   "sameAsOld": "all",
+   "cap": 9000
+  },
+  {
+   "id": "R03",
+   "title": "every gap just under the limit (75%)",
+   "setup": "limit 400, each picture 300 ms; request picture 6",
+   "right": "the exact picture after ~2.1 s, never cut off, nothing said",
+   "limit": 400,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 300
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r03.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 6,
+     "tag": "r6",
+     "on": "A"
+    },
+    {
+     "await": "r6",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r6": {
+      "ts": 6
+     }
+    },
+    "configs": [
+     "no-preference"
+    ],
+    "said": {
+     "A": ""
+    }
+   },
+   "sameAsOld": "all",
+   "cap": 9000
+  },
+  {
+   "id": "R04",
+   "title": "the first picture takes 90% of the limit, then fast",
+   "setup": "limit 400; first output 360 ms, then 2 ms each; request 12",
+   "right": "the exact picture, no software decoder, nothing said",
+   "limit": 400,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 2,
+     "firstDelay": 360
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r04.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 12,
+     "tag": "r12",
+     "on": "A"
+    },
+    {
+     "await": "r12",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r12": {
+      "ts": 12
+     }
+    },
+    "configs": [
+     "no-preference"
+    ],
+    "said": {
+     "A": ""
+    }
+   },
+   "sameAsOld": "all"
+  },
+  {
+   "id": "R05",
+   "title": "bursts: five quick pictures then a pause of 85% of the limit, again and again",
+   "setup": "limit 400; 5 outputs 2 ms apart then 340 ms pause; request 40 (sync at 25, 16 pictures)",
+   "right": "the exact picture; nothing said",
+   "limit": 400,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 2,
+     "burst": {
+      "n": 5,
+      "pause": 340
+     }
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r05.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 40,
+     "tag": "r40",
+     "on": "A"
+    },
+    {
+     "await": "r40",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r40": {
+      "ts": 40
+     }
+    },
+    "configs": [
+     "no-preference"
+    ],
+    "said": {
+     "A": ""
+    }
+   },
+   "sameAsOld": "all",
+   "cap": 9000
+  },
+  {
+   "id": "R06",
+   "title": "pictures out of order (groups of four given back reversed, as B-pictures are)",
+   "setup": "decoder reorders in groups of 4, 40 ms each; requests 30, 31, 33",
+   "right": "each exact picture; nothing said; same as 1.24.49",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 40,
+     "reorder": 4
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r06.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 30,
+     "tag": "r30",
+     "on": "A"
+    },
+    {
+     "await": "r30",
+     "cap": 8000
+    },
+    {
+     "f": 31,
+     "tag": "r31",
+     "on": "A"
+    },
+    {
+     "await": "r31",
+     "cap": 8000
+    },
+    {
+     "f": 33,
+     "tag": "r33",
+     "on": "A"
+    },
+    {
+     "await": "r33",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r30": {
+      "ts": 30
+     },
+     "r31": {
+      "ts": 31
+     },
+     "r33": {
+      "ts": 33
+     }
+    },
+    "noSoftware": true,
+    "said": {
+     "A": ""
+    }
+   },
+   "sameAsOld": "all",
+   "cap": 9000
+  },
+  {
+   "id": "R07",
+   "title": "a long seek far from the sync picture (240 pictures from the sync, 15 ms each)",
+   "setup": "file of 300 pictures, a sync picture every 250; request 240",
+   "right": "the exact picture after ~3.6 s (twelve limits), nothing said",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 15
+    }
+   },
+   "files": {
+    "A": {
+     "name": "longgop.mp4",
+     "n": 300,
+     "gop": 250
+    }
+   },
+   "steps": [
+    {
+     "f": 240,
+     "tag": "r240",
+     "on": "A"
+    },
+    {
+     "await": "r240",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r240": {
+      "ts": 240,
+      "minMs": 3000
+     }
+    },
+    "configs": [
+     "no-preference"
+    ],
+    "said": {
+     "A": ""
+    }
+   },
+   "sameAsOld": "all",
+   "cap": 12000
+  },
+  {
+   "id": "R08",
+   "title": "the file is read slowly: each read takes four limits",
+   "setup": "reads take 1200 ms, decoder 2 ms; request 5",
+   "right": "the exact picture; the reading time is not the decoder's; nothing said",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 2
+    }
+   },
+   "files": {
+    "A": {
+     "name": "slowstick.mp4",
+     "readMs": 1200
+    }
+   },
+   "steps": [
+    {
+     "f": 5,
+     "tag": "r5",
+     "on": "A"
+    },
+    {
+     "await": "r5",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r5": {
+      "ts": 5,
+      "minMs": 1100
+     }
+    },
+    "configs": [
+     "no-preference"
+    ],
+    "said": {
+     "A": ""
+    }
+   },
+   "sameAsOld": "all",
+   "cap": 9000
+  },
+  {
+   "id": "R09",
+   "title": "playing on through a slow stick (reads of 1.5 s, 0.05 s, 1.5 s...)",
+   "setup": "reads 1500,50,1500,50...; decoder 2 ms; requests 0..7 in turn",
+   "right": "every exact picture; nothing said",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 2
+    }
+   },
+   "files": {
+    "A": {
+     "name": "play.mp4",
+     "readDelays": [
+      1500,
+      50,
+      1500,
+      50,
+      1500,
+      50,
+      1500,
+      50,
+      1500
+     ]
+    }
+   },
+   "steps": [
+    {
+     "f": 0,
+     "tag": "r0",
+     "on": "A"
+    },
+    {
+     "await": "r0",
+     "cap": 8000
+    },
+    {
+     "f": 1,
+     "tag": "r1",
+     "on": "A"
+    },
+    {
+     "await": "r1",
+     "cap": 8000
+    },
+    {
+     "f": 2,
+     "tag": "r2",
+     "on": "A"
+    },
+    {
+     "await": "r2",
+     "cap": 8000
+    },
+    {
+     "f": 3,
+     "tag": "r3",
+     "on": "A"
+    },
+    {
+     "await": "r3",
+     "cap": 8000
+    },
+    {
+     "f": 4,
+     "tag": "r4",
+     "on": "A"
+    },
+    {
+     "await": "r4",
+     "cap": 8000
+    },
+    {
+     "f": 5,
+     "tag": "r5",
+     "on": "A"
+    },
+    {
+     "await": "r5",
+     "cap": 8000
+    },
+    {
+     "f": 6,
+     "tag": "r6",
+     "on": "A"
+    },
+    {
+     "await": "r6",
+     "cap": 8000
+    },
+    {
+     "f": 7,
+     "tag": "r7",
+     "on": "A"
+    },
+    {
+     "await": "r7",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r0": {
+      "ts": 0
+     },
+     "r1": {
+      "ts": 1
+     },
+     "r2": {
+      "ts": 2
+     },
+     "r3": {
+      "ts": 3
+     },
+     "r4": {
+      "ts": 4
+     },
+     "r5": {
+      "ts": 5
+     },
+     "r6": {
+      "ts": 6
+     },
+     "r7": {
+      "ts": 7
+     }
+    },
+    "noSoftware": true,
+    "said": {
+     "A": ""
+    }
+   },
+   "sameAsOld": "all",
+   "cap": 12000
+  },
+  {
+   "id": "R10",
+   "title": "slow read and slow decoder together",
+   "setup": "reads 600 ms, decoder 250 ms a picture; request 8",
+   "right": "the exact picture; nothing said",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 250
+    }
+   },
+   "files": {
+    "A": {
+     "name": "both.mp4",
+     "readMs": 600
+    }
+   },
+   "steps": [
+    {
+     "f": 8,
+     "tag": "r8",
+     "on": "A"
+    },
+    {
+     "await": "r8",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r8": {
+      "ts": 8
+     }
+    },
+    "configs": [
+     "no-preference"
+    ],
+    "said": {
+     "A": ""
+    }
+   },
+   "sameAsOld": "all",
+   "cap": 9000
+  },
+  {
+   "id": "R11",
+   "title": "two files at once, both slow but working",
+   "setup": "file A 200 ms a picture, file B (other codec) 250 ms a picture; both asked at once",
+   "right": "both exact; nothing said of either",
+   "limit": 300,
+   "decoder": {
+    "byCodec": {
+     "avc1.64001f": {
+      "hw": {
+       "mode": "works",
+       "delay": 200
+      }
+     },
+     "vp09.00.10.08": {
+      "hw": {
+       "mode": "works",
+       "delay": 250
+      }
+     }
+    }
+   },
+   "files": {
+    "A": {
+     "name": "left.mp4"
+    },
+    "B": {
+     "name": "right.webm",
+     "codec": "vp09.00.10.08"
+    }
+   },
+   "steps": [
+    {
+     "f": 10,
+     "tag": "r10",
+     "on": "A"
+    },
+    {
+     "f": 12,
+     "tag": "b12",
+     "on": "B"
+    },
+    {
+     "await": "all",
+     "cap": 9000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r10": {
+      "ts": 10
+     },
+     "b12": {
+      "ts": 12
+     }
+    },
+    "noSoftware": true,
+    "said": {
+     "A": "",
+     "B": ""
+    }
+   },
+   "cap": 9000
+  },
+  {
+   "id": "R12",
+   "title": "five requests queued at once on one slow file",
+   "setup": "decoder 120 ms a picture; requests 3,4,5,20,21 sent together",
+   "right": "all five exact; nothing said; same as 1.24.49",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 120
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r12.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 3,
+     "tag": "r3",
+     "on": "A"
+    },
+    {
+     "f": 4,
+     "tag": "r4",
+     "on": "A"
+    },
+    {
+     "f": 5,
+     "tag": "r5",
+     "on": "A"
+    },
+    {
+     "f": 20,
+     "tag": "r20",
+     "on": "A"
+    },
+    {
+     "f": 21,
+     "tag": "r21",
+     "on": "A"
+    },
+    {
+     "await": "all",
+     "cap": 12000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r3": {
+      "ts": 3
+     },
+     "r4": {
+      "ts": 4
+     },
+     "r5": {
+      "ts": 5
+     },
+     "r20": {
+      "ts": 20
+     },
+     "r21": {
+      "ts": 21
+     }
+    },
+    "noSoftware": true,
+    "said": {
+     "A": ""
+    }
+   },
+   "sameAsOld": "all",
+   "cap": 12000
+  },
+  {
+   "id": "R13",
+   "title": "a request superseded by others before it is answered",
+   "setup": "decoder 100 ms; request 10, then 60 and 11 at once 50 ms later",
+   "right": "each exact; nothing said",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 100
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r13.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 10,
+     "tag": "r10",
+     "on": "A"
+    },
+    {
+     "wait": 50
+    },
+    {
+     "f": 60,
+     "tag": "r60",
+     "on": "A"
+    },
+    {
+     "f": 11,
+     "tag": "r11",
+     "on": "A"
+    },
+    {
+     "await": "all",
+     "cap": 12000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r10": {
+      "ts": 10
+     },
+     "r60": {
+      "ts": 60
+     },
+     "r11": {
+      "ts": 11
+     }
+    },
+    "noSoftware": true,
+    "said": {
+     "A": ""
+    }
+   },
+   "sameAsOld": "all",
+   "cap": 12000
+  },
+  {
+   "id": "R14",
+   "title": "clearCache() in the middle of a slow request",
+   "setup": "decoder 100 ms; request 20; clearCache after 300 ms",
+   "right": "the exact picture; nothing said",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 100
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r14.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 20,
+     "tag": "r20",
+     "on": "A"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "clearCache": 1
+    },
+    {
+     "await": "all",
+     "cap": 9000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r20": {
+      "ts": 20
+     }
+    },
+    "configs": [
+     "no-preference"
+    ],
+    "said": {
+     "A": ""
+    }
+   },
+   "sameAsOld": "all",
+   "cap": 9000
+  },
+  {
+   "id": "R15",
+   "title": "the limit raised in the middle of a long first wait",
+   "setup": "limit 300; first picture after 900 ms; limit(3000) set after 100 ms; request 3",
+   "right": "not cut off: the exact picture from the first decoder, nothing said",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 2,
+     "firstDelay": 900
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r15.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 3,
+     "tag": "r3",
+     "on": "A"
+    },
+    {
+     "wait": 100
+    },
+    {
+     "limit": {
+      "lv": 3000
+     }
+    },
+    {
+     "await": "all",
+     "cap": 6000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r3": {
+      "ts": 3
+     }
+    },
+    "configs": [
+     "no-preference"
+    ],
+    "said": {
+     "A": ""
+    }
+   }
+  },
+  {
+   "id": "R16",
+   "title": "the limit lowered in the middle of a request that keeps making progress",
+   "setup": "limit 2000, decoder 150 ms a picture; limit(300) set after 500 ms; request 20",
+   "right": "still progressing (every gap 150 ms < 300): the exact picture, nothing said",
+   "limit": 2000,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 150
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r16.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 20,
+     "tag": "r20",
+     "on": "A"
+    },
+    {
+     "wait": 500
+    },
+    {
+     "limit": {
+      "lv": 300
+     }
+    },
+    {
+     "await": "all",
+     "cap": 9000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r20": {
+      "ts": 20
+     }
+    },
+    "configs": [
+     "no-preference"
+    ],
+    "said": {
+     "A": ""
+    }
+   },
+   "cap": 9000
+  },
+  {
+   "id": "R17",
+   "title": "a codec the decoder does not support (no stall)",
+   "setup": "isConfigSupported says no for no-preference; request 3",
+   "right": "the <video> element at once as in 1.24.49; nothing said",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "supported": false
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r17.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 3,
+     "tag": "r3",
+     "on": "A"
+    },
+    {
+     "await": "r3",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r3": {
+      "el": true,
+      "maxMs": 250
+     }
+    },
+    "configs": [],
+    "said": {
+     "A": ""
+    },
+    "mode": {
+     "A": "element"
+    }
+   },
+   "sameAsOld": "all"
+  },
+  {
+   "id": "R18",
+   "title": "two queued requests on an unsupported codec (no stall)",
+   "setup": "isConfigSupported says no; requests 3 and 4 sent together",
+   "right": "both from the element; without the watch exactly as 1.24.49 (isConfigSupported asked as often)",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "supported": false
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r18.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 3,
+     "tag": "r3",
+     "on": "A"
+    },
+    {
+     "f": 4,
+     "tag": "r4",
+     "on": "A"
+    },
+    {
+     "await": "all"
+    }
+   ],
+   "expect": {
+    "results": {
+     "r3": {
+      "el": true
+     },
+     "r4": {
+      "el": true
+     }
+    },
+    "said": {
+     "A": ""
+    }
+   },
+   "sameAsOld": "nowatch"
+  },
+  {
+   "id": "R19",
+   "title": "a decoder error after three pictures (not a stall)",
+   "setup": "decoder errors after 3 outputs every time; request 20",
+   "right": "as 1.24.49: one retry with the same setting, then the request fails with the decoder's error; no software decoder, nothing said",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 5,
+     "errorAfter": 3
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r19.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 20,
+     "tag": "r20",
+     "on": "A"
+    },
+    {
+     "await": "r20",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r20": {
+      "err": "EncodingError"
+     }
+    },
+    "configs": [
+     "no-preference",
+     "no-preference"
+    ],
+    "said": {
+     "A": ""
+    }
+   },
+   "sameAsOld": "all"
+  },
+  {
+   "id": "R20",
+   "title": "isConfigSupported rejects (not a stall)",
+   "setup": "isConfigSupported rejects with TypeError; request 2",
+   "right": "as 1.24.49: the request fails with that error; nothing said",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "supported": "reject"
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r20.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 2,
+     "tag": "r2",
+     "on": "A"
+    },
+    {
+     "await": "r2",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r2": {
+      "err": "isConfigSupported failed"
+     }
+    },
+    "said": {
+     "A": ""
+    }
+   },
+   "sameAsOld": "all"
+  },
+  {
+   "id": "R21",
+   "title": "no WebCodecs at all, the element works",
+   "setup": "VideoDecoder absent; requests 2 and 50",
+   "right": "pictures from the element; nothing said; same as 1.24.49",
+   "limit": 300,
+   "decoder": "absent",
+   "files": {
+    "A": {
+     "name": "r21.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 2,
+     "tag": "r2",
+     "on": "A"
+    },
+    {
+     "await": "r2",
+     "cap": 8000
+    },
+    {
+     "f": 50,
+     "tag": "r50",
+     "on": "A"
+    },
+    {
+     "await": "r50",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r2": {
+      "el": true
+     },
+     "r50": {
+      "el": true
+     }
+    },
+    "said": {
+     "A": ""
+    },
+    "mode": {
+     "A": "element"
+    }
+   },
+   "sameAsOld": "all"
+  },
+  {
+   "id": "R22",
+   "title": "isConfigSupported slow (90% of the limit) then a working decoder",
+   "setup": "limit 400, isConfigSupported answers after 360 ms, decoder 2 ms; request 4",
+   "right": "the exact picture, nothing said",
+   "limit": 400,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 2,
+     "supportedDelay": 360
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r22.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 4,
+     "tag": "r4",
+     "on": "A"
+    },
+    {
+     "await": "r4",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r4": {
+      "ts": 4
+     }
+    },
+    "configs": [
+     "no-preference"
+    ],
+    "said": {
+     "A": ""
+    }
+   },
+   "sameAsOld": "all"
+  },
+  {
+   "id": "R23",
+   "title": "a decoder that keeps the last pictures until flush (flush works)",
+   "setup": "decoder holds the last 3 pictures until flush, 5 ms each; request 99 (the last)",
+   "right": "the exact picture; nothing said; same as 1.24.49",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 5,
+     "hold": 3
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r23.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 99,
+     "tag": "r99",
+     "on": "A"
+    },
+    {
+     "await": "r99",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r99": {
+      "ts": 99
+     }
+    },
+    "noSoftware": true,
+    "said": {
+     "A": ""
+    }
+   },
+   "sameAsOld": "all"
+  },
+  {
+   "id": "R24",
+   "title": "the picture handed back slowly: createImageBitmap takes two limits after the decoder gave it",
+   "setup": "decoder 2 ms; createImageBitmap of a decoded picture takes 700 ms (a busy graphics card); limit 300; request 5",
+   "right": "the decoder did its work: the exact picture, no software decoder, nothing said",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 2
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r24.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 5,
+     "tag": "r5",
+     "on": "A"
+    },
+    {
+     "await": "r5",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r5": {
+      "ts": 5
+     }
+    },
+    "configs": [
+     "no-preference"
+    ],
+    "said": {
+     "A": ""
+    }
+   },
+   "bitmapDelay": 700,
+   "cap": 6000,
+   "settleWait": 1200
+  },
+  {
+   "id": "R25",
+   "title": "a slow decoder with a very large limit",
+   "setup": "limit 600000; decoder 50 ms; request 10",
+   "right": "the exact picture, nothing said",
+   "limit": 600000,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 50
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r25.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 10,
+     "tag": "r10",
+     "on": "A"
+    },
+    {
+     "await": "r10",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r10": {
+      "ts": 10
+     }
+    },
+    "said": {
+     "A": ""
+    }
+   }
+  },
+  {
+   "id": "R26",
+   "title": "a very large limit, then a file shown by the element (no WebCodecs)",
+   "setup": "limit(1e10) (larger than a timer can hold); VideoDecoder absent; request 3",
+   "right": "the picture from the element (a large limit means wait longer, never fail at once)",
+   "limit": 10000000000.0,
+   "decoder": "absent",
+   "files": {
+    "A": {
+     "name": "r26.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 3,
+     "tag": "r3",
+     "on": "A"
+    },
+    {
+     "await": "r3",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r3": {
+      "el": true
+     }
+    },
+    "said": {
+     "A": ""
+    }
+   }
+  },
+  {
+   "id": "R27",
+   "title": "limit(Infinity), then a file shown by the element",
+   "setup": "limit(Infinity); VideoDecoder absent; request 3",
+   "right": "the picture from the element",
+   "limit": 300,
+   "decoder": "absent",
+   "files": {
+    "A": {
+     "name": "r27.mp4"
+    }
+   },
+   "steps": [
+    {
+     "limit": {
+      "lspecial": "Infinity"
+     }
+    },
+    {
+     "f": 3,
+     "tag": "r3",
+     "on": "A"
+    },
+    {
+     "await": "r3",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r3": {
+      "el": true
+     }
+    },
+    "said": {
+     "A": ""
+    }
+   }
+  },
+  {
+   "id": "R28",
+   "title": "release(rt) while a slow request is under way",
+   "setup": "decoder 100 ms; request 20; release(rt) after 300 ms",
+   "right": "the request settles (a picture or an error) and leaves no timer; nothing said for a file let go",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 100
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r28.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 20,
+     "tag": "r20",
+     "on": "A"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "release": "A"
+    },
+    {
+     "await": "all",
+     "cap": 6000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r20": {
+      "settled": true
+     }
+    },
+    "said": {
+     "A": ""
+    },
+    "allowUnclosedFrames": true
+   },
+   "cap": 6000
+  },
+  {
+   "id": "R29",
+   "title": "a slow software decoder after a stall is left alone",
+   "setup": "card never outputs; software 150 ms a picture; request 20 (20 pictures from the sync)",
+   "right": "the exact picture from software after ~3 s; said once (software)",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "mode": "works",
+     "delay": 150
+    }
+   },
+   "files": {
+    "A": {
+     "name": "r29.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 20,
+     "tag": "r20",
+     "on": "A"
+    },
+    {
+     "await": "r20",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r20": {
+      "ts": 20
+     }
+    },
+    "configs": [
+     "no-preference",
+     "prefer-software"
+    ],
+    "said": {
+     "A": "software"
+    },
+    "mode": {
+     "A": "codecs"
+    }
+   },
+   "cap": 9000
+  },
+  {
+   "id": "L01",
+   "title": "limit(0) only reads",
+   "api": "limit",
+   "before": 500,
+   "arg": {
+    "lv": 0
+   },
+   "setup": "limit(500) then limit({\"lv\": 0})",
+   "right": "returns 500; limit() then reads 500",
+   "expect": {
+    "returns": 500,
+    "after": 500
+   }
+  },
+  {
+   "id": "L02",
+   "title": "limit(-20) only reads",
+   "api": "limit",
+   "before": 500,
+   "arg": {
+    "lv": -20
+   },
+   "setup": "limit(500) then limit({\"lv\": -20})",
+   "right": "returns 500; limit() then reads 500",
+   "expect": {
+    "returns": 500,
+    "after": 500
+   }
+  },
+  {
+   "id": "L03",
+   "title": "limit(NaN) only reads",
+   "api": "limit",
+   "before": 500,
+   "arg": {
+    "lspecial": "NaN"
+   },
+   "setup": "limit(500) then limit({\"lspecial\": \"NaN\"})",
+   "right": "returns 500; limit() then reads 500",
+   "expect": {
+    "returns": 500,
+    "after": 500
+   }
+  },
+  {
+   "id": "L04",
+   "title": "limit(\"800\") (a string) only reads",
+   "api": "limit",
+   "before": 500,
+   "arg": {
+    "lv": "800"
+   },
+   "setup": "limit(500) then limit({\"lv\": \"800\"})",
+   "right": "returns 500; limit() then reads 500",
+   "expect": {
+    "returns": 500,
+    "after": 500
+   }
+  },
+  {
+   "id": "L05",
+   "title": "limit() reads",
+   "api": "limit",
+   "before": 500,
+   "arg": {
+    "lspecial": "undefined"
+   },
+   "setup": "limit(500) then limit({\"lspecial\": \"undefined\"})",
+   "right": "returns 500; limit() then reads 500",
+   "expect": {
+    "returns": 500,
+    "after": 500
+   }
+  },
+  {
+   "id": "L06",
+   "title": "limit(null) only reads",
+   "api": "limit",
+   "before": 500,
+   "arg": {
+    "lspecial": "null"
+   },
+   "setup": "limit(500) then limit({\"lspecial\": \"null\"})",
+   "right": "returns 500; limit() then reads 500",
+   "expect": {
+    "returns": 500,
+    "after": 500
+   }
+  },
+  {
+   "id": "L07",
+   "title": "limit(0.5) sets (a number > 0)",
+   "api": "limit",
+   "before": 500,
+   "arg": {
+    "lv": 0.5
+   },
+   "setup": "limit(500) then limit({\"lv\": 0.5})",
+   "right": "returns 0.5; limit() then reads 0.5",
+   "expect": {
+    "returns": 0.5,
+    "after": 0.5
+   }
+  },
+  {
+   "id": "L08",
+   "title": "limit([700]) only reads",
+   "api": "limit",
+   "before": 500,
+   "arg": {
+    "lv": [
+     700
+    ]
+   },
+   "setup": "limit(500) then limit({\"lv\": [700]})",
+   "right": "returns 500; limit() then reads 500",
+   "expect": {
+    "returns": 500,
+    "after": 500
+   }
+  },
+  {
+   "id": "L09",
+   "title": "said() of things with no fields never throws",
+   "api": "said",
+   "args": [
+    {},
+    null,
+    "undefined",
+    {
+     "name": "x.mp4"
+    },
+    {
+     "decSaid": 5
+    }
+   ],
+   "setup": "said({}), said(null), said(undefined), said({name}), said({decSaid:5})",
+   "right": "\"\" each time",
+   "expect": {}
+  },
+  {
+   "id": "L10",
+   "title": "without the watch, Lantern.video.dec has exactly 1.24.49's members",
+   "api": "nowatch-exports",
+   "setup": "VIDEO_DECODE_WATCH cut out",
+   "right": "the keys of Lantern.video.dec are those of 1.24.49 (spec: dec.limit and dec.said exist only when the watch is there)",
+   "expect": {}
+  },
+  {
+   "id": "S01",
+   "title": "never any picture, from either decoder",
+   "setup": "card and software both never output; request 40",
+   "right": "the element's picture within ~2 limits; both decoders closed; said once (element); mode element",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "mode": "never"
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s01.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 40,
+     "tag": "r40",
+     "on": "A"
+    },
+    {
+     "await": "r40",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r40": {
+      "el": true,
+      "minMs": 540,
+      "maxMs": 2500
+     }
+    },
+    "configs": [
+     "no-preference",
+     "prefer-software"
+    ],
+    "said": {
+     "A": "element"
+    },
+    "mode": {
+     "A": "element"
+    },
+    "openDecodersMax": 0
+   }
+  },
+  {
+   "id": "S02",
+   "title": "one picture, then nothing; the software decoder works",
+   "setup": "card outputs once then stops; software 2 ms; request 10",
+   "right": "the exact picture from software; the card's picture closed; said once (software)",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 2,
+     "stopAfter": 1
+    },
+    "sw": {
+     "mode": "works",
+     "delay": 2
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s02.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 10,
+     "tag": "r10",
+     "on": "A"
+    },
+    {
+     "await": "r10",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r10": {
+      "ts": 10,
+      "minMs": 280
+     }
+    },
+    "configs": [
+     "no-preference",
+     "prefer-software"
+    ],
+    "said": {
+     "A": "software"
+    },
+    "mode": {
+     "A": "codecs"
+    }
+   }
+  },
+  {
+   "id": "S03",
+   "title": "five pictures then nothing, on the card and on the processor",
+   "setup": "both output 5 then stop; request 20",
+   "right": "the element's picture; every picture of both decoders closed; said once (element)",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 2,
+     "stopAfter": 5
+    },
+    "sw": {
+     "mode": "works",
+     "delay": 2,
+     "stopAfter": 5
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s03.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 20,
+     "tag": "r20",
+     "on": "A"
+    },
+    {
+     "await": "r20",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r20": {
+      "el": true
+     }
+    },
+    "configs": [
+     "no-preference",
+     "prefer-software"
+    ],
+    "said": {
+     "A": "element"
+    },
+    "mode": {
+     "A": "element"
+    }
+   }
+  },
+  {
+   "id": "S04",
+   "title": "the card's isConfigSupported never answers; software works",
+   "setup": "isConfigSupported hangs for no-preference; software fine; request 7",
+   "right": "the exact picture from software after one limit; said once (software)",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "supported": "hang"
+    },
+    "sw": {
+     "mode": "works",
+     "delay": 2
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s04.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 7,
+     "tag": "r7",
+     "on": "A"
+    },
+    {
+     "await": "r7",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r7": {
+      "ts": 7
+     }
+    },
+    "configs": [
+     "prefer-software"
+    ],
+    "asked": [
+     "no-preference",
+     "prefer-software"
+    ],
+    "said": {
+     "A": "software"
+    }
+   }
+  },
+  {
+   "id": "S05",
+   "title": "after a stall, software is not supported for the codec",
+   "setup": "card never outputs; isConfigSupported says no for prefer-software; request 7",
+   "right": "the element after one limit; said once (element, true: the processor cannot decode it)",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "supported": false
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s05.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 7,
+     "tag": "r7",
+     "on": "A"
+    },
+    {
+     "await": "r7",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r7": {
+      "el": true
+     }
+    },
+    "configs": [
+     "no-preference"
+    ],
+    "said": {
+     "A": "element"
+    },
+    "mode": {
+     "A": "element"
+    }
+   }
+  },
+  {
+   "id": "S06",
+   "title": "after a stall, isConfigSupported rejects for software",
+   "setup": "card never outputs; isConfigSupported rejects for prefer-software; request 7",
+   "right": "the request settles with a picture (the element); said once",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "supported": "reject"
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s06.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 7,
+     "tag": "r7",
+     "on": "A"
+    },
+    {
+     "await": "r7",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r7": {
+      "el": true
+     }
+    },
+    "said": {
+     "A": "element"
+    },
+    "mode": {
+     "A": "element"
+    }
+   }
+  },
+  {
+   "id": "S07",
+   "title": "the wanted picture is held until flush and flush never settles; software works",
+   "setup": "card holds the last 3 pictures, flush hangs; software fine; request 99",
+   "right": "the exact picture from software; said once (software)",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 2,
+     "hold": 3,
+     "flush": "hang"
+    },
+    "sw": {
+     "mode": "works",
+     "delay": 2
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s07.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 99,
+     "tag": "r99",
+     "on": "A"
+    },
+    {
+     "await": "r99",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r99": {
+      "ts": 99
+     }
+    },
+    "configs": [
+     "no-preference",
+     "prefer-software"
+    ],
+    "said": {
+     "A": "software"
+    }
+   }
+  },
+  {
+   "id": "S08",
+   "title": "close() throws on the stalled decoder",
+   "setup": "card never outputs and its close() throws; software works; request 4",
+   "right": "the exact picture from software; said once",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never",
+     "closeThrows": true
+    },
+    "sw": {
+     "mode": "works",
+     "delay": 2
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s08.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 4,
+     "tag": "r4",
+     "on": "A"
+    },
+    {
+     "await": "r4",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r4": {
+      "ts": 4
+     }
+    },
+    "said": {
+     "A": "software"
+    }
+   }
+  },
+  {
+   "id": "S09",
+   "title": "the software decoder throws on configure",
+   "setup": "card never outputs; software configure throws; request 4",
+   "right": "the element; said once (element)",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "configureThrows": true
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s09.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 4,
+     "tag": "r4",
+     "on": "A"
+    },
+    {
+     "await": "r4",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r4": {
+      "el": true
+     }
+    },
+    "said": {
+     "A": "element"
+    },
+    "mode": {
+     "A": "element"
+    }
+   }
+  },
+  {
+   "id": "S10",
+   "title": "the software decoder errors after two pictures (not a stall)",
+   "setup": "card never; software errors after 2 outputs; request 30",
+   "right": "the request settles; whatever is said is true",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "mode": "works",
+     "delay": 2,
+     "errorAfter": 2
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s10.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 30,
+     "tag": "r30",
+     "on": "A"
+    },
+    {
+     "await": "r30",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r30": {
+      "settled": true
+     }
+    },
+    "saidNot": {}
+   }
+  },
+  {
+   "id": "S11",
+   "title": "the element path stalls (no WebCodecs, seeking never ends)",
+   "setup": "VideoDecoder absent; seek never finishes; request 4; then seeking works again and request 5",
+   "right": "r4 fails with \"<name> did not show a picture in time\" after about one limit; r5 (next request) gives a picture",
+   "limit": 300,
+   "decoder": "absent",
+   "files": {
+    "A": {
+     "name": "noseek.avi"
+    }
+   },
+   "steps": [
+    {
+     "f": 4,
+     "tag": "r4",
+     "on": "A"
+    },
+    {
+     "await": "r4",
+     "cap": 3000
+    },
+    {
+     "elementHang": false
+    },
+    {
+     "f": 5,
+     "tag": "r5",
+     "on": "A"
+    },
+    {
+     "await": "r5",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r4": {
+      "err": "noseek.avi did not show a picture in time",
+      "minMs": 250,
+      "maxMs": 1500
+     },
+     "r5": {
+      "el": true
+     }
+    },
+    "said": {
+     "A": ""
+    }
+   },
+   "element": {
+    "hang": true
+   }
+  },
+  {
+   "id": "S12",
+   "title": "the element fires error (the browser cannot play it)",
+   "setup": "VideoDecoder absent; the element has no metadata and fires error; request 4",
+   "right": "fails at once with \"the browser cannot play <name>\" as in 1.24.49",
+   "limit": 300,
+   "decoder": "absent",
+   "files": {
+    "A": {
+     "name": "broken.avi"
+    }
+   },
+   "steps": [
+    {
+     "f": 4,
+     "tag": "r4",
+     "on": "A"
+    },
+    {
+     "await": "r4",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r4": {
+      "err": "the browser cannot play broken.avi",
+      "maxMs": 250
+     }
+    },
+    "said": {
+     "A": ""
+    }
+   },
+   "element": {
+    "zero": true
+   }
+  },
+  {
+   "id": "S13",
+   "title": "stall, the software stalls too, and the element stalls as well",
+   "setup": "card and software never; seeking never ends; request 6",
+   "right": "settles (with \"did not show a picture in time\") within about three limits; said once (element)",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "mode": "never"
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s13.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 6,
+     "tag": "r6",
+     "on": "A"
+    },
+    {
+     "await": "r6",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r6": {
+      "err": "did not show a picture in time",
+      "maxMs": 3000
+     }
+    },
+    "said": {
+     "A": "element"
+    }
+   },
+   "element": {
+    "hang": true
+   }
+  },
+  {
+   "id": "S14",
+   "title": "two files stall one after the other",
+   "setup": "both files: card and software never; file A then file B",
+   "right": "each settles from the element; each said once, by its own name, with its own sentence",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "mode": "never"
+    }
+   },
+   "files": {
+    "A": {
+     "name": "morning.mp4"
+    },
+    "B": {
+     "name": "evening.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 2,
+     "tag": "r2",
+     "on": "A"
+    },
+    {
+     "await": "r2",
+     "cap": 8000
+    },
+    {
+     "f": 3,
+     "tag": "r3",
+     "on": "B"
+    },
+    {
+     "await": "r3",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r2": {
+      "el": true
+     },
+     "r3": {
+      "el": true
+     }
+    },
+    "said": {
+     "A": "element",
+     "B": "element"
+    }
+   }
+  },
+  {
+   "id": "S15",
+   "title": "two files stall at once: one recovers on software, one does not",
+   "setup": "file A (avc): software works; file B (vp9): software never; asked together",
+   "right": "A gets its exact picture and is said as software; B the element, said as element",
+   "limit": 300,
+   "decoder": {
+    "byCodec": {
+     "avc1.64001f": {
+      "hw": {
+       "mode": "never"
+      },
+      "sw": {
+       "mode": "works",
+       "delay": 2
+      }
+     },
+     "vp09.00.10.08": {
+      "hw": {
+       "mode": "never"
+      },
+      "sw": {
+       "mode": "never"
+      }
+     }
+    }
+   },
+   "files": {
+    "A": {
+     "name": "saved.mp4"
+    },
+    "B": {
+     "name": "lost.webm",
+     "codec": "vp09.00.10.08"
+    }
+   },
+   "steps": [
+    {
+     "f": 9,
+     "tag": "r9",
+     "on": "A"
+    },
+    {
+     "f": 9,
+     "tag": "b9",
+     "on": "B"
+    },
+    {
+     "await": "all",
+     "cap": 6000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r9": {
+      "ts": 9
+     },
+     "b9": {
+      "el": true
+     }
+    },
+    "said": {
+     "A": "software",
+     "B": "element"
+    }
+   }
+  },
+  {
+   "id": "S16",
+   "title": "a file recovered on software that later stalls again",
+   "setup": "card never; software works for requests 5 and 6; then the software decoder stops giving pictures; request 70",
+   "right": "r70 settles from the element; mode element; said(rt) then says what is true now (the video player), not that the processor decodes it",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "mode": "works",
+     "delay": 2
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s16.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 5,
+     "tag": "r5",
+     "on": "A"
+    },
+    {
+     "await": "r5",
+     "cap": 8000
+    },
+    {
+     "f": 6,
+     "tag": "r6",
+     "on": "A"
+    },
+    {
+     "await": "r6",
+     "cap": 8000
+    },
+    {
+     "plan": {
+      "hw": {
+       "mode": "never"
+      },
+      "sw": {
+       "mode": "never"
+      }
+     }
+    },
+    {
+     "f": 70,
+     "tag": "r70",
+     "on": "A"
+    },
+    {
+     "await": "r70",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r5": {
+      "ts": 5
+     },
+     "r6": {
+      "ts": 6
+     },
+     "r70": {
+      "el": true
+     }
+    },
+    "mode": {
+     "A": "element"
+    },
+    "said": {
+     "A": "element"
+    }
+   },
+   "cap": 6000
+  },
+  {
+   "id": "S17",
+   "title": "a stalled file whose name contains \"NotSupported\"",
+   "setup": "card never; software works; file named \"NotSupported demo.mp4\"; request 8",
+   "right": "the same as any other name: software tried, the exact picture, said once",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "mode": "works",
+     "delay": 2
+    }
+   },
+   "files": {
+    "A": {
+     "name": "NotSupported demo.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 8,
+     "tag": "r8",
+     "on": "A"
+    },
+    {
+     "await": "r8",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r8": {
+      "ts": 8
+     }
+    },
+    "configs": [
+     "no-preference",
+     "prefer-software"
+    ],
+    "said": {
+     "A": "software"
+    },
+    "mode": {
+     "A": "codecs"
+    }
+   }
+  },
+  {
+   "id": "S18",
+   "title": "the sentence's seconds with a small limit (40 ms)",
+   "setup": "limit 40; card never; software works; request 3",
+   "right": "the sentence says the true time (0.04 seconds), never 0 seconds",
+   "limit": 40,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "mode": "works",
+     "delay": 2
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s18.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 3,
+     "tag": "r3",
+     "on": "A"
+    },
+    {
+     "await": "r3",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r3": {
+      "ts": 3
+     }
+    },
+    "said": {
+     "A": "software"
+    }
+   }
+  },
+  {
+   "id": "S19",
+   "title": "the sentence's seconds with limit 1500",
+   "setup": "limit 1500; card and software never; request 3",
+   "right": "said once, \"1.5 seconds\"",
+   "limit": 1500,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "mode": "never"
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s19.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 3,
+     "tag": "r3",
+     "on": "A"
+    },
+    {
+     "await": "r3",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r3": {
+      "el": true
+     }
+    },
+    "said": {
+     "A": "element"
+    }
+   },
+   "cap": 6000
+  },
+  {
+   "id": "S20",
+   "title": "three requests queued on a file that stalls",
+   "setup": "card and software never; requests 3, 4, 60 sent together",
+   "right": "all three settle from the element; only two decoders made; said once",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "mode": "never"
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s20.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 3,
+     "tag": "r3",
+     "on": "A"
+    },
+    {
+     "f": 4,
+     "tag": "r4",
+     "on": "A"
+    },
+    {
+     "f": 60,
+     "tag": "r60",
+     "on": "A"
+    },
+    {
+     "await": "all",
+     "cap": 6000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r3": {
+      "el": true
+     },
+     "r4": {
+      "el": true
+     },
+     "r60": {
+      "el": true
+     }
+    },
+    "instances": 2,
+    "said": {
+     "A": "element"
+    }
+   }
+  },
+  {
+   "id": "S21",
+   "title": "release(rt) while a stalled decoder is being waited on",
+   "setup": "card never; software works; release after 100 ms; request 3",
+   "right": "the request settles; no timer left running",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "mode": "works",
+     "delay": 2
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s21.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 3,
+     "tag": "r3",
+     "on": "A"
+    },
+    {
+     "wait": 100
+    },
+    {
+     "release": "A"
+    },
+    {
+     "await": "all",
+     "cap": 5000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r3": {
+      "settled": true
+     }
+    },
+    "allowUnclosedFrames": true
+   }
+  },
+  {
+   "id": "S22",
+   "title": "clearCache() while a stalled decoder is being waited on",
+   "setup": "card and software never; clearCache after 100 ms; request 3",
+   "right": "settles from the element; said once",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "mode": "never"
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s22.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 3,
+     "tag": "r3",
+     "on": "A"
+    },
+    {
+     "wait": 100
+    },
+    {
+     "clearCache": 1
+    },
+    {
+     "await": "all",
+     "cap": 5000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r3": {
+      "el": true
+     }
+    },
+    "said": {
+     "A": "element"
+    }
+   }
+  },
+  {
+   "id": "S23",
+   "title": "the limit raised while a decoder is stalled",
+   "setup": "limit 300; card never, software works; limit(1200) after 100 ms; request 3",
+   "right": "the stall is declared only after the new limit (>= 1100 ms); said once with \"1.2 seconds\"",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "mode": "works",
+     "delay": 2
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s23.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 3,
+     "tag": "r3",
+     "on": "A"
+    },
+    {
+     "wait": 100
+    },
+    {
+     "limit": {
+      "lv": 1200
+     }
+    },
+    {
+     "await": "all",
+     "cap": 6000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r3": {
+      "ts": 3,
+      "minMs": 1100
+     }
+    },
+    "said": {
+     "A": "software"
+    },
+    "saidLimit": 1200
+   },
+   "cap": 6000
+  },
+  {
+   "id": "S24",
+   "title": "a decoder error, then the retry stalls",
+   "setup": "card errors after 2 pictures on its first decoder; the generic retry (same setting) never outputs; software works; request 30",
+   "right": "the stall of the retry is a stall like any other: software tried, the exact picture, said once",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 2,
+     "errorAfter": 2,
+     "retryNever": true
+    },
+    "sw": {
+     "mode": "works",
+     "delay": 2
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s24.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 30,
+     "tag": "r30",
+     "on": "A"
+    },
+    {
+     "await": "r30",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r30": {
+      "ts": 30
+     }
+    },
+    "said": {
+     "A": "software"
+    }
+   }
+  },
+  {
+   "id": "S25",
+   "title": "a slow read and then a stall: the clock starts after the read",
+   "setup": "reads 900 ms; card never; software works; request 3",
+   "right": "the stall comes at least one limit after the read ended (>= ~1150 ms in all); the exact picture from software",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "mode": "works",
+     "delay": 2
+    }
+   },
+   "files": {
+    "A": {
+     "name": "slowthenstall.mp4",
+     "readMs": 900
+    }
+   },
+   "steps": [
+    {
+     "f": 3,
+     "tag": "r3",
+     "on": "A"
+    },
+    {
+     "await": "r3",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r3": {
+      "ts": 3,
+      "minMs": 1150
+     }
+    },
+    "said": {
+     "A": "software"
+    }
+   },
+   "cap": 8000
+  },
+  {
+   "id": "S26",
+   "title": "the decoder takes chunks, gives none and never finishes flush, on both",
+   "setup": "neverq0 on card and software; request 60",
+   "right": "the element; said once",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "neverq0"
+    },
+    "sw": {
+     "mode": "neverq0"
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s26.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 60,
+     "tag": "r60",
+     "on": "A"
+    },
+    {
+     "await": "r60",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r60": {
+      "el": true
+     }
+    },
+    "said": {
+     "A": "element"
+    },
+    "mode": {
+     "A": "element"
+    }
+   }
+  },
+  {
+   "id": "S27",
+   "title": "the decoder class replaced between requests (read at the time of use)",
+   "setup": "a first class works for request 2; then window.VideoDecoder is replaced by one that never outputs (software works); request 60",
+   "right": "r60 uses the new class: stalls, then the software decoder of the new class gives the exact picture; said once",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 1
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s27.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 2,
+     "tag": "r2",
+     "on": "A"
+    },
+    {
+     "await": "r2",
+     "cap": 8000
+    },
+    {
+     "newDecoder": {
+      "hw": {
+       "mode": "never"
+      },
+      "sw": {
+       "mode": "works",
+       "delay": 2
+      }
+     }
+    },
+    {
+     "f": 60,
+     "tag": "r60",
+     "on": "A"
+    },
+    {
+     "await": "r60",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r2": {
+      "ts": 2
+     },
+     "r60": {
+      "ts": 60
+     }
+    },
+    "said": {
+     "A": "software"
+    },
+    "configs": [
+     "no-preference",
+     "prefer-software"
+    ]
+   }
+  },
+  {
+   "id": "S28",
+   "title": "a stalled file with no name",
+   "setup": "rt has no name field; card and software never; request 3",
+   "right": "settles from the element; the sentence has no \"undefined\" in it",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "mode": "never"
+    }
+   },
+   "files": {
+    "A": {
+     "name": null
+    }
+   },
+   "steps": [
+    {
+     "f": 3,
+     "tag": "r3",
+     "on": "A"
+    },
+    {
+     "await": "r3",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r3": {
+      "el": true
+     }
+    },
+    "said": {
+     "A": "element"
+    }
+   }
+  },
+  {
+   "id": "S29",
+   "title": "a read fails once while the software decoder is tried",
+   "setup": "card never; software works but the first read after it is configured fails (NotReadableError); request 3",
+   "right": "the request settles; any sentence said is true (it must not say the processor cannot decode it: it could)",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "never"
+    },
+    "sw": {
+     "mode": "works",
+     "delay": 2
+    }
+   },
+   "files": {
+    "A": {
+     "name": "badread.mp4",
+     "readFailSoftware": true
+    }
+   },
+   "steps": [
+    {
+     "f": 3,
+     "tag": "r3",
+     "on": "A"
+    },
+    {
+     "await": "r3",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r3": {
+      "settled": true
+     }
+    },
+    "saidNot": {
+     "A": "cannot decode"
+    }
+   },
+   "verdictNote": "sentence"
+  },
+  {
+   "id": "S30",
+   "title": "the card works for the first request and stalls on a later one",
+   "setup": "card: 40 outputs then nothing; software works; requests 2, then 60",
+   "right": "r2 from the card; r60 from software; said once (software)",
+   "limit": 300,
+   "decoder": {
+    "hw": {
+     "mode": "works",
+     "delay": 1,
+     "stopAfter": 10
+    },
+    "sw": {
+     "mode": "works",
+     "delay": 2
+    }
+   },
+   "files": {
+    "A": {
+     "name": "s30.mp4"
+    }
+   },
+   "steps": [
+    {
+     "f": 2,
+     "tag": "r2",
+     "on": "A"
+    },
+    {
+     "await": "r2",
+     "cap": 8000
+    },
+    {
+     "f": 60,
+     "tag": "r60",
+     "on": "A"
+    },
+    {
+     "await": "r60",
+     "cap": 8000
+    }
+   ],
+   "expect": {
+    "results": {
+     "r2": {
+      "ts": 2
+     },
+     "r60": {
+      "ts": 60
+     }
+    },
+    "said": {
+     "A": "software"
+    }
+   }
+  }
+ ]
+}

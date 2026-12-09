@@ -26,7 +26,7 @@ if (s && !s.ran) {
   (s.errors || []).forEach(function (e) { fails.push("console error: " + e); });
   var p = s.probe || {};
   (p.__fail || []).forEach(function (f) { fails.push("probe: " + f); });
-  ["suite", "llm", "route", "panel", "library", "starter", "one", "resources"].forEach(function (k) { if (!p[k] || typeof p[k] !== "object") fails.push("probe area " + k + " recorded nothing: " + JSON.stringify(p[k])); });
+  ["suite", "llm", "route", "panel", "library", "starter", "one", "resources", "split", "video_decode"].forEach(function (k) { if (!p[k] || typeof p[k] !== "object") fails.push("probe area " + k + " recorded nothing: " + JSON.stringify(p[k])); });
   var pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   if (p.suite && p.suite.version !== pkg.version) fails.push("the page says version " + p.suite.version + ", package.json " + pkg.version);
   var now = JSON.parse(JSON.stringify(p)); delete now.__fail; if (now.suite) delete now.suite.version;

@@ -19,6 +19,8 @@ chat "send me the capability list").
 One line each: the date, the version, the tile, what a person can do now, and
 how the AI reaches it ("by hand only" when it cannot yet).
 
+- 2026-12-08, 1.24.50, Video: a video whose decoder gives no picture for 4 seconds (as when the AI's model fills the graphics card) is no longer an empty, silent viewer: Lantern closes that decoder, tries the processor's, then the browser's own video player, and says which in the status line, naming the file. A slow stick, a slow but working decoder and a laptop waking from sleep are left alone. Tested with stand-in decoders only, not on a real card. The AI: no line of its own yet (`Lantern.video.dec.said` holds the sentence for a door to read).
+- 2026-12-08, 1.24.50, for whoever builds Lantern: the split has begun. The five modules the AI work lives in gave 41 small ones (AI_CODE and the Sheets door are wholly under 2,500 tokens), so more orders can work beside each other and each reads less; nothing a person or a model sees changed (Chat replayed over 1,021 kept conversations, identical).
 - 2026-12-08, 1.24.49, Video and AI: when Video is opened while the AI's model holds the graphics card, a small card says so and offers one tap: "Set the AI aside while I use this". The AI comes back when Video is left, or on "Bring the AI back". Shown only when the arrangement is wrong for the tile. The AI: no line of its own yet (owed); `Lantern.resources` for modules.
 - 2026-12-08, 1.24.49, AI: a section "This computer and the AI" in the AI tile: what the AI holds, what the browser tells of the computer, and each tile that needs the graphics card with whether it has it now. By hand only.
 - 2026-12-08, 1.24.49, AI: choose which graphics chip the built-in engine asks for, the fast card or the power-saving chip, with what the browser offers for each shown (a laptop with two chips can leave the fast one to Video). By hand only.
@@ -35,7 +37,10 @@ how the AI reaches it ("by hand only" when it cannot yet).
 
 (Starts with 1.24.47. Everything before it is in `CHANGELOG.md`; bringing
 that history here, one line a capability from 1.24.0 on, is a job for a
-worker: the queue, item 5.)
+worker: the queue, item 5. A first draft, 52 lines, is in
+`agent/drafts/capabilities_history_draft.md`: its writer skimmed the older
+entries, so no line of it is here until a checker has held each against
+its changelog entry.)
 
 ## Every tile, and what it is weighed against
 

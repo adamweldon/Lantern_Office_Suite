@@ -5,6 +5,7 @@
 // library (Job 16a: a file page looks for the kit's library only when asked or remembered; Lantern.libraryStarter is the one starter);
 // starter (1.24.48: Lantern.starter's Windows text for auto, builtin and server; the AI app's "Switch engines" section);
 // resources (1.24.49: Lantern.resources, the card when Video is opened beside a loaded model, the AI app's section);
+// split (1.24.50: the modules cut into parts answer as before); video_decode (1.24.50: the decoder's time limit);
 // one (1.24.48: Lantern.engineOne, never the built-in engine beside the kit's server or after it was set aside).
 // Facts recorded are stable ones (names, counts, booleans); timings never.
 (async () => {
@@ -214,6 +215,27 @@
     return r;
   });
   // (1.24.49) resources: what a tile needs against what the AI holds on the graphics card; the card when Video is opened beside a loaded model
+  // (1.24.50) the split: the public objects of the modules being cut into parts keep their keys and their answers
+  await section('split', async () => {
+    const tryIt = (f) => { try { const v = f(); return v === undefined ? 'undefined' : JSON.stringify(v).slice(0, 300); } catch (e) { return 'threw: ' + msgOf(e).slice(0, 80); } };
+    const keys = (o) => (o ? Object.keys(o).sort().join(',') : 'absent');
+    const R = L.aiDoorRead, K = L.aiControl, C = L.aiCode, S = L.aiDoorSheet;
+    return {
+      chat: keys(L.CHAT), chatApp: !!L.apps.chat,
+      control: keys(K), controlPrompt: K ? String(K.PROMPT).length : -1, controlHint: K ? String(K.HINT).length : -1,
+      controlAsks: tryIt(() => [K.asks('draw a start stop circuit for a motor with a red light'), K.asks('what is 2+2')]),
+      controlParse: tryIt(() => { const b = K.parse('M1 = (START or M1) and not STOP\nRED = M1'); const c = K.circuit(b); return [c.rungs.length, c.problems.length, (c.added || []).length]; }),
+      code: keys(C), codeParse: tryIt(() => { const b = C.parse('LANG: python\nprint(1)'); return b && Object.keys(b).sort(); }),
+      sheet: keys(S), sheetRect: tryIt(() => S.rect('B2:D6')),
+      read: keys(R), readTokens: tryIt(() => R.tokens('title "Harvest Day" at 2 for 5')),
+      readPageList: tryIt(() => ['pages 2 to 4 and 7', 'the last two pages', 'all pages except 3', 'page one'].map((t) => { const l = R.pageList(t); return [l, l ? R.pages(l, 10) : null]; })),
+      doors: tryIt(() => (L.aiDoors && L.aiDoors.list ? L.aiDoors.list().map((d) => d.id || d.name || d) : keys(L.aiDoors))),
+    };
+  });
+
+  // (1.24.50) Video's decoder never waits for ever (VIDEO_DECODE_WATCH)
+  await section('video_decode', async () => { const D = L.video && L.video.dec; if (!D || typeof D.limit !== 'function' || typeof D.said !== 'function') return notBuilt('video_decode'); return { exports: Object.keys(D).sort().join(','), limit: D.limit(), saidEmpty: D.said({ id: 'probe', name: 'probe.mp4' }) === '', watch: !!(L.video.decWatch && typeof L.video.decWatch.watch === 'function') }; });
+
   await section('resources', async () => {
     const r = {}, R = L.resources, M = L.llm, AI = L.ai, E = L.engineOne, was = AI.choice();
     if (!R || typeof R.conflict !== 'function' || typeof R.setAside !== 'function') return notBuilt('resources');

@@ -1,0 +1,72 @@
+# DRAFT: the capability list's history, 1.24.0 to 1.24.46 (queue item 5)
+
+Written 2026-12-08 by a Sonnet worker from `CHANGELOG.md`. **Not checked.** The worker said it skimmed the entries of 1.24.44 down to 1.24.0 by their headings and "What changed" blocks, and that the lines for 1.24.1 to 1.24.22 rest on shorter extracts; it was unsure of 1.24.36, 1.24.45 and 1.24.46 (how the AI reaches them), and of whether 1.24.12, 1.24.13, 1.24.17 and 1.24.35 are large enough for a line. Before any line goes into `agent/CAPABILITIES.md`, a checker that did not write it holds each line against its changelog entry; a line the entry does not bear out is left off.
+
+- 2026-12-02, 1.24.46, Repair: lessons on checking a bicycle, bicycle brakes, running a generator safely and an engine that will not start; a seven-step fault-finder, the same steps Chat reads. The AI: reached by LESSON and Chat.
+- 2026-12-01, 1.24.45, Farming: lessons on manure on food crops, knowing your soil, sowing and hardening seedlings, irrigation, pruning trees and keeping seed; the crop table, with a count of plants for a bed, as a lesson the AI can read.
+- 2026-12-01, 1.24.45, Farming and sheets: `=PLANTS` (and `Lantern.farmPlants`) says how many plants fit a bed from its size and the crop's spacing. The AI: it can write the formula.
+- 2026-12-01, 1.24.45, AI and PDF: asked for the page "about the warranty" or "with the wiring diagram", Lantern looks through the pages for those words and tells the AI which page.
+- 2026-12-01, 1.24.45, for whoever builds Lantern: `tools/compare_runs.py` pairs two bench runs of one model and shows what was gained and lost.
+- 2026-11-29, 1.24.44, Video, Sheets and PDF with the AI: ask Chat to change what is open (cut a clip, sort a column, delete or number pages). It shows the plan, and the change happens on Apply, with Undo.
+- 2026-11-29, 1.24.44, Video, Sheets and PDF with the AI: the AI can look at the clip, cells or page open (LOOK) and answer about them, and says what it was shown. No model has yet been measured on it.
+- 2026-11-27, 1.24.43, Video: a new tile that opens MP4, MOV, WebM, MKV and AVI films and sound; cuts, trims, effects, titles, colour and sound mixing on a timeline, with keyframes and stabilizing. By hand only.
+- 2026-11-27, 1.24.43, Video: save a project, and exchange edits with other editors as EDL and Final Cut XML, both ways. By hand only.
+- 2026-11-26, 1.24.42, Photo: a new tile that edits pictures with layers, masks, groups, selections, retouching, adjustments and filters, with History and actions. By hand only.
+- 2026-11-26, 1.24.42, Photo: open and save Photoshop's .psd files, layers and groups kept. By hand only.
+- 2026-11-26, 1.24.41, PDF: a PDF whose maker asked "do not print or change" is worked on as asked, in a new copy, with one line saying so, instead of a question first.
+- 2026-11-25, 1.24.40, PDF: a new tile to read a PDF, find words, print, measure on a drawing, read aloud and hand it to the Text Reader. By hand only.
+- 2026-11-25, 1.24.40, PDF: turn, delete, move and crop pages, combine PDFs and pictures, split, add page numbers, Bates numbers, headers and watermarks. By hand only.
+- 2026-11-25, 1.24.40, PDF: fill in a form, make a form, comment, draw a signature, flatten, change a line of a PDF's own words, and edit bookmarks and links. By hand only.
+- 2026-11-25, 1.24.40, PDF: lock a PDF with a password and limits, redact for good, strip hidden information, make a PDF's pictures smaller. By hand only.
+- 2026-11-25, 1.24.40, PDF: export pages as pictures, words as text, tables as CSV for Sheets; compare two versions with differences marked. By hand only.
+- 2026-11-25, 1.24.39, PDF: open password-locked PDFs (asked only where a password is needed); filled forms, comments, layers and blend modes are drawn as any viewer shows them; bookmarks and links read.
+- 2026-11-25, 1.24.39, Text Reader: asks for a locked PDF's password and reads filled-in forms and comments with the page, including scanned pages.
+- 2026-11-24, 1.24.38, AI: Lantern as a library. A catalog of ten classes and 33 shelves names the shelf for a question where it is sure; the AI can ask for it with OPEN. Chosen as "Library" prompt size.
+- 2026-11-24, 1.24.38, Food and Chat: a question on how long a cooked food keeps or may stand out is given the Food lesson by Chat itself.
+- 2026-11-24, 1.24.36, AI: for a motor-starter or similar control circuit, Lantern shows the model a tested typical circuit fitted to the question, only where sure (three-wire start, forward and reverse). The model changes only what is asked.
+- 2026-11-24, 1.24.36, AI and Draw: control circuits are checked to US or IEC practice, whichever the question names or its place implies, and a wrong stop or cut-out contact is sent back with the line to write.
+- 2026-11-24, 1.24.36, AI: "Keep as my given" saves a control circuit the person has made clean, so the same question later is answered from it (up to 50 kept).
+- 2026-11-23, 1.24.35, Draw ladder: float, pressure and temperature switches are drawn the right way up, open under the line and closed as it rises, and limit and float switches are told apart.
+- 2026-11-23, 1.24.34, AI: "write a schematic for a typical lift station" makes the whole station's drawings, and a reply's further blocks are made and shown too. A broken circuit's missing wire is named with the line to add.
+- 2026-11-21, 1.24.33, Slides: Save .pptx makes a PowerPoint file; Open .pptx brings a PowerPoint deck in, with reading order kept, its notes and charts read, and Visio's EMF pictures drawn. The AI: Save .pptx beside MAKE SLIDES.
+- 2026-11-20, 1.24.31, AI: MAKE STATION makes a pump station from a short description, with its control, piping, float levels, parts list, how it works and the checks to make.
+- 2026-11-20, 1.24.30, AI: MAKE CONTROL can draw an alternating relay; MAKE PIPING draws a pump station's piping; MAKE LEVELS draws its float heights. A question asking for several drawings is made one at a time.
+- 2026-11-20, 1.24.30, Start Lantern: it no longer shares an address with the desktop Lantern, and the corner notice says when two Lanterns answer at one address.
+- 2026-11-20, 1.24.29, Sheets: drag to select cells again and again, right-click menus on cells, rows and columns as in Excel, and hide and unhide rows and columns. By hand only.
+- 2026-11-20, 1.24.29, Sheets: names mean Excel's things: GAMMA is the gamma function, the Lorentz factor is LORE. The AI: its list of functions says so; MAKE SHEET reads [B2] as cell B2.
+- 2026-11-19, 1.24.28, Sheets: Import file opens Excel workbooks (.xlsx) with each sheet, formulas and looks; Save .xlsx writes one that Excel and LibreOffice open, formulas kept. The AI: Save .xlsx beside MAKE SHEET.
+- 2026-11-19, 1.24.27, Writer: a list inside a list counts 1. a. i. and bullets change by level, as in Word and Google Docs, and saves so; Tab at an item's start puts it one level in.
+- 2026-11-18, 1.24.26, Writer: Save .docx makes a Word file with real headings, lists, alignment and styles; Import file opens a .docx as a document. The AI: Save .docx beside MAKE DOC.
+- 2026-11-18, 1.24.25, Sheets: edited as Excel is: select a range, copy, cut, paste, fill down, a hundred steps of undo, insert and delete rows and columns, sort, bold, italic, freeze top row. By hand only.
+- 2026-11-18, 1.24.25, Sheets and AI: POWER is Excel's power; power in watts from energy and time is POWERW. The AI is told the line to write when it mixes them up.
+- 2026-11-17, 1.24.24, Sheets: about 220 of Excel's functions (SUMIF, VLOOKUP, XLOOKUP, PMT, TEXT, dates and more) worked as Excel works them, & to join text, and an fx button to find any function by word. By hand only.
+- 2026-11-17, 1.24.22, Health: each of the 42 lessons ends with a line naming the sources it follows. The AI: given in the lesson it reads.
+- 2026-11-15, 1.24.20, Music: Amazing Grace is in the songbook, so the AI is given its real notes to copy.
+- 2026-11-13, 1.24.19, Getting Lantern: one link. It sees the computer, downloads a small starter, sets Lantern up and opens it within seconds, fetching the AI and library in the background. By hand only.
+- 2026-11-13, 1.24.17, Calculator and Sheets: CONVERT reads "US gallon", "US gal", "US fl oz", "US quart" and the like as US units.
+- 2026-11-09, 1.24.13, AI and Code: a Start/Stop sketch for a P1AM is run press by press, so one where the motor does the wrong thing is found and sent back.
+- 2026-11-09, 1.24.12, AI and Code: a sketch where Start overrides Stop, so Stop can never stop the motor, is found and sent back with the fix.
+- 2026-11-08, 1.24.9, the library: an article's answering part is given to the AI. A repair guide's steps are read as steps ("Step 3: ..."), readers' comments are left out, and a question naming a step gets it first.
+- 2026-11-06, 1.24.7, AI and Draw: a plain landscape (sea, shore, mountains, sky, road) is arranged the way the eye sees it, only where Lantern is sure, and says what it moved.
+- 2026-11-06, 1.24.5, Food: lessons "Cooking food so it is safe" and "Milk and eggs", a corrected preserving table (no oil covering), a help guide, and a baby's food from the CDC's pages.
+- 2026-11-05, 1.24.4, Health: 42 lessons (28 new) from not breathing, choking and bleeding to a sick child, birth, a latrine and a first-aid kit, each figure checked against a named source. No medicines or doses.
+- 2026-11-05, 1.24.4, all tiles: Print on every lesson; Chat gives the Health lesson to a person in trouble who asks no how-to; a lesson's list reaches the AI whole or not at all.
+- 2026-11-05, 1.24.2, Music: a songbook of nine old tunes (Ode to Joy, Twinkle Twinkle, Silent Night and more) with real note lengths. The AI: given the lines to copy instead of writing from memory.
+- 2026-11-05, 1.24.2, AI and Code: a ladder rung whose Stop sits on a branch of its own is found, and the rung that works is written out from its own contacts.
+- 2026-11-04, 1.24.0, Music: Save GMS project writes a song as a Generative Music Studio project, a track for each player, which opens in that program.
+
+### Left off
+- 1.24.1: model-reading fix only.
+- 1.24.3: bench setup, internal.
+- 1.24.6: small-model reading fixes.
+- 1.24.8: bench-driven fixes.
+- 1.24.10: reading and picture fixes.
+- 1.24.11: reading and rule fixes.
+- 1.24.14: model-reply fixes.
+- 1.24.15: picture mends only.
+- 1.24.16: new bench questions.
+- 1.24.18: reading fixes only.
+- 1.24.21: bench-row mends.
+- 1.24.23: bench run, fix.
+- 1.24.32: reply-ending rule.
+- 1.24.37: note and reading fixes.

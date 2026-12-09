@@ -11,6 +11,10 @@ answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
    (the NVIDIA card and the Intel chip, or the same chip twice)? (4) choose "The power-saving graphics
    chip", reload, load the 4B: does Task Manager show the Intel chip working, how fast is a quick run, and
    does Video play beside it? (5) how the card and the section look and read: yours to judge.
+   (6) **From 1.24.50:** with a model on the NVIDIA card and the AI NOT set aside ("Keep both running"), load a
+   video: within about 4 to 8 seconds it should show, and the line at the bottom of Video should say which
+   decoder gave up and what shows it now. Does it show? What does the line say, word for word? Does it play, or
+   only show a still? Every decoder in the tests was a stand-in, so this is the first real try.
    **And one choice that is yours:** while the AI is set aside it cannot edit the video for you. Next,
    should the card also offer "use a smaller model" or "use the kit's server" in one tap, so the AI stays
    while you edit? My choice: yes, after your try says which of them leaves Video playing.
