@@ -14,7 +14,7 @@ is done it moves the line under "Done" with the version.
 
 ## Focus and improvement (his words, oldest first)
 
-(none open)
+- 2026-12-09, of his try of 1.24.51 (Chrome, the page opened as a file from E:, the built-in engine with the 35B IQ3_S on the NVIDIA RTX A5000): "the popup never goes away that says bring the ai back. The video memory seems to stay loaded with the ai but there do not appear to be any frames dropping despite this when I load a video and play it now. I also ran a test with the ai loaded on the gpu which ran well with a few missed questions" (his screenshots: the card "The AI is set aside while Video is open, so the graphics card is free for it. [Bring the AI back]" lying over the Program monitor and over the Project panel; Task Manager with the card's dedicated memory at 15.3 of 16.0 GB and its use at 1%; the Project panel listing the imported file; his run of set A kept as `train/runs/lantern-bench-202612092202.json`: 152 of 156 in 1,949 s)
 
 ## New modules or tiles wanted (his words, oldest first)
 
