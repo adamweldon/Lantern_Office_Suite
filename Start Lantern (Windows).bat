@@ -70,16 +70,10 @@ rem look for the library on this computer, and to remember it.
 setlocal EnableDelayedExpansion
 set "URL=!PAGE:\=/!"
 set "URL=file:///!URL: =%%20!!QS!"
-reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe" >nul 2>nul && goto chrome
-reg query "HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe" >nul 2>nul && goto chrome
-reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe" >nul 2>nul && goto edge
-start "" "!URL!"
-goto done
-:chrome
-start "" chrome "!URL!"
-goto done
-:edge
-start "" msedge "!URL!"
+call :findbrowser
+if defined BROWSEREXE start "" "%BROWSEREXE%" "!URL!"
+if not defined BROWSEREXE echo The built-in engine needs Chrome or Edge ^(WebGPU^), so Lantern opens in the default browser.
+if not defined BROWSEREXE start "" "!URL!"
 goto done
 
 :nopage
@@ -116,3 +110,60 @@ exit /b 0
 :addzim
 set ZIMS=%ZIMS% %1
 exit /b 0
+
+:findbrowser
+rem The look for Chrome, else Edge (1.24.51): the same places, in the same order, as kit\lantern-engine.ps1.
+rem A path is said through a for loop, so an ampersand in it is said, not run. Known: with delayed expansion
+rem on (this file, and the page's starter at :open) a path holding an exclamation mark loses it, and a percent
+rem sign in a folder's name is expanded again by call: that place is then not found, and Lantern opens in
+rem the default browser, saying so.
+set "BROWSEREXE="
+set "BROWSERNAME="
+set "FBLOOKED="
+rem reg.exe and findstr.exe from System32 (the same reg.exe as lantern-engine.ps1), else by PATH
+set "FBSYS="
+if exist "%SystemRoot%\System32\reg.exe" if exist "%SystemRoot%\System32\findstr.exe" set "FBSYS=%SystemRoot%\System32\"
+set "FBN=Chrome"
+call :fbreg HKLM 64 chrome.exe
+call :fbreg HKLM 32 chrome.exe
+call :fbreg HKCU 64 chrome.exe
+call :fbreg HKCU 32 chrome.exe
+call :fbfile "%ProgramW6432%" Google\Chrome\Application\chrome.exe
+call :fbfile "%ProgramFiles%" Google\Chrome\Application\chrome.exe
+call :fbfile "%ProgramFiles(x86)%" Google\Chrome\Application\chrome.exe
+call :fbfile "%LocalAppData%" Google\Chrome\Application\chrome.exe
+set "FBN=Edge"
+call :fbreg HKLM 64 msedge.exe
+call :fbreg HKLM 32 msedge.exe
+call :fbreg HKCU 64 msedge.exe
+call :fbreg HKCU 32 msedge.exe
+call :fbfile "%ProgramFiles(x86)%" Microsoft\Edge\Application\msedge.exe
+call :fbfile "%ProgramW6432%" Microsoft\Edge\Application\msedge.exe
+call :fbfile "%ProgramFiles%" Microsoft\Edge\Application\msedge.exe
+if defined BROWSEREXE exit /b 0
+for %%E in ("%FBLOOKED%") do echo Neither Chrome nor Edge was found. Looked in: the registry's App Paths for chrome.exe and msedge.exe (HKLM and HKCU, 64-bit and 32-bit views)%%~E
+exit /b 0
+:fbreg
+if defined BROWSEREXE exit /b 0
+set "FBV="
+for /f "tokens=*" %%L in ('%FBSYS%reg query "%1\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\%3" /ve /reg:%2 2^>nul ^| %FBSYS%findstr /c:"REG_SZ"') do set "FBV=%%L"
+if not defined FBV exit /b 0
+set "FBV=%FBV:*REG_SZ=%"
+set "FBV=%FBV:"=%"
+for /f "tokens=*" %%T in ("%FBV%") do set "FBV=%%T"
+if not exist "%FBV%" exit /b 0
+set "BROWSEREXE=%FBV%"
+set "BROWSERNAME=%FBN%"
+for %%E in ("%FBV%") do echo %FBN% found: %%~E (the registry's App Paths, %1 %2-bit view).
+exit /b 0
+:fbfile
+if defined BROWSEREXE exit /b 0
+if "%~1"=="" exit /b 0
+set "FBV=%~1\%~2"
+set "FBLOOKED=%FBLOOKED%; %FBV%"
+if not exist "%FBV%" exit /b 0
+set "BROWSEREXE=%FBV%"
+set "BROWSERNAME=%FBN%"
+for %%E in ("%FBV%") do echo %FBN% found: %%~E (the file itself).
+exit /b 0
+rem -- findbrowser end --

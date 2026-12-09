@@ -157,7 +157,9 @@
         word: bat.split('\r\n').filter((l) => /^set "LANTERN_ENGINE=/.test(l)).join('|') === `set "LANTERN_ENGINE=${e}"`,
         kit: /kit\\start-lantern\.bat/.test(bat) && /%LANTERN_ENGINE% %\*/.test(bat),
         kiwix: /kiwix-serve\.exe/.test(bat) && /--address=127\.0\.0\.1 --port=8081/.test(bat),
-        opens: /\?engine=builtin&library=local/.test(bat), plain: !/llama|ollama/i.test(bat) };
+        opens: /\?engine=builtin&library=local/.test(bat), plain: !/llama|ollama/i.test(bat),
+        // (1.24.51) the look for Chrome and Edge: a routine of its own, the browser started by the file found, never by a bare name
+        look: /\r\n:findbrowser\r\n/.test(bat) && /start "" "%BROWSEREXE%" "!URL!"/.test(bat) && !/start "" (chrome|msedge) /.test(bat) };
     }
     r.none = S.script('windows', 'other') === '' && S.script('plan9', 'auto') === '' && S.script('mac', 'auto') === '' && S.file('mac') === '' && S.download('mac', 'auto') === false;
     r.opened = S.opened();

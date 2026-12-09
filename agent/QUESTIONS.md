@@ -3,6 +3,17 @@
 Only what he alone can answer. Newest first. Remove a question when he has
 answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
 
+0b. **1.24.51 (2026-12-09): four things only your laptop can show.** (1) Double-click Start Lantern
+   (Windows).bat: the window should say "... so Lantern's built-in engine runs it in Chrome and no AI server is
+   started." and "Chrome found: C:\Program Files\Google\Chrome\Application\chrome.exe (the registry's App
+   Paths, HKLM 64-bit view).", and Lantern should open in Chrome with no server window. If not, paste the whole
+   window. (To see the old cause in five seconds, in a Command Prompt:
+   `powershell -NoProfile -Command "@('A' + 'B', 'C' + 'D').Count"` prints 1 if it is the one found.)
+   (2) Video, the Fusion recording: play at least 30 seconds, click far along the timeline while it plays, then
+   Import another video and a picture: each should be listed by name in the Project panel, the first file too.
+   (3) The "dropped" count should stay below the frames played and start again with each Play.
+   (4) Does it still freeze? If the status line speaks ("the browser's video decoder gave no picture for 4
+   seconds..."), where in the file were you, and had you just clicked or was it playing? In Firefox and in Chrome.
 0a. **Resources, 1.24.49 (2026-12-08): only your laptop can show whether it works.** With 1.24.49 on the
    D: stick and a model on the NVIDIA card (the built-in engine): (1) open Video: a card should say the AI
    holds the graphics card; choose "Set the AI aside while I use this", then load and play a video: does it
@@ -11,7 +22,7 @@ answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
    (the NVIDIA card and the Intel chip, or the same chip twice)? (4) choose "The power-saving graphics
    chip", reload, load the 4B: does Task Manager show the Intel chip working, how fast is a quick run, and
    does Video play beside it? (5) how the card and the section look and read: yours to judge.
-   (6) **From 1.24.50:** with a model on the NVIDIA card and the AI NOT set aside ("Keep both running"), load a
+   (6) **From 1.24.50 (answered in part 2026-12-09: in Firefox with the AI on the server the video showed, and the line said the processor had taken over; with a model on the card not yet tried):** with a model on the NVIDIA card and the AI NOT set aside ("Keep both running"), load a
    video: within about 4 to 8 seconds it should show, and the line at the bottom of Video should say which
    decoder gave up and what shows it now. Does it show? What does the line say, word for word? Does it play, or
    only show a still? Every decoder in the tests was a stand-in, so this is the first real try.

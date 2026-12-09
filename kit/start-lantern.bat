@@ -60,8 +60,8 @@ if not "%MODEL%"=="" set "AUTO="
 if defined FORCE set "AUTO="
 rem (1.24.48) Which engine. The page: Lantern_Office_Suite.html in the Lantern folder (kit\..).
 for %%P in ("%DIR%..\Lantern_Office_Suite.html") do set "PAGE=%%~fP"
-rem Left by the builtin path just before it stops the kit's AI server, so that the server's
-rem own window ends by itself instead of waiting for a key.
+rem Left by the builtin path just before it stops the kit's AI server: the server's window then
+rem ends by itself.
 set "SWITCHED=%TEMP%\lantern-engine-switch.flag"
 rem auto gives way to a person's own words: share, a model word or MODEL ask for the kit's AI server
 if /I "!ENGINE!"=="auto" if "!HOST!"=="0.0.0.0" set "ENGINE=server"
@@ -71,13 +71,16 @@ if /I not "!ENGINE!"=="auto" goto engine_chosen
 set "AENGINE=server"
 set "ABROWSER=none"
 set "AWHY="
+set "ABSAYS="
 set "CANT="
 if exist "%DIR%lantern-engine.ps1" for /f "usebackq tokens=1,* delims==" %%a in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%DIR%lantern-engine.ps1" assess -Models "%MODELS%"`) do (
   if /I "%%a"=="ENGINE" set "AENGINE=%%b"
   if /I "%%a"=="BROWSER" set "ABROWSER=%%b"
   if /I "%%a"=="WHY" set "AWHY=%%b"
+  if /I "%%a"=="BROWSER_SAYS" set "ABSAYS=%%b"
 )
 if defined AWHY echo !AWHY!
+if /I "!ABROWSER!"=="none" if defined ABSAYS echo !ABSAYS!
 if not defined AWHY echo This computer's graphics card could not be looked at, so the kit's AI server starts, as before.
 set "ENGINE=server"
 if /I "!AENGINE!"=="builtin" set "ENGINE=builtin"
@@ -175,11 +178,10 @@ echo   ^(to update: extract a newer Lantern.zip over the Lantern folder and repl
 if defined OLDSITE echo   ^(kit\site is a second copy and is not used; it can be deleted^)
 if defined MMPROJ echo Vision: !MMPROJ! ^(the AI can look at the pictures it makes^)
 rem (1.24.30) Another Lantern at this address? Adam's laptop, 2026-11-20: the desktop
-rem Lantern was still running at 127.0.0.1:8080 when Start Lantern was started from the
-rem stick; on Windows both took the address, and the page showed the desktop one's
-rem downloads beside this one's AI. The desktop Lantern is asked to stop; another
-rem program, the next free address. Not when the desktop Lantern itself starts the AI
-rem behind it ^(LANTERN_UI^).
+rem Lantern still ran at 127.0.0.1:8080 when Start Lantern was started from the stick,
+rem and the page showed its downloads beside this one's AI. The desktop Lantern is asked
+rem to stop; another program, the next free address. Not when the desktop Lantern
+rem itself starts the AI behind it ^(LANTERN_UI^).
 set "PORTSAY=FREE"
 if not defined LANTERN_UI if exist "%DIR%lantern-port.ps1" for /f "usebackq delims=" %%r in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%DIR%lantern-port.ps1" -Port %PORT%`) do set "PORTSAY=%%r"
 if "!PORTSAY!"=="STOPPED" echo The desktop Lantern was running at http://127.0.0.1:%PORT%/ and has been asked to stop ^(its downloads carry on when it is next opened^).
@@ -193,7 +195,7 @@ if "!PORTSAY:~0,5!"=="PORT=" (
   set "PORT=!PORTSAY:~5!"
 )
 title Lantern AI server - close this window to stop it
-rem A server window of the 1.24.47 kit, left open while Lantern was updated
+rem A server window of the 1.24.47 kit, left open
 if exist "%TEMP%\lantern-engine-switch.flag" goto server_switched
 if not defined SWITCHED goto server_old_window
 rem ... reads this file on from byte 10496 once its AI server has ended. That byte must stay the
@@ -327,18 +329,11 @@ set "URL=file:///!URL: =%%20!?engine=builtin!LIBQ!"
 if defined NO_BROWSER echo No browser is opened here ^(NO_BROWSER^). Lantern's address: !URL!
 if defined NO_BROWSER goto builtin_end
 echo Opening Lantern: !URL!
-reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe" >nul 2>nul && goto builtin_chrome
-reg query "HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe" >nul 2>nul && goto builtin_chrome
-reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe" >nul 2>nul && goto builtin_edge
-reg query "HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe" >nul 2>nul && goto builtin_edge
-echo Neither Chrome nor Edge was found: the built-in engine needs one of them ^(WebGPU^).
-start "" "!URL!"
-goto builtin_end
-:builtin_chrome
-start "" chrome "!URL!"
-goto builtin_end
-:builtin_edge
-start "" msedge "!URL!"
+rem Chrome, else Edge, by the file found (:findbrowser, at the end of this file), else the default browser
+call :findbrowser
+if defined BROWSEREXE start "" "%BROWSEREXE%" "!URL!"
+if not defined BROWSEREXE echo The built-in engine needs Chrome or Edge ^(WebGPU^), so Lantern opens in the default browser.
+if not defined BROWSEREXE start "" "!URL!"
 :builtin_end
 rem (4) the end: nothing is left running here but the library's own window
 if not defined NO_BROWSER echo Lantern is open in the browser with its built-in engine. This window closes by itself.
@@ -377,3 +372,60 @@ for %%p in (%*) do (
   )
 )
 exit /b 0
+
+:findbrowser
+rem The look for Chrome, else Edge (1.24.51): the same places, in the same order, as kit\lantern-engine.ps1.
+rem A path is said through a for loop, so an ampersand in it is said, not run. Known: with delayed expansion
+rem on (this file, and the page's starter at :open) a path holding an exclamation mark loses it, and a percent
+rem sign in a folder's name is expanded again by call: that place is then not found, and Lantern opens in
+rem the default browser, saying so.
+set "BROWSEREXE="
+set "BROWSERNAME="
+set "FBLOOKED="
+rem reg.exe and findstr.exe from System32 (the same reg.exe as lantern-engine.ps1), else by PATH
+set "FBSYS="
+if exist "%SystemRoot%\System32\reg.exe" if exist "%SystemRoot%\System32\findstr.exe" set "FBSYS=%SystemRoot%\System32\"
+set "FBN=Chrome"
+call :fbreg HKLM 64 chrome.exe
+call :fbreg HKLM 32 chrome.exe
+call :fbreg HKCU 64 chrome.exe
+call :fbreg HKCU 32 chrome.exe
+call :fbfile "%ProgramW6432%" Google\Chrome\Application\chrome.exe
+call :fbfile "%ProgramFiles%" Google\Chrome\Application\chrome.exe
+call :fbfile "%ProgramFiles(x86)%" Google\Chrome\Application\chrome.exe
+call :fbfile "%LocalAppData%" Google\Chrome\Application\chrome.exe
+set "FBN=Edge"
+call :fbreg HKLM 64 msedge.exe
+call :fbreg HKLM 32 msedge.exe
+call :fbreg HKCU 64 msedge.exe
+call :fbreg HKCU 32 msedge.exe
+call :fbfile "%ProgramFiles(x86)%" Microsoft\Edge\Application\msedge.exe
+call :fbfile "%ProgramW6432%" Microsoft\Edge\Application\msedge.exe
+call :fbfile "%ProgramFiles%" Microsoft\Edge\Application\msedge.exe
+if defined BROWSEREXE exit /b 0
+for %%E in ("%FBLOOKED%") do echo Neither Chrome nor Edge was found. Looked in: the registry's App Paths for chrome.exe and msedge.exe (HKLM and HKCU, 64-bit and 32-bit views)%%~E
+exit /b 0
+:fbreg
+if defined BROWSEREXE exit /b 0
+set "FBV="
+for /f "tokens=*" %%L in ('%FBSYS%reg query "%1\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\%3" /ve /reg:%2 2^>nul ^| %FBSYS%findstr /c:"REG_SZ"') do set "FBV=%%L"
+if not defined FBV exit /b 0
+set "FBV=%FBV:*REG_SZ=%"
+set "FBV=%FBV:"=%"
+for /f "tokens=*" %%T in ("%FBV%") do set "FBV=%%T"
+if not exist "%FBV%" exit /b 0
+set "BROWSEREXE=%FBV%"
+set "BROWSERNAME=%FBN%"
+for %%E in ("%FBV%") do echo %FBN% found: %%~E (the registry's App Paths, %1 %2-bit view).
+exit /b 0
+:fbfile
+if defined BROWSEREXE exit /b 0
+if "%~1"=="" exit /b 0
+set "FBV=%~1\%~2"
+set "FBLOOKED=%FBLOOKED%; %FBV%"
+if not exist "%FBV%" exit /b 0
+set "BROWSEREXE=%FBV%"
+set "BROWSERNAME=%FBN%"
+for %%E in ("%FBV%") do echo %FBN% found: %%~E (the file itself).
+exit /b 0
+rem -- findbrowser end --

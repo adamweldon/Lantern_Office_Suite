@@ -6,11 +6,15 @@
 #
 #   lantern-engine.ps1 assess -Models <models folder>
 #     ENGINE=builtin|server   builtin only when an NVIDIA card answers, a chat model fits in its
-#                             memory, and Chrome or Edge is installed; anything unreadable: server
+#                             memory, and Chrome or Edge is found; anything unreadable: server
 #     GPU=<name>|none         the NVIDIA card with the most memory (nvidia-smi)
 #     VRAM_MB=<n>             its memory in MB (0 when none); LANTERN_VRAM_MB=<n> pretends (tests)
 #     FITS=<file name>|none   the largest chat model (.gguf, mmproj-* left out) no bigger than that
 #     BROWSER=chrome|edge|none
+#     BROWSER_EXE=<path>|none the browser's program file, found to be there (1.24.51): the
+#                             registry's App Paths (reg.exe, 64- and 32-bit views), else the usual
+#                             folders; the same places in the same order as start-lantern.bat
+#     BROWSER_SAYS=<sentence> what was found and where, or where it looked when neither was
 #     WHY=<one plain sentence>
 #
 #   lantern-engine.ps1 stop -Engine <kit engine folder>
@@ -101,13 +105,60 @@ function Assess {
     if ($best) { $fits = $best.Name }
   }
 
-  # Chrome, else Edge: the registry's App Paths, as the page's Windows starter text looks
-  $browser = "none"
-  $ap = "\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\"
-  foreach ($k in @("HKLM:" + $ap + "chrome.exe", "HKCU:" + $ap + "chrome.exe")) { if (Test-Path -LiteralPath $k) { $browser = "chrome"; break } }
-  if ($browser -eq "none") {
-    foreach ($k in @("HKLM:" + $ap + "msedge.exe", "HKCU:" + $ap + "msedge.exe")) { if (Test-Path -LiteralPath $k) { $browser = "edge"; break } }
+  # Chrome, else Edge (1.24.51): the same places, in the same order, as start-lantern.bat's :findbrowser
+  # and the page's starter text. One try a line; the first that gives a file that is there wins. reg.exe
+  # is asked in both registry views (a 32-bit PowerShell gets SysWOW64's reg.exe, which still honours
+  # /reg:64). Before 1.24.51 the keys were a list whose elements were sums with no brackets round them:
+  # a comma binds tighter than +, so the list was ONE string, a key no computer has, and every Windows
+  # computer was told that neither browser was there. Every element here is a plain string.
+  $Looks = @(
+    'reg|HKLM|64|chrome.exe',
+    'reg|HKLM|32|chrome.exe',
+    'reg|HKCU|64|chrome.exe',
+    'reg|HKCU|32|chrome.exe',
+    'file|ProgramW6432|Google\Chrome\Application\chrome.exe',
+    'file|ProgramFiles|Google\Chrome\Application\chrome.exe',
+    'file|ProgramFiles(x86)|Google\Chrome\Application\chrome.exe',
+    'file|LOCALAPPDATA|Google\Chrome\Application\chrome.exe',
+    'reg|HKLM|64|msedge.exe',
+    'reg|HKLM|32|msedge.exe',
+    'reg|HKCU|64|msedge.exe',
+    'reg|HKCU|32|msedge.exe',
+    'file|ProgramFiles(x86)|Microsoft\Edge\Application\msedge.exe',
+    'file|ProgramW6432|Microsoft\Edge\Application\msedge.exe',
+    'file|ProgramFiles|Microsoft\Edge\Application\msedge.exe'
+  )
+  $ap = 'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths'
+  $reg = $null
+  if ($env:SystemRoot) { $reg = Join-Path $env:SystemRoot 'System32\reg.exe' }
+  if ($reg -and -not (Test-Path -LiteralPath $reg -PathType Leaf)) { $reg = $null }
+  $browser = "none"; $bexe = "none"; $bsays = ""; $fbLooked = ""
+  foreach ($t in $Looks) {
+    $f = $t.Split('|')
+    $bn = "Chrome"; if ($t -like '*msedge.exe') { $bn = "Edge" }
+    $p = ""
+    if ($f[0] -eq 'reg') {
+      if (-not $reg) { continue }
+      $out = $null
+      try { $out = & $reg query ($f[1] + '\' + $ap + '\' + $f[3]) /ve ('/reg:' + $f[2]) 2>$null } catch { $out = $null }
+      foreach ($line in @($out)) {
+        $s = [string]$line
+        $i = $s.IndexOf('REG_SZ')
+        if ($i -ge 0) { $p = ($s.Substring($i + 6) -replace '"', '').Trim() }
+      }
+      if ($p -and (Test-Path -LiteralPath $p -PathType Leaf)) {
+        $bsays = $bn + " found: " + $p + " (the registry's App Paths, " + $f[1] + " " + $f[2] + "-bit view)."
+      } else { $p = "" }
+    } else {
+      $base = [string][Environment]::GetEnvironmentVariable($f[1])
+      if (-not $base) { continue }
+      $p = ($base + '\' + $f[2])
+      $fbLooked = ($fbLooked + "; " + $p)
+      if (Test-Path -LiteralPath $p -PathType Leaf) { $bsays = $bn + " found: " + $p + " (the file itself)." } else { $p = "" }
+    }
+    if ($p) { $browser = $bn.ToLower(); $bexe = $p; break }
   }
+  if ($browser -eq "none") { $bsays = "Neither Chrome nor Edge was found. Looked in: the registry's App Paths for chrome.exe and msedge.exe (HKLM and HKCU, 64-bit and 32-bit views)" + $fbLooked }
   $bname = "Chrome"; if ($browser -eq "edge") { $bname = "Edge" }
 
   $card = "The graphics card " + $gpu + " has " + $vram + " MB"
@@ -117,7 +168,7 @@ function Assess {
   elseif ($vram -eq 0 -and $looked -ne "pretend") { $why = "The NVIDIA graphics card's memory could not be read, so the kit's AI server starts." }
   elseif ($chat.Count -eq 0) { $why = $card + ", but there is no chat model in the models folder, so the kit's AI server starts." }
   elseif ($fits -eq "none") { $why = $card + " and no model in the models folder fits in it, so the kit's AI server starts with the larger model." }
-  elseif ($browser -eq "none") { $why = $card + ", room for " + $fits + ", but neither Chrome nor Edge is installed, so the kit's AI server starts." }
+  elseif ($browser -eq "none") { $why = $card + ", room for " + $fits + ", but neither Chrome nor Edge was found, so the kit's AI server starts." }
   else { $engine = "builtin"; $why = $card + ", room for " + $fits + ", so Lantern's built-in engine runs it in " + $bname + " and no AI server is started." }
 
   Say "ENGINE" $engine
@@ -125,6 +176,8 @@ function Assess {
   Say "VRAM_MB" ([string]$vram)
   Say "FITS" $fits
   Say "BROWSER" $browser
+  Say "BROWSER_EXE" $bexe
+  Say "BROWSER_SAYS" $bsays
   Say "WHY" $why
 }
 

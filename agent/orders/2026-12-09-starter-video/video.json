@@ -1,0 +1,80 @@
+{
+ "found": {
+  "A": "REPRODUCED in headless Chromium with the File System Access API removed (as Firefox): a 12 s video from the start screen (on the Timeline), the Program Monitor played 13 s, then a second video by the Project panel's Import... button and a picture by File > Import. The media ARE added (A.p.media has all three, status 'Imported 1 of 1'), but the Project panel lists only 'Sequence 01 (in Timeline)' -- exactly Adam's screenshot, the first file missing too -- and the page logs 'InvalidStateError: drawImage ... The image source is detached'. Cause: VIDEO_PANELS project().icon() keeps the very ImageBitmap Lantern.video.dec.frame gave it (icons[m.id] = img, src line 69000) and paint() draws it (x.drawImage(im, 0, 0, 48, 27), line 69012); VIDEO_TIMELINE thumb() keeps it the same way (thumbs[key] = img, line 68432) and drawClip draws it (line 68440). VIDEO_DECODE's cache (CACHE_MAX 240, cachePut line 66542; clearCache) closes the least-used picture when full, so after about ten seconds of playing the icon is closed; drawing a closed ImageBitmap throws in every browser (spec: InvalidStateError), so paint() stops at the first media row on every later paint (emit() catches and logs it), and no import after that is ever shown. The Timeline's paint stops at that clip too. Nothing to do with Firefox's missing showOpenFilePicker (the import path is a plain <input type=file>, whose change fires every time: value is reset). Sure: reproduced, and the jsdom test shows the same rows.",
+  "B": "Reasoned from the code and reproduced with a stepped clock in jsdom (97,033 'dropped' after 2,350 frames with waits of 4, 6, 8 and 4 s; Adam saw 103,183 at about 2,600). VIDEO_MONITORS play() tick(), src line 68337: `if (st.busy && last >= 0) st.dropped += Math.abs(f - last) - 1` runs on EVERY screen refresh while a picture is still being drawn, and `last` is not moved until a picture is drawn, so a wait of n frames adds about 60*seconds*n/2 (quadratic), and the frames are added once more when the next picture is drawn. Should read: the frames of the sequence the monitor passed over while playing, each counted once when the next picture is shown (f - lastShown - 1), from nothing at each play start, never more than the frames played.",
+  "C": "Sentences: the 1.24.50 words name the graphics card, which Lantern cannot know: it configured hardwareAcceleration 'no-preference' and the browser chose. Why a decoder that is not starved by the AI gives no picture for 4 s (reasoned, shown with stand-ins; not reproducible here: no GPU, no Firefox): VIDEO_DECODE codecs() keeps EVERY picture the decoder outputs on the way from the sync picture to the wanted one open in d.got until the wanted one comes out (output callback line 66599; they are closed only in take(), line 66625). A hardware decoder has a small fixed pool of output pictures (WebCodecs decoders stall when the page holds their VideoFrames); once Lantern holds them all it can output nothing more. It happens on any seek into a run longer than the pool (a 1 h 38 min screen recording's sync pictures may be seconds apart) AND during playing whenever the monitor falls behind by more than the pool (playing 2560x1348 at half resolution, the next request is many frames on; codecs() then feeds from d.next to the wanted one and keeps all between). The watch (VIDEO_DECODE_WATCH, progress = pictures OUT only, count(d.seen)) then closes it after 4 s and asks prefer-software, which has no such pool, and which must decode the whole run from the sync picture again: the freeze, then the catch-up he saw (the sound clock runs on, so the picture jumps ahead). The stand-in 'pool of 6' decoder reproduces Adam's exact sentence on 1.24.50. So the 1.24.50 rule blamed a decoder Lantern itself had starved (rule 7). Progress must be: a picture given, OR a coded picture taken (fed minus decodeQueueSize rose), OR the file being read; and Lantern must close every picture before the wanted one as it comes out. Other causes that fit less well: Firefox's decoder holding pictures until more input (covered by 'taken is progress'); reading the huge mp4 (reads already stop the clock)."
+ },
+ "spec": "A (order a1). A picture a panel keeps must stay drawable whatever the decode cache does: VIDEO_PANELS' Project icon and VIDEO_TIMELINE's clip thumbnail each keep their OWN copy (draw the ImageBitmap that Lantern.video.dec.frame resolves with into a new canvas of its size at once, inside try/catch, and keep the canvas; never keep the dec.frame object). Every drawImage of a kept picture in these two paints is guarded so one picture that cannot be drawn (closed, 0 x 0) is skipped (and may be asked for again) and never stops the rows or clips after it. Every import (the Import button's input, A.pickImport from File > Import and Ctrl+I, a drop) is listed by name in the Project panel after any amount of playing and after Lantern.video.dec.clearCache(). No change to VIDEO_APP.importFiles is needed. ES5.\n\nB (order b1). In VIDEO_MONITORS play(): st.dropped counts only when a picture is SHOWN: if last >= 0, dropped += max(0, |f - last| - 1); nothing is added on a tick while st.busy (the busy line goes). st.dropped = 0 and the label emptied at play start (as now). The label stays 'N dropped' (whole frames) and '' at 0. Never more than the frames played since play began. Header comment: say what the count is.\n\nC (order c1). Words, exactly (\\u2019 written as an escape; N from the existing secs(): '4 seconds', '1 second', '0.3 seconds'; name = r.name || 'This video'):\n  move to the processor: NAME + ': the browser\\u2019s video decoder gave no picture for ' + N + ', so Lantern now asks it to decode this file on the processor.'\n  both stalled, same time: NAME + ': the browser\\u2019s video decoder gave no picture for ' + N + ', neither as it chose nor on the processor, so it is shown by the browser\\u2019s own video player, whose frames may be a little less exact.'\n  both stalled, different times: NAME + ': the browser\\u2019s video decoder gave no picture, neither as it chose for ' + N1 + ' nor on the processor for ' + N2 + ', so it is shown by the browser\\u2019s own video player, whose frames may be a little less exact.'\n  the processor's decoder cannot be set up: NAME + ': the browser\\u2019s video decoder gave no picture for ' + N + ' and says it cannot decode this file on the processor, so it is shown by the browser\\u2019s own video player, whose frames may be a little less exact.'\nNo sentence names a graphics card, a card or the GPU; the header comment of VIDEO_DECODE_WATCH is mended to say what Lantern knows. Still said at each move (twice at most), said(rt) the sentence now.\nHolding: in VIDEO_DECODE codecs(), the current request's target time is kept on d (e.g. d.want = target, cleared when the request ends); the output callback closes at once every picture whose time is below d.want (marking it seen and counting it as progress) and keeps only the rest; at most the wanted picture and those fed after it (4 in all) are open at once.\nProgress: VIDEO_DECODE counts the coded pictures it has handed to decode() on d (e.g. d.fed++) and the pictures given (d.outs++, instead of the watch counting d.seen's keys every tick); VIDEO_DECODE_WATCH's tick restarts its clock when d.outs rose, OR (d.fed - d.dec.decodeQueueSize) rose (a coded picture was taken), OR a read is under way / ended (as now). A decoder that takes nothing and gives nothing for the limit is closed exactly as in 1.24.50. A working decoder behaves exactly as before (the same pictures, the same number of decoders made). VIDEO_DECODE is over 10,000 characters already: grow it by as few characters as the change needs (about 300).",
+ "create": [],
+ "orders": [
+  {
+   "id": "a1",
+   "title": "A picture a panel keeps stays drawable: every import listed",
+   "goal": "tests/video_import_again.js ends ALL VIDEO IMPORT AGAIN CHECKS PASS and python3 tests/browser/video_import_again.py ends ALL VIDEO IMPORT AGAIN BROWSER CHECKS PASS (about 25 s), with tests/browser/video_tile_e2e.py still passing.",
+   "owns": [
+    "VIDEO_PANELS",
+    "VIDEO_TIMELINE"
+   ],
+   "reads": [
+    "VIDEO_DECODE",
+    "VIDEO_APP",
+    "VIDEO_TILE",
+    "VIDEO_MENUS"
+   ],
+   "after": [],
+   "breaking": [],
+   "notes": "Project panel: project().icon() line ~69000 and paint() drawImage line ~69012. Timeline: thumb() line ~68432 and drawClip line ~68440. Copy the resolved picture into a canvas of its own (V.render.canvas exists, or document.createElement('canvas')) inside try/catch; keep the canvas. Guard each drawImage of a kept picture with try/catch (a failed one: forget it so it is asked again). Keep both modules' size growth small (they are over 2,500 tokens already). ES5, no quote characters in a regex literal."
+  },
+  {
+   "id": "b1",
+   "title": "The dropped count counts frames, once each, per playing",
+   "goal": "tests/video_dropped_count.js ends ALL VIDEO DROPPED COUNT CHECKS PASS; tests/video_decode_stall.js's monitor part still passes.",
+   "owns": [
+    "VIDEO_MONITORS"
+   ],
+   "reads": [
+    "VIDEO_APP",
+    "VIDEO_RENDER"
+   ],
+   "after": [],
+   "breaking": [],
+   "notes": "play() tick(), line ~68337: delete the st.busy line; count once when a picture is shown. Mend the header comment ('the count of dropped frames is shown') to say what is counted. A one- or two-line change."
+  },
+  {
+   "id": "c1",
+   "title": "The decoder watch says what Lantern knows and never closes a decoder at work",
+   "goal": "tests/video_decode_words.js ends ALL VIDEO DECODE WORDS CHECKS PASS, and tests/video_decode_stall.js, tests/review_video_decode_1250.js and tests/review2_video_decode_1250.js still pass (all three were checked against the new words: their checks hold for them).",
+   "owns": [
+    "VIDEO_DECODE",
+    "VIDEO_DECODE_WATCH"
+   ],
+   "reads": [
+    "VIDEO_MEDIA",
+    "VIDEO_MONITORS"
+   ],
+   "after": [],
+   "breaking": [],
+   "notes": "Words: VIDEO_DECODE_WATCH next() and el() (lines ~66772 and ~66780); keep secs(), card()/decLim and the 'at each move' order. Holding: VIDEO_DECODE codecs() reset() output callback (line ~66599) and take() (line ~66625); d.want set when a request starts feeding, cleared in take()/fail(). Progress: d.fed (in feed()'s decode loop) and d.outs (output callback); watch() tick compares d.outs and d.fed - d.dec.decodeQueueSize with its last values; a new d (reset) restarts as now. Remove count(d) over d.seen (it walks every key each tick: 146,000 on a 1 h 38 min file). Do not change limit(), said(), the element path or the once-per-file moves. VIDEO_DECODE is 12,936 characters: grow it as little as the change needs."
+  }
+ ],
+ "probe": "",
+ "tests_to_mend": [
+  "None by its words: each was checked against the new sentences. tests/video_decode_stall.js movedTwice() (/processor/ and not /video player/ in the first, /video player/ in the second, every 'N seconds' the limit), tests/review_video_decode_1250.js sentenceOk() (/for ([0-9.]+) seconds?/, the first match the first limit) and tests/review2_video_decode_1250.js R32/R33 (/neither/ in the second sentence), R34 (/0\\.3 seconds/ and not /2 seconds/), R35 (/1 second\\b/) all hold for them. Only comments in tests/video_decode_stall.js (lines 11-12: '...now decoded by the processor') quote the old words.",
+  "Watch with care after c1 (timing, not words): tests/video_decode_stall.js 'a decoder that takes the pictures but gives none and never finishes a flush' (neverq0: each coded picture taken is now progress, so it is closed some 0.2 s later; its cap is 2 x limit + 1.5 s) and the review replays' neverq0 and stopAfter cases with maxMs."
+ ],
+ "run_all_lines": [
+  "[\"(1.24.51) Video: every import is listed in the Project panel after playing (a picture a panel keeps is its own copy, never the decode cache's, which closes it)\", \"node\", [\"tests/video_import_again.js\"], /ALL VIDEO IMPORT AGAIN CHECKS PASS/, 300000],",
+  "[\"(1.24.51) Video: the Program Monitor's dropped count is the frames passed over, each once, from each play start\", \"node\", [\"tests/video_dropped_count.js\"], /ALL VIDEO DROPPED COUNT CHECKS PASS/, 300000],",
+  "[\"(1.24.51) Video's decoder watch says only what Lantern knows (no graphics card), closes no picture-pool decoder Lantern starved, and counts a coded picture taken as progress\", \"node\", [\"tests/video_decode_words.js\"], /ALL VIDEO DECODE WORDS CHECKS PASS/, 600000],",
+  "[\"(1.24.51) The Video tile in Chromium: a second import after playing is listed (as Adam did it, without the File System Access API)\", \"python3\", [\"tests/browser/video_import_again.py\"], /ALL VIDEO IMPORT AGAIN BROWSER CHECKS PASS/, 600000],"
+ ],
+ "adam": "On the D: stick, after the version is copied to D:\\Lantern\\site and the page opened with ?v=<version>: 1) Firefox, Video tile, New project from video files: the Fusion recording. Press Play and let it run at least 30 s (also try clicking far into the Timeline while playing). Then Import... another video, then File > Import a picture: each should appear in the Project panel by name, and the first file should be listed too. 2) While it plays, read the Program Monitor's counter: it should never pass the frames played (at 25 fps, at most 25 a second of play), and it empties when Play is pressed again. 3) Watch the status line: if it says '...the browser\u2019s video decoder gave no picture for 4 seconds, so Lantern now asks it to decode this file on the processor', tell me where in the file you were and whether you had just clicked or were playing; the hope is that it no longer appears at all, and that the freeze is gone. 4) The same three steps in Chrome (and in Edge if you use it), once with the AI on the built-in engine (graphics card) and once on the server. 5) If it still freezes: Firefox's about:support, the 'Media' section (hardware video decoding) as a screenshot.",
+ "risks": [
+  "C is reasoned, not seen: no GPU and no Firefox here. That a hardware decoder stops when the page holds its pictures is known of Chrome's WebCodecs; Firefox's pool size on Windows is not known. If the freeze remains with c1 in, the next suspect is the screen recording's distance between sync pictures (each seek decodes the whole run; a measure for Adam: ffprobe -select_streams v -show_entries packet=flags of the file).",
+  "Counting a coded picture taken as progress keeps a decoder that takes input but will never give a picture alive until all it was fed is taken (Lantern feeds at most want+30, two at a time): a stall is then said a little later, never not at all; the words test checks it still closes.",
+  "Closing pictures before the wanted one as they come out must not close one a later request in the same run could use: by 1.24.50's own rule such a request starts afresh (d.seen[target]), so none is lost; the stall test's 'five decoders for this sequence' check guards it.",
+  "a1 copies each icon and thumbnail once (a small canvas, 72 and 96 wide): a few kilobytes each; nothing else in the panels changes.",
+  "The Timeline's paint also stopped at the closed thumbnail (the playhead line and later clips undrawn after ~10 s of playing): a1 mends that too; the browser test's last check shows it.",
+  "No instruction in the repository files read went against the lead's message."
+ ]
+}

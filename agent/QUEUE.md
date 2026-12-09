@@ -10,6 +10,19 @@ publishes; Opus workers do the orders inside its session (`LANTERN_LEAD.md`,
 `tools/PLAYBOOK.md`). What is below is still the order of the work; a "lane"
 in it now means a kind of order.
 
+**Done in 1.24.51: Adam's two focus lines of 2026-12-09** (`agent/reports/2026-12-09-1.24.51.md`; the plan
+`agent/orders/2026-12-09-starter-video.json`, the sub-leads' findings in `agent/orders/2026-12-09-starter-video/`).
+Four orders landed. Owed from it:
+- **Adam's try** (`agent/QUESTIONS.md`, 0b): the starter on Windows (never run there), and whether the freeze is gone.
+- **A way to run the kit's Windows scripts before he does.** Twice now a fault that any run would have shown
+  reached his laptop (1.24.48's look for a browser found none on every computer). No PowerShell could be
+  installed in the session (refused). Ask whether a GitHub Actions job on `windows-latest` may run
+  `kit/lantern-engine.ps1 assess` and the `:findbrowser` routine on each push: a workflow file is his to approve.
+- The .bat misses a browser under a folder whose name holds `!` or `%` (the .ps1 finds it): a mend needs the
+  routine read with delayed expansion off.
+- VIDEO_DECODE is 13,500 characters and grew again: its split is an order (the queue's item 2).
+- The orders on VIDEO_MONITORS (the count) and on the panels (their own copies) were not tried by a reviewer.
+
 **Done in 1.24.50: the first cut of the split's first family, and Video's decoder given a time limit**
 (`agent/reports/2026-12-08-1.24.50.md`; the plan `agent/orders/2026-12-08-split.json`, the sub-leads' plans in
 `agent/orders/2026-12-08-split/`). Six orders landed. What is owed from it, in order:
