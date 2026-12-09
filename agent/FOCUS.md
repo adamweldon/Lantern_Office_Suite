@@ -14,7 +14,7 @@ is done it moves the line under "Done" with the version.
 
 ## Focus and improvement (his words, oldest first)
 
-(none open)
+- 2026-12-09: "the start windows bat read that there was no chrome or edge on this computer when both are installed so choose to start the llama server. Lantern started in the firefox browser. The video did load but a long video only plays for a short duration and then all the frames start dropping while playing and the image freezes and stays frozen through starting stopping or scrubbing after that. Not sure if this is a mozilla browser issue since lantern was not opened in chrome or edge" (with the starter's window pasted: 1.24.49 on the E: stick; "The graphics card NVIDIA RTX A5000 Laptop GPU has 16384 MB, room for Qwen3.5-35B-A3B-UD-IQ3_S.gguf, but neither Chrome nor Edge is installed, so the kit's AI server starts."; 63.7 GB memory; the 35B IQ4_XS loaded by the server in 4 min 20 s)
 
 ## New modules or tiles wanted (his words, oldest first)
 
