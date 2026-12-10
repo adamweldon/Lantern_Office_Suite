@@ -14,7 +14,7 @@ is done it moves the line under "Done" with the version.
 
 ## Focus and improvement (his words, oldest first)
 
-(none open)
+- 2026-12-10, in the model-lab chat (the LLM Workbench thread), to its proposal that the lead read a file of the lab's findings each run (`agent/LAB.md`: take its open numbered items as queue items, and write under each what was done): "Yes to adding the focus to the repository with your work where it can align with those goals. So where you need to make changes to a model or to lantern we can use this method to make sure that we are working together productively and efficiently to make lantern work better and more efficiently is the goal of course."
 
 ## New modules or tiles wanted (his words, oldest first)
 
