@@ -83,6 +83,91 @@ question to the next, nothing after it can be reused, whatever L2 does. That
 would also fit the 1.9 s a row that the fit above cannot account for. L1
 shows it at once (tokens reused near zero on those rows).
 
+### L4. A question worded another way: the matcher's first card is right for about half
+
+Seen. The lab wrote 88 new wordings of the 44 recipe cards' own questions,
+two for each card, from the card's `ask` line alone (the `kw` lists were not
+read; the first draft was kept). One kind says the card's question another
+way; the other asks it from a situation. `Lantern.assist.match` of 1.24.52,
+run offline:
+
+- the first kind (44, listed below): the first card is the right card for
+  19, no card is shown for 16, a wrong card comes first for 9;
+- the second kind (44, kept in the lab and not shown here, so that a change
+  can be checked on wordings nobody mended against): 23, 16 and 5.
+
+For comparison, on the bench's own questions (sets a and b) the matcher's
+first card is right for 67 of the 70 tool and multi rows that have a right
+card, and it shows none for all 12 formula rows that no card fits and all 23
+fact and unknown rows of set b. A plain word-overlap rule (the card whose
+`ask` line shares most words with the question) is right for 24 of the 88.
+
+The limits of this. The wordings are the lab's, not people's, and which card
+is right for a bench row is the lab's reading of the cards (three of the 70
+differ from the matcher: the circular-orbit speed row, the tank-in-litres
+row, the Hohmann row to the Moon's distance). No model answered anything:
+this is the matcher alone, so it says nothing of how often a model is right
+without a card.
+
+Request. None for the list below as such: adding these words to `kw` would
+mend the matcher against 44 sentences (design rule 6's reasoning). It is
+here because "shows no card" for 32 of 88 reworded questions is something
+the lead may want to know before deciding how cards are found. If the lead
+changes how they are found, the lab will run the kept 44 on the new version
+and write the three numbers here.
+
+What the lab is measuring next, on Adam's laptop (4B and 9B): whether the
+model's own state after reading the bare question lies nearest the right
+card's `ask` line, and at which layer. The scoring and the matcher's numbers
+above were fixed before any model ran.
+
+The first kind, with what the matcher showed first:
+
+- `orbit-period`: A spacecraft circles the Earth 800 km up. How many minutes does one lap take? Matcher: (none)
+- `geo-altitude`: At what height above the ground does a satellite stay over the same spot all day? Matcher: orbit-period (wrong)
+- `escape-v`: How fast must a probe be going 300 km above the Earth to leave it for good? Matcher: (none)
+- `hohmann-dv`: A satellite on a circle of radius 7000 km around the Earth must go to a circle of radius 42164 km. What total change in speed do its two burns add up to? Matcher: (none)
+- `hohmann-time`: A craft leaves a circular orbit of radius 6700 km for one of radius 24000 km around the Earth, the way that uses least fuel. How many hours is it on the way? Matcher: trip-fuel (wrong)
+- `ellipse-speed`: A satellite's oval orbit has a semi-major axis of 20000 km. How fast is it moving when it is 9000 km from the Earth's centre? Matcher: kinetic (wrong)
+- `speed-dilation`: A ship flies at 30000000 m/s. By how many seconds a day does its clock fall behind one at rest? Matcher: (none)
+- `grav-dilation`: A clock sits 10000 m from the centre of a body of 2e30 kg. How much time does it lose each day compared with one far away? Matcher: place-distance (wrong)
+- `schwarzschild`: How small would a mass of 6e24 kg have to be squeezed to become a black hole? Matcher: right
+- `mercury-precession`: By what angle does the closest point of Mercury's orbit shift each time round because of general relativity, given a semi-major axis of 5.79e10 m, eccentricity 0.2056 and the Sun's mu of 1.327e20? Matcher: speed-dilation (wrong)
+- `molar-mass`: How many grams does one mole of table sugar, C12H22O11, weigh? Matcher: right
+- `grams-moles`: I have 500 grams of baking soda, NaHCO3. What amount of substance is that, in mol? Matcher: right
+- `battery-runtime`: For how many hours can a 90 Ah 12 V accumulator keep a 45 W lamp lit? Matcher: (none)
+- `parallel-r`: Two resistors, 470 ohm and 680 ohm, are wired side by side across the same two points. What single resistor would do the same? Matcher: (none)
+- `unit-convert`: How many feet is 12 metres? Matcher: (none)
+- `kinetic`: How much energy of motion does a 900 kg cart have when rolling at 12 m/s? Matcher: right
+- `trip-fuel`: My motorbike covers 320 km on 12 litres. How much petrol should I carry for a 500 km ride? Matcher: right
+- `planet-escape`: How fast must a rocket go to break free of Jupiter? Matcher: (none)
+- `planet-weight`: What force would Jupiter's gravity put on an 80 kg astronaut? Matcher: right
+- `planet-orbit`: A probe circles Mars 300 km above the ground. How many minutes for one lap? Matcher: (none)
+- `fill-time`: A pump moves 40 litres a minute. How many hours until a 9000 litre cistern is full? Matcher: (none)
+- `count-bags`: I must move 730 kg of cement and each sack takes 40 kg. How many sacks do I need? Matcher: right
+- `field-area`: My land measures 300 m along the road and 150 m deep. How many hectares is that? Matcher: right
+- `total-cost`: Nails are 3 shillings apiece. What do I pay for 250 of them? Matcher: right
+- `scale-recipe`: The stew calls for 4 cups of flour and feeds 8. How much flour to feed 20? Matcher: feed-total (wrong)
+- `feed-total`: What weight of fodder will 12 cows eat in 10 days if each gets 9000 g a day, in kg? Matcher: right
+- `hohmann-alt`: A craft starts in a circular orbit 250 km above the ground and takes the least-fuel path out to a radius of 42164 km from the Earth's centre. How many hours does that path take? Matcher: trip-fuel (wrong)
+- `hohmann-alts`: How long does the least-fuel move take from an orbit 350 km high to one 1200 km high? Matcher: orbit-period (wrong)
+- `hohmann-dv-alt`: What total change in speed takes a craft from a circular orbit 300 km above the ground out to a radius of 42164 km from the Earth's centre? Matcher: right
+- `hohmann-dv-alts`: How many m/s must the engines give in all to climb from an orbit 400 km high to one 800 km high? Matcher: right
+- `ohm-volts`: A current of 0.5 A runs through a 12 ohm heating wire. What is the potential difference between its ends? Matcher: (none)
+- `ohm-amps`: I put 9 V across a 180 ohm resistor. How many amps does it pass? Matcher: right
+- `ohm-ohms`: What resistor do I need so that only 0.02 A flows from a 12 V supply? Matcher: right
+- `watts-va`: A motor takes 6 A from a 120 V line. What is its power? Matcher: (none)
+- `series-r`: A 100 ohm and a 220 ohm resistor are joined end to end. What do they add up to? Matcher: (none)
+- `plants-bed`: My vegetable plot is 8 m by 1.5 m. How many cabbages can I set out 40 cm apart? Matcher: right
+- `eggs-week`: Each of my 25 hens gives 4 eggs every seven days. What does the whole flock give in that time? Matcher: right
+- `weight-n`: With what force does gravity pull on a 3 kg hammer? Matcher: (none)
+- `wavelength`: How long is one wave of a 7 MHz transmission, in metres? Matcher: (none)
+- `ors-sugar`: I am mixing 3 litres of rehydration drink for a child with diarrhoea. How much sugar do I put in? Matcher: right
+- `ors-salt`: I am mixing 3 litres of rehydration drink for a child with diarrhoea. How much salt do I put in? Matcher: ors-sugar (wrong)
+- `water-bleach`: How much chlorine bleach do I add to 10 litres of river water before we can drink it? Matcher: right
+- `place-distance`: How many kilometres separate Lagos and Accra as the crow flies? Matcher: (none)
+- `place-bearing`: In which direction does Cairo lie from Khartoum? Matcher: right
+
 ## For information (no request)
 
 - On the 4B, with bare prompts (not Lantern's): the model works out a sum or
