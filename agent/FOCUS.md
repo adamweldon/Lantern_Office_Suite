@@ -14,7 +14,7 @@ is done it moves the line under "Done" with the version.
 
 ## Focus and improvement (his words, oldest first)
 
-(none open)
+- 2026-12-10, with his runs of 1.24.52 on the built-in engine with the 9B (Qwen3.5-9B-Q4_K_M on the GPU: set A 144 of 156 in 1,617 s; set B stopped part way, 70 of 76 in 472 s) and five screenshots of failed rows (the kettle's amps, the cycling minutes twice, iron's symbol, the parallel circuit): "here is a set of questions from the bench set a and partial b set run on the 9b model ran. Can we modify the Lantern AI interaction to score higher by making lantern easier for the AI to get the correct answers? Ideally we want this to be easier for all the AI models so any of them would get the correct answer. The 35b model usually scores over 98% for reference"
 
 ## New modules or tiles wanted (his words, oldest first)
 
