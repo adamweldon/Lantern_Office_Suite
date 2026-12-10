@@ -1,0 +1,853 @@
+{
+ "about": "Reviewer's cases for order u1 (1.24.52): Lantern.llm.unload() hands the graphics card back. Written by a reviewer who did not write u1; replayed by tests/review_engine_unload_1252.js. Review 2 (the mended u1 of order m1, with p1, t1 and m1's start card spliced in): 18 more cases, marked review 2.",
+ "reference": {
+  "cut": "The AI was unloaded while it was answering, so the reply was stopped.",
+  "read": "The model was unloaded while it was being read.",
+  "free": "The engine is free: its model is off the graphics card and is read again on the next question.",
+  "aside": "The AI is set aside while Video is open. Choose Bring the AI back, or leave Video, to use the AI again.",
+  "gpuPrefix": "echo fontaken��reet loc�ocal(name",
+  "gpuB": "ount seen Brtp�Numberapi accept\r\n\r\nustomHandlermail",
+  "cpuA": "echo fontaken��reet loc�ocal(nameolorLinkrior",
+  "oneModel": 7802268,
+  "oneModelMax": 9750000,
+  "note": "Replies measured on the 1.24.51 page (origin/lantern-1.24.51) with the same questions, max_tokens 12, temperature 0: on the software GPU the first 12 tokens of 'Hello! How are you today?' begin gpuPrefix on a fresh load and after a reload alike (the tokens after differ between a fresh load and a reload on 1.24.51 too: kernel choice is timed); on the CPU the whole reply is cpuA. oneModel: the most a single loaded tiny model held after two questions (7,802,268 bytes)."
+ },
+ "cases": [
+  {
+   "id": "gpu-idle-nothing",
+   "short": "unload with nothing loaded",
+   "setup": "Software-GPU page, the engine started, no model chosen. Lantern.llm.unload().",
+   "data": {
+    "page": "gpu",
+    "steps": [
+     "unload"
+    ]
+   },
+   "right": "Resolves {bytes:0, device:false}; state().held 0; no device destroyed or asked for.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-idle-shared",
+   "short": "two unloads in the same tick share one promise",
+   "setup": "As above, unload() twice in one tick.",
+   "data": {
+    "page": "gpu",
+    "steps": [
+     "unload",
+     "unload"
+    ],
+    "sameTick": true
+   },
+   "right": "The two calls return the same promise.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-chosen-not-read",
+   "short": "a model chosen with preload off holds nothing",
+   "setup": "Store ai.webgpu.preload false; loadFiles([tiny]).",
+   "data": {
+    "page": "gpu",
+    "preload": false,
+    "steps": [
+     "loadFiles tiny"
+    ]
+   },
+   "right": "held 0, nothing alive by the test's count, weights false, model tiny-qwen.gguf.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-read-10",
+   "short": "unload at the first progress call at 10% or more of the weights read",
+   "setup": "warm(onRead); in onRead at the first d/t >= 0.1 (d<t) call unload().",
+   "data": {
+    "page": "gpu",
+    "steps": [
+     "warm",
+     "unload when d/t>=0.1"
+    ]
+   },
+   "right": "warm rejects 'The model was unloaded while it was being read.'; unload resolves {bytes>0, device:true}; held 0, nothing alive, weights false, busy false, reading null; one device destroyed.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-read-90",
+   "short": "unload at 90% of the weights read",
+   "setup": "As gpu-read-10 at d/t >= 0.9.",
+   "data": {
+    "page": "gpu",
+    "steps": [
+     "warm",
+     "unload when d/t>=0.9"
+    ]
+   },
+   "right": "As gpu-read-10.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-read-done",
+   "short": "unload at the call that says the read is done (before tuning)",
+   "setup": "As gpu-read-10 at d >= t (progress has set weights true).",
+   "data": {
+    "page": "gpu",
+    "steps": [
+     "warm",
+     "unload when d>=t"
+    ]
+   },
+   "right": "As gpu-read-10: weights false after, the tuned runner destroyed, not cached.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-warm-unload-same-tick",
+   "short": "warm() then unload() in the same tick (bringBack then setAside, or a load then Video)",
+   "setup": "Model chosen, preload off, nothing read. M.warm(); M.unload(); in one tick; wait for both.",
+   "data": {
+    "page": "gpu",
+    "steps": [
+     "warm",
+     "unload"
+    ],
+    "sameTick": true
+   },
+   "right": "After unload resolves and warm settles: either warm rejected (nothing read), or the model is on the live device: weights true only with held > 0 equal to what is alive.",
+   "candidate": "Review 1 found this wrong: Unload resolved {bytes:0, device:true} while warm went on reading onto the device being destroyed; warm resolved; state() then said weights true, msg 'Ready: tiny-qwen.gguf is on the GPU.' with held 0 and nothing alive: the cached runner lives on the destroyed device. Cause: the action called before unload registers LLM_LANTERN.running only after a microtask (unload saw none), and dropRunnersNow allows reads again before gpuRelease has swapped the device. Review 2 (mended): right on three runs.",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-warm-unload-same-tick-ask",
+   "short": "a question after that same-tick pair is answered",
+   "setup": "Right after gpu-warm-unload-same-tick: ask 'Hello!' (4 tokens).",
+   "data": {
+    "page": "gpu",
+    "steps": [
+     "ask Hello! 4"
+    ]
+   },
+   "right": "An answer (the model read again if it is not on the card).",
+   "candidate": "Review 1 found this wrong: Rejected 'The GPU connection was lost.' and so does every later question until another unload (seen: two in a row). Review 2 (mended): right on three runs.",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-recover-unload",
+   "short": "an unload after that frees everything",
+   "setup": "unload() again.",
+   "data": {
+    "page": "gpu",
+    "steps": [
+     "unload"
+    ]
+   },
+   "right": "held 0, nothing alive, weights false.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-video-aside-held0",
+   "short": "Video open: setAside('video') then bringBack ten times",
+   "setup": "location.hash '#video'; 10 times: await Lantern.resources.setAside('video'), read state, ask a question, bringBack(), hash '#video' again. Preload off.",
+   "data": {
+    "page": "gpu",
+    "hash": "#video",
+    "repeat": 10,
+    "preload": false
+   },
+   "right": "Each setAside resolves with the set-aside sentence, asideFor 'video', held 0 and nothing alive.",
+   "candidate": "Reference sentence brought up to p1's change (no claim that the card is free); held 0 and nothing alive each time, as before.",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-video-aside-refuses",
+   "short": "while set aside a question is refused with a true sentence",
+   "setup": "In each cycle above, Lantern.ai.complete while aside.",
+   "data": {
+    "page": "gpu"
+   },
+   "right": "Rejects at once with the set-aside sentence (no hang).",
+   "candidate": "Refused at once with p1's set-aside sentence.",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-video-no-growth",
+   "short": "ten cycles leak nothing",
+   "setup": "Counted over the ten cycles: devices asked for, Lantern.llm.onChange registrations, JS heap (performance.memory).",
+   "data": {
+    "page": "gpu"
+   },
+   "right": "No device asked for, at most one onChange registration, heap growth under 4 MB, the chosen model kept (bringBack needs no choosing again).",
+   "candidate": "No device asked for (nothing made while preload was off), 0 onChange registrations, heap growth under 4 MB.",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-back-answers",
+   "short": "an unload under way, the engine brought back and a question asked meanwhile",
+   "setup": "Preload on, model chosen. In one tick: unload(), warm(), ask 'Hello! How are you today?' (12 tokens). Then ask 'Name three colours.' (12).",
+   "data": {
+    "page": "gpu",
+    "preload": true,
+    "steps": [
+     "unload",
+     "warm",
+     "ask"
+    ],
+    "sameTick": true
+   },
+   "right": "All resolve; the replies are 1.24.51's (prefix and whole, see reference).",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-back-one-model",
+   "short": "...and the card holds the model once",
+   "setup": "After gpu-back-answers: state().held and the test's count.",
+   "data": {
+    "page": "gpu"
+   },
+   "right": "held equals what is alive and is one model's worth (<= 9,750,000 bytes; one model held 7,802,268 after two questions).",
+   "candidate": "Review 1 found this wrong: held 15,131,736 = what was alive: the model read twice onto the card (two runners; one never cached). getRunner checks runnerCacheState.gpu, then awaits gpuInit() before setting it, so two callers released together by llmReleaseWait (the warm of bringBack and a waiting question) both read. The race was in 1.24.51 (warm and ask in one tick read twice there too, and its unload left one copy behind); u1's unload now frees both, but its wait releases the callers together, so it happens on every unload with a question waiting and preload on. A 35B read twice cannot fit a 16 GB card. Review 2 (mended): right on three runs.",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-lost-state",
+   "short": "the browser takes the device (loss not asked for)",
+   "setup": "Device's lost promise resolved by the test with reason 'unknown' after destroying it from outside.",
+   "data": {
+    "page": "gpu",
+    "steps": [
+     "lose device"
+    ]
+   },
+   "right": "state(): gpu false, held 0, error names the loss; nothing throws.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-lost-ask",
+   "short": "a question after the loss",
+   "setup": "Ask 'Hello!' (4), wait at most 30 s.",
+   "data": {
+    "page": "gpu"
+   },
+   "right": "Settles (no hang) with a true sentence about the loss (reading the model again on a new device would be better; 1.24.51 did not either).",
+   "candidate": "Rejects 'The GPU connection was lost: test: the browser took the device.' and does not read the model again on a new device by itself (the cached runner stays on the lost device until an unload); same as 1.24.51, not in u1's contract.",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-lost-unload",
+   "short": "unload after the loss",
+   "setup": "unload().",
+   "data": {
+    "page": "gpu"
+   },
+   "right": "Resolves; held 0, nothing alive, weights false.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-held-every-poll",
+   "short": "held is the bytes alive at every moment",
+   "setup": "Every 3 ms through the whole GPU page, Lantern.llm.state().held compared with the test's own count of bytes of buffers alive on live devices (createBuffer and destroy wrapped on the prototypes before the page ran).",
+   "data": {
+    "page": "gpu",
+    "pollMs": 3
+   },
+   "right": "Always a finite number >= 0 and equal to the count; never 0 while a buffer is alive.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "gpu-no-errors",
+   "short": "no uncaught error, unhandled rejection or WebGPU destroyed-buffer message",
+   "setup": "Whole GPU page.",
+   "data": {
+    "page": "gpu"
+   },
+   "right": "None.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-state-no-webgpu",
+   "short": "state() with no WebGPU",
+   "setup": "navigator.gpu removed before the page ran.",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "state() does not throw; gpu false, held 0, freed null.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-unload-no-webgpu",
+   "short": "unload() with no WebGPU, twice in a tick",
+   "setup": "As above.",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "No throw; same promise; resolves {bytes:0, device:false}; freed {bytes:0, device:false}.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-load-then-unload-same-tick",
+   "short": "loadFiles() then unload() in the same tick",
+   "setup": "Preload on (the CPU engine reads the weights when chosen). M.loadFiles([tiny]); M.unload(); in one tick.",
+   "data": {
+    "page": "cpu",
+    "preload": true,
+    "steps": [
+     "loadFiles tiny",
+     "unload"
+    ],
+    "sameTick": true
+   },
+   "right": "Once unload has resolved the model is not read afterwards: loadFiles rejects, or ends with weights false.",
+   "candidate": "Review 1 found this wrong: Unload resolved {bytes:0, device:false} at once (busy true at that moment) and loadFiles then read the model: weights true, 'Ready: tiny-qwen.gguf is on the CPU.' after the engine-is-free sentence. On the GPU the same order put the model on the new device after the unload (seen in exploration, held 7,446,204 after). Review 2 (mended): right on three runs.",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-answer-as-1.24.51",
+   "short": "the CPU engine's reply is 1.24.51's",
+   "setup": "Warm, ask 'Hello! How are you today?' (12 tokens).",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "Exactly the reference cpuA.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-cut-long",
+   "short": "unload in the middle of a long reply",
+   "setup": "Ask (300 tokens, onText counts chunks); a second question asked behind it; after 3 chunks unload().",
+   "data": {
+    "page": "cpu",
+    "steps": [
+     "ask 300",
+     "ask 12",
+     "after 3 chunks unload"
+    ]
+   },
+   "right": "The first rejects with 'The AI was unloaded while it was answering, so the reply was stopped.'",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-cut-queued",
+   "short": "the question waiting behind it",
+   "setup": "As above.",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "Rejects with the same sentence; never an answer.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-cut-clean",
+   "short": "the state after",
+   "setup": "As above.",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "weights false, busy false, msg the engine-is-free sentence.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-after-cut-same",
+   "short": "the same question afterwards",
+   "setup": "Ask 'Hello! How are you today?' (12).",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "The model is read again by itself and the reply is exactly cpuA.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-own-abort",
+   "short": "the caller's own AbortSignal, no unload",
+   "setup": "Ask (300) with signal; abort after 3 chunks.",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "AbortError 'The reply was stopped.' as before u1.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-own-abort-with-unload",
+   "short": "the caller aborts in the same tick as an unload",
+   "setup": "Ask (300) with signal; after 3 chunks unload() then abort().",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "The caller's AbortError (its own stop stays its own); unload resolves.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-llm-chat-cut",
+   "short": "Lantern.llm.chat in the middle of a reply",
+   "setup": "M.chat({messages, max_tokens 300}, {onText}); after 3 chunks unload().",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "Rejects with the answering sentence.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-one-tick",
+   "short": "asked, one timer tick, unloaded (three times)",
+   "setup": "warm; ask 'Hello!' (50); await setTimeout 0; unload().",
+   "data": {
+    "page": "cpu",
+    "repeat": 3
+   },
+   "right": "Each rejects with the answering sentence.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-ask-unload-same-tick",
+   "short": "asked and unloaded in the same tick, model loaded",
+   "setup": "warm; ask 'Hello!' (50); unload(); in one tick.",
+   "data": {
+    "page": "cpu",
+    "sameTick": true
+   },
+   "right": "The question was started before the unload: it rejects with 'The AI was unloaded while it was answering, so the reply was stopped.'",
+   "candidate": "Review 1 found this wrong: Rejected 'The model was unloaded while it was being read.': the model was loaded and nothing was being read; the spec's sentence for a reply started before the unload is the answering one. Review 2 (mended): right on three runs.",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-asked-during-unload",
+   "short": "a question asked while an unload is under way",
+   "setup": "warm; unload(); ask (12) in the same tick, after it.",
+   "data": {
+    "page": "cpu",
+    "sameTick": true
+   },
+   "right": "The unload resolves; the question waits for it, reads the model again and answers exactly cpuA.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-engineone-hold",
+   "short": "unload while Lantern.engineOne holds the engine",
+   "setup": "engineOne.hold(true, 'Held by the review.'); unload(); ask; hold(false).",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "Unload resolves (never blocked); the question is refused with the hold's sentence.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-kept-after-unload",
+   "short": "what an unload keeps",
+   "setup": "After unload: state().model, Lantern.ai.resolve(), contexts().",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "Model still tiny-qwen.gguf (bringBack loads it with no choosing), resolve 'webgpu', contexts listed.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-setcontext-after-unload",
+   "short": "setContext after an unload",
+   "setup": "Preload off; setContext(2048).",
+   "data": {
+    "page": "cpu",
+    "preload": false
+   },
+   "right": "Resolves; context 2048; weights false (nothing read).",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-check-after-unload",
+   "short": "check() with files after an unload",
+   "setup": "M.check({files:[tiny]}).",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "Resolves with best tiny-qwen.gguf; model kept; not busy.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-shared-pending",
+   "short": "an unload asked while another is under way",
+   "setup": "warm; p1 = unload(); one microtask; p2 = unload().",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "p2 is p1 (unless p1 had already settled).",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-unload-in-a-row",
+   "short": "unload twice in a row (awaited)",
+   "setup": "unload(); unload().",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "Both resolve {bytes:0}.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-no-errors",
+   "short": "no uncaught error or unhandled rejection",
+   "setup": "Whole CPU page.",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "None.",
+   "candidate": "As the right behaviour (three runs).",
+   "verdict": "right"
+  },
+  {
+   "id": "cpu-order-1",
+   "short": "five calls in one tick: warm, unload, ask, unload, ctx",
+   "setup": "CPU page, tiny model chosen; preload on. The five Lantern.llm calls (ask = Lantern.ai.complete 'Hello! How are you today?', 12 tokens; ctx = setContext(2048); load = loadFiles([tiny]); check = check({files:[tiny]})) made in one tick in this order; each given 10 s; then unload() and the question again.",
+   "data": {
+    "page": "cpu",
+    "order": [
+     "warm",
+     "unload",
+     "ask",
+     "unload",
+     "ctx"
+    ],
+    "limitMs": 10000
+   },
+   "right": "Every call settles within 10 s, resolved or refused with a true sentence (the answering one, the reading one, the reply-stopped one, or a busy refusal); not busy after; the last unload resolves and the question answers exactly cpuA.",
+   "candidate": "As the right behaviour (three runs on the mended candidate).",
+   "verdict": "right",
+   "review": 2
+  },
+  {
+   "id": "cpu-order-2",
+   "short": "five calls in one tick: unload, warm, unload, ask, load",
+   "setup": "CPU page, tiny model chosen; preload off. The five Lantern.llm calls (ask = Lantern.ai.complete 'Hello! How are you today?', 12 tokens; ctx = setContext(2048); load = loadFiles([tiny]); check = check({files:[tiny]})) made in one tick in this order; each given 10 s; then unload() and the question again.",
+   "data": {
+    "page": "cpu",
+    "order": [
+     "unload",
+     "warm",
+     "unload",
+     "ask",
+     "load"
+    ],
+    "limitMs": 10000
+   },
+   "right": "Every call settles within 10 s, resolved or refused with a true sentence (the answering one, the reading one, the reply-stopped one, or a busy refusal); not busy after; the last unload resolves and the question answers exactly cpuA.",
+   "candidate": "As the right behaviour (three runs on the mended candidate).",
+   "verdict": "right",
+   "review": 2
+  },
+  {
+   "id": "cpu-order-3",
+   "short": "five calls in one tick: ask, warm, unload, unload, ask",
+   "setup": "CPU page, tiny model chosen; preload on. The five Lantern.llm calls (ask = Lantern.ai.complete 'Hello! How are you today?', 12 tokens; ctx = setContext(2048); load = loadFiles([tiny]); check = check({files:[tiny]})) made in one tick in this order; each given 10 s; then unload() and the question again.",
+   "data": {
+    "page": "cpu",
+    "order": [
+     "ask",
+     "warm",
+     "unload",
+     "unload",
+     "ask"
+    ],
+    "limitMs": 10000
+   },
+   "right": "Every call settles within 10 s, resolved or refused with a true sentence (the answering one, the reading one, the reply-stopped one, or a busy refusal); not busy after; the last unload resolves and the question answers exactly cpuA.",
+   "candidate": "As the right behaviour (three runs on the mended candidate).",
+   "verdict": "right",
+   "review": 2
+  },
+  {
+   "id": "cpu-order-4",
+   "short": "five calls in one tick: load, unload, warm, ask, unload",
+   "setup": "CPU page, tiny model chosen; preload off. The five Lantern.llm calls (ask = Lantern.ai.complete 'Hello! How are you today?', 12 tokens; ctx = setContext(2048); load = loadFiles([tiny]); check = check({files:[tiny]})) made in one tick in this order; each given 10 s; then unload() and the question again.",
+   "data": {
+    "page": "cpu",
+    "order": [
+     "load",
+     "unload",
+     "warm",
+     "ask",
+     "unload"
+    ],
+    "limitMs": 10000
+   },
+   "right": "Every call settles within 10 s, resolved or refused with a true sentence (the answering one, the reading one, the reply-stopped one, or a busy refusal); not busy after; the last unload resolves and the question answers exactly cpuA.",
+   "candidate": "As the right behaviour (three runs on the mended candidate).",
+   "verdict": "right",
+   "review": 2
+  },
+  {
+   "id": "cpu-order-5",
+   "short": "five calls in one tick: unload, unload, warm, ctx, ask",
+   "setup": "CPU page, tiny model chosen; preload on. The five Lantern.llm calls (ask = Lantern.ai.complete 'Hello! How are you today?', 12 tokens; ctx = setContext(2048); load = loadFiles([tiny]); check = check({files:[tiny]})) made in one tick in this order; each given 10 s; then unload() and the question again.",
+   "data": {
+    "page": "cpu",
+    "order": [
+     "unload",
+     "unload",
+     "warm",
+     "ctx",
+     "ask"
+    ],
+    "limitMs": 10000
+   },
+   "right": "Every call settles within 10 s, resolved or refused with a true sentence (the answering one, the reading one, the reply-stopped one, or a busy refusal); not busy after; the last unload resolves and the question answers exactly cpuA.",
+   "candidate": "As the right behaviour (three runs on the mended candidate).",
+   "verdict": "right",
+   "review": 2
+  },
+  {
+   "id": "cpu-order-6",
+   "short": "five calls in one tick: check, unload, ask, warm, unload",
+   "setup": "CPU page, tiny model chosen; preload off. The five Lantern.llm calls (ask = Lantern.ai.complete 'Hello! How are you today?', 12 tokens; ctx = setContext(2048); load = loadFiles([tiny]); check = check({files:[tiny]})) made in one tick in this order; each given 10 s; then unload() and the question again.",
+   "data": {
+    "page": "cpu",
+    "order": [
+     "check",
+     "unload",
+     "ask",
+     "warm",
+     "unload"
+    ],
+    "limitMs": 10000
+   },
+   "right": "Every call settles within 10 s, resolved or refused with a true sentence (the answering one, the reading one, the reply-stopped one, or a busy refusal); not busy after; the last unload resolves and the question answers exactly cpuA.",
+   "candidate": "As the right behaviour (three runs on the mended candidate).",
+   "verdict": "right",
+   "review": 2
+  },
+  {
+   "id": "cpu-order-7",
+   "short": "five calls in one tick: warm, ask, ctx, unload, unload",
+   "setup": "CPU page, tiny model chosen; preload on. The five Lantern.llm calls (ask = Lantern.ai.complete 'Hello! How are you today?', 12 tokens; ctx = setContext(2048); load = loadFiles([tiny]); check = check({files:[tiny]})) made in one tick in this order; each given 10 s; then unload() and the question again.",
+   "data": {
+    "page": "cpu",
+    "order": [
+     "warm",
+     "ask",
+     "ctx",
+     "unload",
+     "unload"
+    ],
+    "limitMs": 10000
+   },
+   "right": "Every call settles within 10 s, resolved or refused with a true sentence (the answering one, the reading one, the reply-stopped one, or a busy refusal); not busy after; the last unload resolves and the question answers exactly cpuA.",
+   "candidate": "As the right behaviour (three runs on the mended candidate).",
+   "verdict": "right",
+   "review": 2
+  },
+  {
+   "id": "cpu-unload-in-listener",
+   "short": "an unload called from inside an onChange listener",
+   "setup": "A listener given to Lantern.llm.onChange calls unload() at the first message starting 'Reading the model'; then warm().",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "warm rejects with the reading sentence; the unload resolves; weights false, not busy; the question after answers cpuA.",
+   "candidate": "As the right behaviour (three runs on the mended candidate).",
+   "verdict": "right",
+   "review": 2
+  },
+  {
+   "id": "cpu-actions-that-throw",
+   "short": "actions that throw leave nothing registered",
+   "setup": "loadFiles of an object whose length getter throws 'bad files'; use('nope.gguf'); warm(onRead) whose onRead throws 'my onRead failed'; then unload() and warm(), each given 10 s.",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "Each rejects with its own error; the unload after resolves (nothing left for it to wait on); the warm after reads the model.",
+   "candidate": "As the right behaviour (three runs on the mended candidate).",
+   "verdict": "right",
+   "review": 2
+  },
+  {
+   "id": "cpu-abort-while-waiting",
+   "short": "a question asked during an unload, its caller stops it while the unload runs",
+   "setup": "unload(); ask with a signal; abort() in the same tick.",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "The question settles with the caller's AbortError; the unload resolves; a later unload resolves; the question after answers cpuA.",
+   "candidate": "As the right behaviour (three runs on the mended candidate).",
+   "verdict": "right",
+   "review": 2
+  },
+  {
+   "id": "cpu-abort-during-unload",
+   "short": "a question asked before an unload, its caller stops it while the unload runs",
+   "setup": "warm; ask 300 tokens with a signal; after 2 chunks unload(), one timer tick, abort().",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "The question settles (answering sentence or AbortError); both unloads resolve.",
+   "candidate": "As the right behaviour (three runs on the mended candidate).",
+   "verdict": "right",
+   "review": 2
+  },
+  {
+   "id": "cpu-shared-read-stopped",
+   "short": "one read shared by warm and a question, stopped by an unload in the same tick",
+   "setup": "Unloaded; warm(); ask; unload(); in one tick.",
+   "data": {
+    "page": "cpu"
+   },
+   "right": "warm rejects with the reading sentence, the question with the answering sentence; the unload resolves; the next question answers cpuA.",
+   "candidate": "As the right behaviour (three runs on the mended candidate).",
+   "verdict": "right",
+   "review": 2
+  },
+  {
+   "id": "cpu-unload-chained-action-waiting",
+   "short": "an unload chained on another, with an action called while the first runs",
+   "setup": "u1 = unload(); u1.then(() => unload()); warm(); in one tick. Each given 10 s; one more unload given 5 s.",
+   "data": {
+    "page": "cpu",
+    "sameTick": true,
+    "steps": [
+     "u1 = unload()",
+     "u1.then(unload)",
+     "warm()"
+    ]
+   },
+   "right": "warm settles (it waits for the first unload, then for the second, or the second waits for it, not both); the second unload and any later unload resolve.",
+   "candidate": "Deadlock: u1 resolved; warm never settled, the chained unload never settled, and a later unload() also never settled (nor would any action or question). The warm was registered in llmReleaseActs when called; the second unload, started by u1's then before the warm's wait resumed, waits for the warm, and the warm (llmReleaseWait) waits for the second unload. The engine stays stuck until the page is reloaded.",
+   "verdict": "wrong",
+   "review": 2
+  },
+  {
+   "id": "gpu-shared-read-fails",
+   "short": "two readers share one read and the read fails",
+   "setup": "Preload off, model chosen. The page's 50th next GPUBuffer throws 'test: out of memory on the card' (createBuffer wrapped before the page ran). warm() and a question in one tick.",
+   "data": {
+    "page": "gpu",
+    "failAtBuffer": 50
+   },
+   "right": "Both reject with the card's own error; held 0 and nothing alive; weights false; not busy.",
+   "candidate": "As the right behaviour (three runs on the mended candidate).",
+   "verdict": "right",
+   "review": 2
+  },
+  {
+   "id": "gpu-shared-read-fails-clean",
+   "short": "...and the cache is left clean",
+   "setup": "warm() again, unload at its first progress >= 10%.",
+   "data": {
+    "page": "gpu"
+   },
+   "right": "A new read starts (it is stopped with the reading sentence and the unload frees bytes > 0): the failed promise was not kept.",
+   "candidate": "As the right behaviour (three runs on the mended candidate).",
+   "verdict": "right",
+   "review": 2
+  },
+  {
+   "id": "start-unload-reading-files",
+   "short": "the start at open, unloaded while it reads the models folder",
+   "setup": "Stand-in models folder already allowed, page opened ?engine=builtin&model=tiny-b.gguf; unload() from an onChange listener at the first message starting 'Reading the model files'.",
+   "data": {
+    "page": "start",
+    "at": "^Reading the model files"
+   },
+   "right": "The unload resolves within 30 s; held 0, nothing alive, weights false, not busy, tiny-b.gguf kept as the model; no uncaught error.",
+   "candidate": "As the right behaviour (three runs on the mended candidate).",
+   "verdict": "right",
+   "review": 2
+  },
+  {
+   "id": "start-unload-reading-weights",
+   "short": "the start at open, unloaded while it reads the weights onto the GPU",
+   "setup": "As above at the first message starting 'Reading the model onto'.",
+   "data": {
+    "page": "start",
+    "at": "^Reading the model onto"
+   },
+   "right": "As above.",
+   "candidate": "As the right behaviour (three runs on the mended candidate).",
+   "verdict": "right",
+   "review": 2
+  },
+  {
+   "id": "start-startup-after-unload",
+   "short": "startup() after the start was unloaded",
+   "setup": "After start-unload-reading-weights: Lantern.llm.startup().",
+   "data": {
+    "page": "start"
+   },
+   "right": "Not 'loaded' while the weights are not read (the contract: 'loaded' = a chat model is loaded and its weights read).",
+   "candidate": "startup() returned {state:'loaded', asked:'tiny-b.gguf', why:'tiny-b.gguf is loaded.'} with weights false, held 0 and the start's read stopped (llmStartup counts a chosen model that is not busy as loaded).",
+   "verdict": "wrong",
+   "review": 2
+  }
+ ],
+ "orders": [
+  [
+   "warm",
+   "unload",
+   "ask",
+   "unload",
+   "ctx"
+  ],
+  [
+   "unload",
+   "warm",
+   "unload",
+   "ask",
+   "load"
+  ],
+  [
+   "ask",
+   "warm",
+   "unload",
+   "unload",
+   "ask"
+  ],
+  [
+   "load",
+   "unload",
+   "warm",
+   "ask",
+   "unload"
+  ],
+  [
+   "unload",
+   "unload",
+   "warm",
+   "ctx",
+   "ask"
+  ],
+  [
+   "check",
+   "unload",
+   "ask",
+   "warm",
+   "unload"
+  ],
+  [
+   "warm",
+   "ask",
+   "ctx",
+   "unload",
+   "unload"
+  ]
+ ]
+}

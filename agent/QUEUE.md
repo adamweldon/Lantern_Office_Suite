@@ -10,6 +10,27 @@ publishes; Opus workers do the orders inside its session (`LANTERN_LEAD.md`,
 `tools/PLAYBOOK.md`). What is below is still the order of the work; a "lane"
 in it now means a kind of order.
 
+**Done in 1.24.52: Adam's focus lines of 2026-12-09 on the card's memory, the card and the model at start**
+(`agent/reports/2026-12-09-1.24.52.md`; the plan `agent/orders/2026-12-09-unload-card.json`, the sub-leads'
+findings in `agent/orders/2026-12-09-unload-card/`). Four orders landed. Owed from it:
+- **Adam's try** (`agent/QUESTIONS.md`, 0c): Task Manager after setting the AI aside; whether the model loads
+  at open; a run of set A with the new clock.
+- **Lantern's own reader of the library's files** (his line under "New modules or tiles wanted", open). First
+  read his next run's `summary.libraryTime`: if the library's part is small beside the model's, say so before
+  building. Then a plan by a sub-lead: the ZIM format read in pieces from a folder a person grants (as the
+  models are), articles by title first; the full-text index inside the file is the hard part and may stay with
+  the Kiwix server. What the library asks today, per question: up to about 17 title lookups and 5 full-text
+  searches a book, one after another, then up to 10 whole articles fetched and parsed: fewer and parallel
+  requests may save more than a new reader, and need no new module.
+- The probe has no area for the unload or the start (the sub-leads wrote the lines; a new baseline was not taken).
+- The chip, the start card and the bench's clock were not tried by a reviewer.
+- `ONE_STARTER_SPEC.md` now names FITSQ and `&model=`; the .ps1's test of a model's name should use `-cmatch`.
+- **Video decodes a run of pictures twice when the wanted one is late** (found by the reviewer while steadying a
+  test, 2026-12-09): the feed loop can run 30 pictures past the wanted one and flush, and the next request then
+  starts again from the sync picture with a new decoder (35 more coded pictures in the case measured). Wasted work
+  on a slow computer: an order on VIDEO_DECODE, after its split.
+- tools/bench_headless.py keeps the new time fields in its files but does not print them in the job's log.
+
 **Done in 1.24.51: Adam's two focus lines of 2026-12-09** (`agent/reports/2026-12-09-1.24.51.md`; the plan
 `agent/orders/2026-12-09-starter-video.json`, the sub-leads' findings in `agent/orders/2026-12-09-starter-video/`).
 Four orders landed. Owed from it:

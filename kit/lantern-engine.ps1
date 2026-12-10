@@ -10,6 +10,9 @@
 #     GPU=<name>|none         the NVIDIA card with the most memory (nvidia-smi)
 #     VRAM_MB=<n>             its memory in MB (0 when none); LANTERN_VRAM_MB=<n> pretends (tests)
 #     FITS=<file name>|none   the largest chat model (.gguf, mmproj-* left out) no bigger than that
+#     FITSQ=<file name>|      FITS again when it is a plain name (letters, digits, . _ - only, ending
+#                             .gguf), else empty: start-lantern.bat puts it in the page's address
+#                             (&model=<it>, 1.24.52); nothing a URL or cmd.exe reads specially
 #     BROWSER=chrome|edge|none
 #     BROWSER_EXE=<path>|none the browser's program file, found to be there (1.24.51): the
 #                             registry's App Paths (reg.exe, 64- and 32-bit views), else the usual
@@ -175,6 +178,9 @@ function Assess {
   Say "GPU" $gpu
   Say "VRAM_MB" ([string]$vram)
   Say "FITS" $fits
+  $fitsq = ""
+  if ($fits -match '^[A-Za-z0-9._-]+\.gguf$') { $fitsq = $fits }
+  Say "FITSQ" $fitsq
   Say "BROWSER" $browser
   Say "BROWSER_EXE" $bexe
   Say "BROWSER_SAYS" $bsays

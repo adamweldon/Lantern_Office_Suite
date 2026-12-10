@@ -3,6 +3,17 @@
 Only what he alone can answer. Newest first. Remove a question when he has
 answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
 
+0c. **1.24.52 (2026-12-09): what only your laptop can show.** (1) Double-click Start Lantern (Windows).bat.
+   Does the AI load by itself this time? If a small card at the lower left says "Load the AI: Qwen3.5-35B-...
+   (the starter chose it)", one tap should load it: which of the two happened, the first time and the second
+   time you start it? (2) With the model loaded, open Task Manager's GPU page, then open Video and choose "Set
+   the AI aside while I use this". Does Dedicated GPU memory fall, and how far, within a minute? The line in
+   the top bar should say "The AI is set aside while Video is open." and, if the engine let go of everything,
+   "Its model is off the graphics card.": what does it say? (3) The x on that line should close it and leave
+   the AI aside; leaving Video should bring the AI back. (4) A full run of set A as before: its file now holds
+   where each encyclopedia question's time went; attach it and I will read whether the library or the model is
+   the slow part, which decides how much a built-in reader of the library's files would save.
+   (5) How the line and the new card look is yours to judge.
 0b. **1.24.51 (2026-12-09): four things only your laptop can show.** (1) Double-click Start Lantern
    (Windows).bat: the window should say "... so Lantern's built-in engine runs it in Chrome and no AI server is
    started." and "Chrome found: C:\Program Files\Google\Chrome\Application\chrome.exe (the registry's App

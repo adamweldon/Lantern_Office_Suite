@@ -60,13 +60,13 @@ if not "%MODEL%"=="" set "AUTO="
 if defined FORCE set "AUTO="
 rem (1.24.48) Which engine. The page: Lantern_Office_Suite.html in the Lantern folder (kit\..).
 for %%P in ("%DIR%..\Lantern_Office_Suite.html") do set "PAGE=%%~fP"
-rem Left by the builtin path just before it stops the kit's AI server: the server's window then
-rem ends by itself.
+rem Left by the builtin path just before it stops the kit's AI server: its window then ends.
 set "SWITCHED=%TEMP%\lantern-engine-switch.flag"
-rem auto gives way to a person's own words: share, a model word or MODEL ask for the kit's AI server
+rem auto gives way to a person's words: share, a model word or MODEL ask for the kit's server
 if /I "!ENGINE!"=="auto" if "!HOST!"=="0.0.0.0" set "ENGINE=server"
 if /I "!ENGINE!"=="auto" if defined FORCE set "ENGINE=server"
 if /I "!ENGINE!"=="auto" if defined MODEL set "ENGINE=server"
+set "AFITSQ="
 if /I not "!ENGINE!"=="auto" goto engine_chosen
 set "AENGINE=server"
 set "ABROWSER=none"
@@ -77,6 +77,7 @@ if exist "%DIR%lantern-engine.ps1" for /f "usebackq tokens=1,* delims==" %%a in 
   if /I "%%a"=="ENGINE" set "AENGINE=%%b"
   if /I "%%a"=="BROWSER" set "ABROWSER=%%b"
   if /I "%%a"=="WHY" set "AWHY=%%b"
+  if /I "%%a"=="FITSQ" set "AFITSQ=%%b"
   if /I "%%a"=="BROWSER_SAYS" set "ABSAYS=%%b"
 )
 if defined AWHY echo !AWHY!
@@ -195,7 +196,7 @@ if "!PORTSAY:~0,5!"=="PORT=" (
   set "PORT=!PORTSAY:~5!"
 )
 title Lantern AI server - close this window to stop it
-rem A server window of the 1.24.47 kit, left open
+rem An old server window
 if exist "%TEMP%\lantern-engine-switch.flag" goto server_switched
 if not defined SWITCHED goto server_old_window
 rem ... reads this file on from byte 10496 once its AI server has ended. That byte must stay the
@@ -323,9 +324,14 @@ powershell -NoProfile -Command "for($i=0;$i -lt 40;$i++){ try { $c=New-Object Ne
 echo Library: !ZIMS! ^(http://127.0.0.1:!LIBRARY_PORT!/^)
 set "LIBQ=&library=local"
 :builtin_open
-rem (3) the page, as a file address: Chrome, else Edge, else the default browser
+rem (3) the page, as a file address: Chrome, else Edge, else the default browser. With the
+rem model assess found to fit the graphics card (FITSQ: a plain file name of letters, digits,
+rem dots, underscores and hyphens only) the page is told which one, as model= in its address
+rem (1.24.52): it then loads that one. Nothing in it is read specially by cmd or the address.
+set "MODELQ="
+if defined AFITSQ set "MODELQ=&model=!AFITSQ!"
 set "URL=!PAGE:\=/!"
-set "URL=file:///!URL: =%%20!?engine=builtin!LIBQ!"
+set "URL=file:///!URL: =%%20!?engine=builtin!LIBQ!!MODELQ!"
 if defined NO_BROWSER echo No browser is opened here ^(NO_BROWSER^). Lantern's address: !URL!
 if defined NO_BROWSER goto builtin_end
 echo Opening Lantern: !URL!

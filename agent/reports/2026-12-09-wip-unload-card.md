@@ -1,5 +1,5 @@
-IN PROGRESS since 2026-12-09T22:32Z
+# 2026-12-09: the engine's unload, the set-aside line, the model at start, the library's time (wip)
 
-# 2026-12-09: the engine's unload frees the card; the set-aside card made small; the model the starter chose loaded by the page; where the library's time goes (wip)
-
-The lead is at work on Adam's focus lines of 2026-12-09 (his "yes").
+**Finished in 1.24.52** (`agent/reports/2026-12-09-1.24.52.md`). This branch
+(`wip-2026-12-09-unload-card`) only held the lead's "in progress" line while
+the job ran.

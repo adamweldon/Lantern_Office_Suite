@@ -315,17 +315,20 @@ function traceOf(o, c) {
 // kinds of decoder asked for and configured in their order (repeats of one kind run together), and no more pictures of a closed
 // decoder left unclosed than 1.24.49 left. What the feed loop's timers move (chunks decoded, decoders made, so how often one kind
 // was configured, and the pictures an open decoder still holds ahead of the last request) is held within MARGIN: over it is a fault.
-var MARGIN = (function () { var m = { decoded: 6, instances: 1, liveOpen: 3 }; try { JSON.parse(fs.readFileSync(path.join(ROOT, "tests", "fixtures", "review_video_decode_1250_settled.json"), "utf8")).cases.forEach(function (c) { if (c.id === "T01" && c.settle && c.settle.margin) m = c.settle.margin; }); } catch (e) {} return m; })();
+var MARGIN = (function () { var m = { decoded: 6, instances: 1, liveOpen: 3 }; try { JSON.parse(fs.readFileSync(path.join(ROOT, "tests", "fixtures", "review_video_decode_1250_settled.json"), "utf8")).cases.forEach(function (c) { if (c.id === "T01" && c.settle && c.settle.margin) m = c.settle.margin; if (c.id === "T02" && c.settle && c.settle.notCounted) m.notCounted = c.settle.notCounted; }); } catch (e) {} return m; })();
 function runs(a) { return (a || []).filter(function (x, i) { return i === 0 || a[i - 1] !== x; }); }
 function openOf(o) { return o.picturesOpen - o.unclosedFrames; }
 function traceDiff(a, b, c) {
-  var st = c && SETTLED[c.id], nc = (st && st.settle && st.settle.notCounted) || [], d = [];
+  // settled (T02): a count not counted in any case is said in the settled file, with the spread seen
+  var st = c && SETTLED[c.id], nc = ((st && st.settle && st.settle.notCounted) || []).concat(MARGIN.notCounted || []), d = [];
   if (J(a.results) !== J(b.results)) d.push("pictures " + J(a.results) + " against " + J(b.results));
   if (J(runs(a.configs)) !== J(runs(b.configs))) d.push("decoders configured " + J(a.configs) + " against " + J(b.configs));
   if (J(runs(a.asked)) !== J(runs(b.asked))) d.push("isConfigSupported asked " + J(a.asked) + " against " + J(b.asked));
   if (a.unclosedFrames > b.unclosedFrames) d.push("pictures of a closed decoder left unclosed " + a.unclosedFrames + " against " + b.unclosedFrames);
   if (Math.abs(openOf(a) - openOf(b)) > MARGIN.liveOpen) d.push("pictures still held by an open decoder " + openOf(a) + " against " + openOf(b) + " (margin " + MARGIN.liveOpen + ")");
-  if (nc.indexOf("instances") < 0 && Math.abs(a.instances - b.instances) > MARGIN.instances) d.push("decoders made " + a.instances + " against " + b.instances + " (margin " + MARGIN.instances + ")");
+  // (T02) a request whose feed loop reaches its end flushes, and the next request makes a new decoder: at most one more a request after the first
+  var mi = Math.max(MARGIN.instances, ((c && c.steps) || []).filter(function (s) { return s.f != null; }).length - 1);
+  if (nc.indexOf("instances") < 0 && Math.abs(a.instances - b.instances) > mi) d.push("decoders made " + a.instances + " against " + b.instances + " (margin " + mi + ")");
   if (nc.indexOf("decoded") < 0 && Math.abs(a.decoded - b.decoded) > MARGIN.decoded) d.push("chunks decoded " + a.decoded + " against " + b.decoded + " (margin " + MARGIN.decoded + ")");
   return d.join("; ");
 }

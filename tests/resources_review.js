@@ -22,6 +22,26 @@ var fs = require("fs"), path = require("path");
 var ROOT = path.join(__dirname, "..");
 var SRC = process.argv[2] || path.join(ROOT, "src", "lantern.inner.html");
 var FIX = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "resources_review1.json"), "utf8"));
+// (mended by the lead's order, 1.24.52: the chip; no claim that the card is free)
+// What the contract now says where a recorded state expected what 1.24.52 withdrew: the settled file's "now", applied
+// at load to the states it names and nowhere else, each change counted and printed. The fixture stays as the reviewer
+// wrote it. A check so changed is held as a real check: SETTLED does not cover it (report()).
+var NOW = (function () { try { return JSON.parse(fs.readFileSync(SETTLED_FILE, "utf8")).now || null; } catch (e) { return null; } })(), nowN = 0, nowMissing = [];
+if (NOW) (NOW.replace || []).forEach(function (r) {
+  r.states.forEach(function (id) {
+    var st = FIX.states.filter(function (x) { return x.id === id; })[0], hit = 0;
+    if (st) (r["in"] ? [r["in"]] : ["steps", "expect"]).forEach(function (k) {
+      (st[k] || []).forEach(function (el, i) {
+        var s = JSON.stringify(el);
+        if (s.indexOf(r.was) < 0) return;
+        var n = JSON.parse(s.split(r.was).join(r.is));
+        Object.defineProperty(n, "__now", { value: true });
+        st[k][i] = n; hit++; nowN++;
+      });
+    });
+    if (!hit) nowMissing.push(id + " (" + JSON.stringify(r.was) + ")");
+  });
+});
 var inner = fs.readFileSync(SRC, "utf8");
 var JSM = inner.match(/<script>\n([\s\S]*?)\n<\/script>/);
 var JS = JSM ? JSM[1] : "";
@@ -304,7 +324,7 @@ async function runMod(st) {
 function report(st, c, res, where) {
   var name = st.id + " [" + st.cls + "] " + (c.say || (c.check ? c.check.c : c.c));
   if (res[0]) { passes++; if (VERB) console.log("pass " + name); }
-  else if (SETTLED[st.id]) { settledN++; settledIds[st.id] = true; console.log("SETTLED " + name + " (the lead, RESOURCES_SPEC.md section 8: no longer required)"); }
+  else if (SETTLED[st.id] && !c.__now) { settledN++; settledIds[st.id] = true; console.log("SETTLED " + name + " (the lead, RESOURCES_SPEC.md section 8: no longer required)"); }
   else {
     fails++;
     failedStates[st.id] = st;
@@ -351,7 +371,8 @@ async function runPage(st) {
     report(st, { c: "page conflict(photo)" }, [!!cf && typeof cf.why === "string" && cf.why.indexOf("Photo") >= 0 && cf.why.indexOf(su.model) >= 0, cf], 0);
     var sa = A.w.Lantern.resources.setAside("photo"); await new Promise(function (r) { setTimeout(r, 50); });
     var why = A.w.Lantern.engineOne.why();
-    report(st, { c: "page aside sentence for Photo" }, [why === "The AI is set aside while Photo is open, so the graphics card is free for it. Choose Bring the AI back, or leave Photo, to use the AI again.", why], 1);
+    // (mended by the lead's order, 1.24.52: the chip; no claim that the card is free)
+    report(st, { c: "page aside sentence for Photo" }, [why === "The AI is set aside while Photo is open. Choose Bring the AI back, or leave Photo, to use the AI again.", why], 1);
     A.w.Lantern.resources.bringBack();
     report(st, { c: "page bringBack releases" }, [A.w.Lantern.engineOne.held() === false && A.w.Lantern.engineOne.why() === "", A.w.Lantern.engineOne.why()], 2);
     void sa;
@@ -377,6 +398,9 @@ async function runPage(st) {
     try { if (st.tier === "page") await runPage(st); else await runMod(st); }
     catch (e) { fails++; failedStates[st.id] = st; console.log("FAIL " + st.id + " runner error: " + (e && e.stack || e)); }
   }
+  // (mended by the lead's order, 1.24.52: the chip; no claim that the card is free)
+  if (NOW) console.log("NOW " + nowN + " recorded expectation(s) read as the contract of 1.24.52 says (" + path.basename(SETTLED_FILE) + ", \"now\")");
+  nowMissing.forEach(function (m) { fails++; console.log("FAIL the settled file's \"now\" names a state that holds nothing to change: " + m); });
   var fl = Object.keys(failedStates), byCls = {};
   fl.forEach(function (id) { var c = failedStates[id].cls; byCls[c] = (byCls[c] || 0) + 1; });
   console.log("\n" + states.length + " states, " + (passes + fails) + " checks, " + passes + " passed, " + fails + " failed; states failed: " + fl.length + " " + J(byCls) + "; " + ((Date.now() - t0) / 1000).toFixed(1) + " s");

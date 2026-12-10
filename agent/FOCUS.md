@@ -14,14 +14,18 @@ is done it moves the line under "Done" with the version.
 
 ## Focus and improvement (his words, oldest first)
 
-- 2026-12-09, of his try of 1.24.51 (Chrome, the page opened as a file from E:, the built-in engine with the 35B IQ3_S on the NVIDIA RTX A5000): "the popup never goes away that says bring the ai back. The video memory seems to stay loaded with the ai but there do not appear to be any frames dropping despite this when I load a video and play it now. I also ran a test with the ai loaded on the gpu which ran well with a few missed questions" (his screenshots: the card "The AI is set aside while Video is open, so the graphics card is free for it. [Bring the AI back]" lying over the Program monitor and over the Project panel; Task Manager with the card's dedicated memory at 15.3 of 16.0 GB and its use at 1%; the Project panel listing the imported file; his run of set A kept as `train/runs/lantern-bench-202612092202.json`: 152 of 156 in 1,949 s)
-- 2026-12-09, of 1.24.51 again (Task Manager: the card's dedicated memory at 15.3 of 16.0 GB): "it is still loaded on the nvidia card. I just reopened task manager and it started with the memory still loaded from the AI Chrome opened by itself with lantern and the kiwix server started in its own screen ... but I had to go into the AI tile and load the AI by clicking check and load the best which it did"
+(none open)
 
 ## New modules or tiles wanted (his words, oldest first)
 
 - 2026-12-09: "It seems like we should be able to build our own kiwix server into lantern that accesses the files for wikipedia just like the AI server that we incorporated to save speed as some of the test questions seem to be delayed accessing through the server"
 
 ## Done (the line, and the version that did it)
+
+**1.24.52 did these two lines** (the engine's unload destroys what it put on the card; the set-aside line made small and closable; the model the starter chose loaded at open or one tap away). Not yet shown on his laptop: whether Task Manager's figure falls (`agent/QUESTIONS.md`, 0c). His line under "New modules or tiles wanted" (Lantern's own reader of the library's files) stays open: 1.24.52 did only its first step, the bench's clock.
+
+- 2026-12-09, of his try of 1.24.51 (Chrome, the page opened as a file from E:, the built-in engine with the 35B IQ3_S on the NVIDIA RTX A5000): "the popup never goes away that says bring the ai back. The video memory seems to stay loaded with the ai but there do not appear to be any frames dropping despite this when I load a video and play it now. I also ran a test with the ai loaded on the gpu which ran well with a few missed questions" (his screenshots: the card "The AI is set aside while Video is open, so the graphics card is free for it. [Bring the AI back]" lying over the Program monitor and over the Project panel; Task Manager with the card's dedicated memory at 15.3 of 16.0 GB and its use at 1%; the Project panel listing the imported file; his run of set A kept as `train/runs/lantern-bench-202612092202.json`: 152 of 156 in 1,949 s)
+- 2026-12-09, of 1.24.51 again (Task Manager: the card's dedicated memory at 15.3 of 16.0 GB): "it is still loaded on the nvidia card. I just reopened task manager and it started with the memory still loaded from the AI Chrome opened by itself with lantern and the kiwix server started in its own screen ... but I had to go into the AI tile and load the AI by clicking check and load the best which it did"
 
 **1.24.51 did these two lines** (the starter's look for Chrome and Edge; the second import; the dropped count; the decoder left to work and its sentence). Not yet shown on his laptop: nothing of the starter has run on Windows, and the freeze's cause is a reasoning (`agent/QUESTIONS.md`, 0a).
 

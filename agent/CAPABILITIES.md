@@ -19,6 +19,11 @@ chat "send me the capability list").
 One line each: the date, the version, the tile, what a person can do now, and
 how the AI reaches it ("by hand only" when it cannot yet).
 
+- 2026-12-09, 1.24.52, AI: unloading the built-in engine (and so setting the AI aside for Video) now destroys everything it put on the graphics card, the device included, and the engine says how much it still holds. Not yet seen on a real card: Task Manager has to show it. By hand, and by Lantern when a tile needs the card.
+- 2026-12-09, 1.24.52, AI and Video: while the AI is set aside, one short line in the top bar says so, with "Bring the AI back" and an x that closes it; nothing lies over the tile any more, and it says the model is off the card only when the engine reports that. By hand only.
+- 2026-12-09, 1.24.52, AI: the starter tells the page which model fits the card, and the page loads it at open when the browser still allows the models folder to be read; otherwise one tap on a card shown at once ("Load the AI: ... (the starter chose it)"), not a walk into the AI tile. By hand only.
+- 2026-12-09, 1.24.52, AI: a reply being written when the AI is unloaded now stops with a plain sentence, never a garbled answer, and a model is never read onto the card twice.
+- 2026-12-09, 1.24.52, for whoever builds Lantern: a bench run says where each encyclopedia question's time went (the library's lookups, searches and articles against each wait for the model), the first step toward Lantern reading the library's files itself.
 - 2026-12-09, 1.24.51, AI: Start Lantern on Windows finds Chrome or Edge wherever it is registered or installed (it found neither on any computer before), starts it by the file found, and says what it found and where; with neither it lists the places it looked in. Read line by line by a reviewer; never yet run on Windows. By hand only.
 - 2026-12-09, 1.24.51, Video: every file imported shows in the Project panel after a video has played (before, nothing imported after about ten seconds of playing could be seen), and the timeline keeps its thumbnails. By hand only.
 - 2026-12-09, 1.24.51, Video: the Program Monitor's "dropped" count is the frames passed over in this play, each once (it read 103,183 after 2,600 frames). By hand only.

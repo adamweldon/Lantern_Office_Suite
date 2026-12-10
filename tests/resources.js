@@ -44,7 +44,8 @@ process.on("unhandledRejection", function (r) { UNHANDLED.push(String((r && r.me
 
 var WEB = "https://lantern.example.org/app/", SERVED = "http://127.0.0.1:8080/";
 var MODEL = "Qwen3.5-4B-Q4_K_M.gguf", MODEL_SHORT = "Qwen3.5-4B";
-var ASIDE_VIDEO = "The AI is set aside while Video is open, so the graphics card is free for it. Choose Bring the AI back, or leave Video, to use the AI again.";
+// (mended by the lead's order, 1.24.52: the chip; no claim that the card is free)
+var ASIDE_VIDEO = "The AI is set aside while Video is open. Choose Bring the AI back, or leave Video, to use the AI again.";
 var CARD_BUTTONS = ["Set the AI aside while I use this", "Keep both running", "Open the AI tile"];
 var RELOAD = "Reload this page for the change to take hold.";
 var R_FNS = ["need", "needs", "assess", "conflict", "setAside", "bringBack", "asideFor", "dismiss", "dismissed"];

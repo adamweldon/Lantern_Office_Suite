@@ -218,3 +218,68 @@ limit, so the plan is made simpler rather than longer:
   set aside; another party releasing and holding again with this module's
   sentence word for word. No module of Lantern does any of these; the way
   back in each is the AI tile's Switch engines section.
+
+## 10. The chip, and every sentence true (1.24.52, 2026-12-09)
+
+Adam's try of 1.24.51 on his laptop (Windows, Chrome, the page opened as a
+file, the built-in engine with a 35B on the NVIDIA card), 2026-12-09: "the
+popup never goes away that says bring the ai back." His screenshots: with
+Video open and the AI set aside, the bar of section 4 (a fixed card in the
+lower right) lay over the Program monitor's picture and, scrolled, over the
+Project panel's first row, for as long as Video was open. And Task Manager
+still showed 15.3 of 16 GB of the card's memory held after the AI was set
+aside, so "so the graphics card is free for it" was not true: Lantern knew
+only that the engine said its weights were unloaded. These replace what
+sections 2, 4 and 7 say where they differ:
+
+- **The sentence held while aside**, word for word but for the tile's name:
+  "The AI is set aside while Video is open. Choose Bring the AI back, or
+  leave Video, to use the AI again." Withdrawn: ", so the graphics card is
+  free for it". RESOURCE_NEEDS' other sentences say "unloaded" where they
+  said "taken off the graphics card"; after 120 tries while the engine is
+  busy: "... is still busy and has not unloaded its model yet; it is
+  unloaded as soon as the engine is free."
+- **The chip** (module RESOURCE_CHIP, `Lantern.resourceChip = {show(app),
+  hide()}`, which RESOURCE_PROMPT calls, feature-detected) replaces the bar.
+  It keeps the id `lantern-resource-bar`; class `lr-aside`, role `status`.
+  It sits in the shell's header (`header.bar`: title, chip, ?, Home), else
+  first in `document.body`, and is never fixed or absolutely placed over a
+  tile. Words: "The AI is set aside while Video is open." It has two
+  buttons: "Bring the AI back" (`bringBack()`, then `dismiss(app)`, with
+  `Lantern.resources` read at the click) and a close button "×" with
+  aria-label "Close this note". Closing it (the x, or Escape inside it)
+  brings nothing back. It does not show again for that tile until the
+  setting aside ends (`hide()`), and it never takes the focus. Closed by
+  keyboard, the focus goes to a button of the header.
+- **`held`.** The chip adds " Its model is off the graphics card." only when
+  `Lantern.llm.state().held` is the number 0. `held` is the engine's count
+  of the GPU buffer bytes it still holds: 0 after a clean unload, absent
+  where the engine does not tell, and added by the engine's own order. Read
+  feature-detected and inside a try. Above 0, not a number, absent, or
+  `state()` throwing: no claim about the card.
+- **The way back with the chip closed:** leave the tile (Home, or any tile,
+  the AI tile included: opening the AI tile is leaving Video). A request to
+  the AI while aside is refused with the held sentence, which names both
+  ways.
+- **The first card** stays as in section 4 (fixed, lower right; role
+  `dialog`; first button focused; Escape is "Keep both running"). It goes
+  the moment it is answered or the tile is left. It gains
+  `aria-describedby="lantern-resource-card-why"`, which names its sentence.
+- **The AI tile's section** says only what Lantern knows: "The AI is set
+  aside now."; "The AI runs in this page, and no model is loaded now.";
+  "The AI runs on the kit's server, on the processor." (no sentence about
+  the card being free); and for a tile with no conflict, "Lantern sees no
+  clash now." (was "Met now.").
+- **Known and left:** a model unloaded with memory still held (`held` above
+  0) is not a conflict (weights false), so the section says "Lantern sees no
+  clash now." while the card may still be full. Making it a conflict would
+  change the rules both reviews hold.
+- **The reviews' recorded states** stay as the reviewers wrote them. Where
+  they expected the withdrawn words, the settled files' `now` gives the
+  words of today, names each state, and says why. The replays apply it to
+  those states only, print how many, and hold every check so changed as a
+  real check, never SETTLED. Three states that expected the old sentence
+  are left as written: s18, s50 and d11. They were settled whole before,
+  for other reasons.
+- Tests: `tests/resources_chip.js` (this section), with `tests/resources.js`
+  and both replays mended to it.

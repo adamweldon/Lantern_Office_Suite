@@ -16,7 +16,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.51 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.52 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -220,7 +220,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.51",
+  version: "1.24.52",
   apps: {},
   order: []
 };
@@ -27952,7 +27952,7 @@ Lantern.RFB = (function () {
     }
     for (i = 0; i < list.length; i++) {
       if (opts.signal && opts.signal.aborted) break;
-      var item = list[i], t0 = Date.now(), text = "", err = null, res = null, toks = 0, byRule = false;
+      var item = list[i], t0 = Date.now(), text = "", err = null, res = null, toks = 0, byRule = false, waits = [], lc0 = AI_BENCH_clock();
       // a conversation about a document: the bench hands Chat the document
       // the way Text Reader would (TEXT_READER_BENCH_DATA, 1.10.0)
       var heldDoc = L.textReader ? L.textReader.attached : null;
@@ -27966,28 +27966,32 @@ Lantern.RFB = (function () {
         // Lantern rejects the formula (rows record it as rounds: 2).
         // (1.24.31) a call after Lantern asked for only a block carries that block's grammar (AI_ACTIONS' solve)
         var callFn = function (m, o) {
+          var s = Date.now();
           return L.ai.complete(m, { temperature: 0, max_tokens: item.cat === "make" ? (item.max_tokens || 700) : (opts.max_tokens || 256), signal: opts.signal, grammar: o && o.grammar }).then(function (t) {
+            waits.push(Math.round(Date.now() - s));
             if (o && o.grammar && o.onSent && L.ai.lastGrammar) o.onSent();
             var la = L.ai.last || {}; toks += la.tokens || 0; if (la.guard) byRule = true; return t;
-          });
+          }, function (e) { waits.push(Math.round(Date.now() - s)); throw e; });
         };
         // Things to make go the way Chat sends them (AI_ACTIONS); the rest
         // the way Assist does.
         res = item.cat === "make" ? await L.aiAct.solve(item.q, callFn) :
           item.cat === "chat" ? await L.CHAT.converse(item.turns, { call: function (m, o) {
-            return L.CHAT.callChat(null, null, m, o).then(function (t) { var la = L.ai.last || {}; toks += la.tokens || 0; return t; }); } }) :
+            var s = Date.now(), w = function () { waits.push(Math.round(Date.now() - s)); };
+            return L.CHAT.callChat(null, null, m, o).then(function (t) { w(); var la = L.ai.last || {}; toks += la.tokens || 0; return t; }, function (e) { w(); throw e; }); } }) :
           // a puzzle: with Lantern's puzzle tools, or ("alone") without them
           // and with room to reason at length
           item.cat === "reason" || item.cat === "alone" ? await L.CHAT.converse([item.q], { noPuzzle: item.cat === "alone",
             max_tokens: item.cat === "alone" ? 3000 : 1536, call: function (m, o) {
-            return L.CHAT.callChat(null, null, m, o).then(function (t) { var la = L.ai.last || {}; toks += la.tokens || 0; return t; }); } }) :
+            var s = Date.now(), w = function () { waits.push(Math.round(Date.now() - s)); };
+            return L.CHAT.callChat(null, null, m, o).then(function (t) { w(); var la = L.ai.last || {}; toks += la.tokens || 0; return t; }, function (e) { w(); throw e; }); } }) :
           await A.solve(item.q, { call: callFn });
         text = res.text;
       } catch (e) { err = (e && e.message) || String(e); }
       if (L.textReader) L.textReader.attached = heldDoc;
       putBack.forEach(function (u) { try { u(); } catch (e) { /* that one only */ } });
       var g = err ? { pass: false, parsed: false, why: "error: " + err } : B.grade(item, text, res);
-      var last = L.ai.last || {}, secs = (Date.now() - t0) / 1000;
+      var last = L.ai.last || {}, secs = (Date.now() - t0) / 1000, lc1 = AI_BENCH_clock();
       var row = { id: item.id, cat: item.cat, q: item.q, pass: !!g.pass, value: g.value == null ? null : g.value,
         expected: g.expected == null ? null : g.expected, parsed: !!g.parsed, why: g.why || "",
         claim: g.claim || null, by: err ? null : (byRule ? "rule" : "model"), fresh: !!item.fresh, hard: !!item.hard,
@@ -28010,7 +28014,7 @@ Lantern.RFB = (function () {
           blocks: t.puzzles && t.puzzles.length ? t.puzzles.map(function (z) { return { kind: z.kind, ok: z.ok, lines: z.lines, final: z.final || undefined, problems: z.problems.length ? z.problems : undefined }; }) : undefined,
           needAnswered: t.needAnswered || undefined, commands: t.commands && t.commands.length ? t.commands : undefined, rounds: t.rounds, reply: String(t.final).slice(0, item.cat === "alone" ? 2500 : 500) }; }) : undefined,
         tools: g.tools || undefined, answer: item.cat === "reason" || item.cat === "alone" ? String(g.answer || "").slice(0, 400) : undefined,
-        ms: Date.now() - t0, tokens: err ? null : toks, tps: err || !toks ? null : Math.round(toks / Math.max(0.001, secs) * 10) / 10,
+        ms: Date.now() - t0, time: { model: waits, library: AI_BENCH_libDiff(lc0, lc1) }, tokens: err ? null : toks, tps: err || !toks ? null : Math.round(toks / Math.max(0.001, secs) * 10) / 10,
         // a program is kept whole (up to 6000 characters): run 11's was cut at 1500, mid-line
         reply: String(text).slice(0, item.kind === "CODE" ? 6000 : item.cat === "make" ? 1500 : 600),
         first: res && res.rounds > 1 ? String(res.first).slice(0, item.kind === "CODE" ? 6000 : item.cat === "make" ? 1500 : 600) : undefined };
@@ -28082,8 +28086,30 @@ Lantern.RFB = (function () {
       retried: retried, fixedOnRetry: fixed, stillQuestioned: flagged,
       parsedPct: rows.length ? Math.round(parsed / rows.length * 100) : 0, byCat: by,
       avgSeconds: rows.length ? Math.round(ms / rows.length / 100) / 10 : 0,
-      medianTps: tps.length ? tps[Math.floor(tps.length / 2)] : null, tokensPerPass: passAll ? Math.round(tokAll / passAll) : null };
+      medianTps: tps.length ? tps[Math.floor(tps.length / 2)] : null, tokensPerPass: passAll ? Math.round(tokAll / passAll) : null,
+      libraryTime: AI_BENCH_libTime(rows) };
   };
+  // (1.24.52) where a question's time goes: a row's time = {model: each wait for the model, library: the difference in
+  // Lantern.library.clock (LIBRARY_ENGINE)}; libraryTime: medians over the fact rows that read the library, rest = ms -
+  // model - lookupMs of those medians
+  function AI_BENCH_clock() { try { return L.library && typeof L.library.clock === "function" ? L.library.clock() : null; } catch (e) { return null; } }
+  function AI_BENCH_libDiff(a, b) {
+    if (!a || !b || !(b.lookups > a.lookups)) return null;
+    var o = {}; Object.keys(b).forEach(function (k) { var d = b[k] - a[k]; o[k] = /Ms$/.test(k) ? Math.round(d) : d; }); return o;
+  }
+  function AI_BENCH_libTime(rows) {
+    var facts = rows.filter(function (r) { return r && r.cat === "fact"; }), used = facts.filter(function (r) { return r.time && r.time.library; });
+    function md(f) {
+      var a = []; used.forEach(function (r) { var v; try { v = f(r.time.library, Array.isArray(r.time.model) ? r.time.model : [], r); } catch (e) { v = null; } if (typeof v === "number" && isFinite(v)) a.push(v); });
+      a.sort(function (x, y) { return x - y; }); return a.length ? a[Math.floor(a.length / 2)] : null;
+    }
+    function k(n) { return md(function (l) { return l[n]; }); }
+    var o = { n: facts.length, used: used.length, ms: md(function (l, m, r) { return r.ms; }), model: md(function (l, m) { return m.length ? m.reduce(function (s, x) { return s + x; }, 0) : null; }),
+      round1: md(function (l, m) { return m[0]; }), round2: md(function (l, m) { return m[1]; }), lookupMs: k("lookupMs"), suggestMs: k("suggestMs"), searchMs: k("searchMs"),
+      pageMs: k("pageMs"), parseMs: k("parseMs"), cutMs: k("cutMs"), requests: md(function (l) { return l.suggests + l.searches + l.pages; }) };
+    o.rest = o.ms === null || o.model === null || o.lookupMs === null ? null : o.ms - o.model - o.lookupMs;
+    return o;
+  }
   // (1.24.36) while the bench runs, B.running: the circuits the user kept as their own givens (GIVENS) are left out of what
   // the model is shown, so a run on a page where a circuit was kept is the same run as one before it
   var runRaw = B.run;
@@ -28862,7 +28888,7 @@ Lantern.RFB = (function () {
   }
   function RESOURCE_NEEDS_sentence(appId) {
     var t = RESOURCE_NEEDS_name(appId);
-    return "The AI is set aside while " + t + " is open, so the graphics card is free for it. Choose Bring the AI back, or leave " + t + ", to use the AI again.";
+    return "The AI is set aside while " + t + " is open. Choose Bring the AI back, or leave " + t + ", to use the AI again.";
   }
   // one chain of tries at a time: a new setAside or a bringBack ends it, and its promise says why
   function RESOURCE_NEEDS_halt() { var f = RESOURCE_NEEDS_end; RESOURCE_NEEDS_end = null; RESOURCE_NEEDS_run++; if (f) f(); }
@@ -28871,13 +28897,13 @@ Lantern.RFB = (function () {
     if (!RESOURCE_NEEDS_id(appId)) return Promise.resolve("No tile with a need for the graphics card was named, so nothing was set aside.");
     if (!L.llm || typeof L.llm.unload !== "function") return Promise.resolve("The built-in engine is not running in this page, so there was nothing to set aside.");
     if (RESOURCE_NEEDS_mine() && RESOURCE_NEEDS_tile === appId) {
-      if (RESOURCE_NEEDS_end) return Promise.resolve("The AI is being set aside: its model is taken off the graphics card when the engine is free.");
+      if (RESOURCE_NEEDS_end) return Promise.resolve("The AI is being set aside: its model is unloaded when the engine is free.");
       if (!RESOURCE_NEEDS_onGpu(RESOURCE_NEEDS_state())) return Promise.resolve(RESOURCE_NEEDS_said);
     }
     RESOURCE_NEEDS_bare = false;
     if (other !== null && !RESOURCE_NEEDS_mine()) {
       // held by another: only unload while that hold is on
-      said = "The built-in engine was already held in this tab, so its model was only taken off the graphics card.";
+      said = "The built-in engine was already held in this tab, so its model was only unloaded.";
       pre = "The built-in engine was already held in this tab, but it ";
       still = function () { return RESOURCE_NEEDS_hold() === other && !RESOURCE_NEEDS_mine(); };
     } else if (RESOURCE_NEEDS_mine() && RESOURCE_NEEDS_tile === appId) said = RESOURCE_NEEDS_said;
@@ -28891,7 +28917,7 @@ Lantern.RFB = (function () {
         }
       } catch (e) {}
       if (!RESOURCE_NEEDS_tile) {
-        said = "The AI\x27s model was taken off the graphics card, but this page cannot keep it off: it is read back the next time the AI is asked.";
+        said = "The AI\x27s model was unloaded, but this page cannot keep it unloaded: it is read back the next time the AI is asked.";
         pre = "The AI could not be set aside, and the engine ";
         again = false;
         RESOURCE_NEEDS_bare = true;
@@ -28919,7 +28945,7 @@ Lantern.RFB = (function () {
           var s = RESOURCE_NEEDS_state();
           if (RESOURCE_NEEDS_run !== run) return;
           if (!(again && s && s.busy && still())) return fin(pre + "did not let go of the graphics card: " + String((e && e.message) || e));
-          if (++n === 120) ok(pre + "is still busy and did not let go of the graphics card yet; its model is taken off as soon as it is free.");
+          if (++n === 120) ok(pre + "is still busy and has not unloaded its model yet; it is unloaded as soon as the engine is free.");
           t = setTimeout(function () { t = null; if (RESOURCE_NEEDS_run === run && still()) go(); else stop(); }, 500);
         });
       }
@@ -28948,6 +28974,119 @@ Lantern.RFB = (function () {
     asideFor: asideFor, dismiss: dismiss, dismissed: dismissed };
 })();
 // MODULE: RESOURCE_NEEDS - END
+
+// MODULE: RESOURCE_CHIP - START
+// Depends: CORE, RESOURCE_NEEDS
+// Exports: NONE
+// Boundary: Lantern.resourceChip = {show(app), hide()}: the one short line (id lantern-resource-bar, class lr-aside, role status) in the shell's header while the AI is set aside for a tile: its words, Bring the AI back, and a close button; RESOURCE_PROMPT decides when
+// 1.24.52 (Adam: the card that said "bring the AI back" never went away, and lay over Video's monitor and panel).
+// A chip in the shell's header (title, chip, ?, Home), never placed over a tile. Its x closes it until the setting
+// aside ends (hide()); it never takes the focus. It says the model is off the card only when Lantern.llm.state().held
+// is the number 0 (the engine's own count of what it still holds); else nothing about the card (Task Manager showed
+// 15.3 of 16 GB held after an unload). Plain text only. Without Lantern.resources, the header or Lantern.llm: no throw.
+(function () {
+  var L = window.Lantern;
+  if (!L || !document.body) return;
+  var OWN = Object.prototype.hasOwnProperty;
+  var RESOURCE_CHIP_n = null, RESOURCE_CHIP_closed = "", RESOURCE_CHIP_css = false;
+  var RESOURCE_CHIP_X = "Close this note";
+  function RESOURCE_CHIP_name(id) {
+    var A = window.Lantern.apps, a = null;
+    try { a = A && OWN.call(A, id) ? A[id].name : null; } catch (e) { a = null; }
+    return typeof a === "string" && a ? a : id;
+  }
+  // held: feature-detected, read at each show(); only the number 0 is a claim
+  function RESOURCE_CHIP_off() {
+    var g = window.Lantern.llm, s;
+    try { if (!g || typeof g.state !== "function") return false; s = g.state(); return !!s && s.held === 0; } catch (e) { return false; }
+  }
+  function RESOURCE_CHIP_style() {
+    if (RESOURCE_CHIP_css) return;
+    RESOURCE_CHIP_css = true;
+    var s = document.createElement("style");
+    s.textContent = ".lr-aside{display:inline-flex;align-items:center;gap:6px;flex:0 1 auto;min-width:0;max-width:60%;padding:2px 4px 2px 10px;" +
+      "border:1px solid rgba(255,255,255,.35);border-radius:999px;font:13px/1.3 system-ui,sans-serif}" +
+      ".lr-aside-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.lr-aside button{padding:2px 8px;font-size:13px}";
+    (document.head || document.body).appendChild(s);
+  }
+  function RESOURCE_CHIP_head() { var h = document.querySelector("header.bar"); return h && h.parentNode ? h : null; }
+  function RESOURCE_CHIP_place(n) {
+    var h = RESOURCE_CHIP_head(), c, i;
+    if (!h) { document.body.insertBefore(n, document.body.firstChild); return; }
+    c = h.children;
+    for (i = 0; i < c.length; i++) if (c[i].tagName === "BUTTON") { h.insertBefore(n, c[i]); return; }
+    h.appendChild(n);
+  }
+  function RESOURCE_CHIP_drop() {
+    var n = RESOURCE_CHIP_n;
+    RESOURCE_CHIP_n = null;
+    if (n && n.parentNode) n.parentNode.removeChild(n);
+  }
+  function RESOURCE_CHIP_button(text, label, fn) {
+    var b = document.createElement("button");
+    b.setAttribute("type", "button");
+    b.textContent = text;
+    if (label) { b.setAttribute("aria-label", label); b.setAttribute("title", label); }
+    b.addEventListener("click", fn);
+    return b;
+  }
+  // the x or Escape: closed for this app until hide(); nothing brought back, nothing asked of Lantern.resources
+  function RESOURCE_CHIP_close(n, app) {
+    var a = document.activeElement, inside = !!a && n.contains(a), h, bs, last;
+    RESOURCE_CHIP_closed = app;
+    if (RESOURCE_CHIP_n === n) RESOURCE_CHIP_drop();
+    else if (n.parentNode) n.parentNode.removeChild(n);
+    if (!inside) return;
+    h = RESOURCE_CHIP_head();
+    bs = h ? h.querySelectorAll("button") : [];
+    last = bs.length ? bs[bs.length - 1] : null;
+    try {
+      if (last && last.isConnected !== false && document.contains(last)) last.focus();
+      else if (a && typeof a.blur === "function") a.blur();
+    } catch (e) {}
+  }
+  function RESOURCE_CHIP_back(app) {
+    var r = window.Lantern.resources;
+    try { if (r && typeof r.bringBack === "function") r.bringBack(); } catch (e) {}
+    try { if (r && typeof r.dismiss === "function") r.dismiss(app); } catch (e) {}
+    hide();
+  }
+  function show(app) {
+    if (typeof app !== "string" || !app) { hide(); return; }
+    if (RESOURCE_CHIP_closed === app) { RESOURCE_CHIP_drop(); return; }
+    var w = "The AI is set aside while " + RESOURCE_CHIP_name(app) + " is open." + (RESOURCE_CHIP_off() ? " Its model is off the graphics card." : "");
+    var n = RESOURCE_CHIP_n, t;
+    if (n && n.getAttribute("data-app") === app) {
+      t = n.firstChild;
+      if (t.textContent !== w) { t.textContent = w; n.setAttribute("title", w); }
+      if (!document.contains(n)) RESOURCE_CHIP_place(n);
+      return;
+    }
+    RESOURCE_CHIP_drop();
+    RESOURCE_CHIP_style();
+    n = document.createElement("span");
+    n.id = "lantern-resource-bar";
+    n.className = "lr-aside";
+    n.setAttribute("role", "status");
+    n.setAttribute("data-app", app);
+    n.setAttribute("title", w);
+    t = document.createElement("span");
+    t.className = "lr-aside-text";
+    t.textContent = w;
+    n.appendChild(t);
+    n.appendChild(RESOURCE_CHIP_button("Bring the AI back", "", function () { RESOURCE_CHIP_back(app); }));
+    n.appendChild(RESOURCE_CHIP_button("\u00d7", RESOURCE_CHIP_X, function () { RESOURCE_CHIP_close(n, app); }));
+    n.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" || e.keyCode === 27) { e.preventDefault(); RESOURCE_CHIP_close(n, app); }
+    });
+    RESOURCE_CHIP_n = n;
+    RESOURCE_CHIP_place(n);
+  }
+  // the setting aside has ended: the chip goes and a closed one may come again
+  function hide() { RESOURCE_CHIP_drop(); RESOURCE_CHIP_closed = ""; }
+  L.resourceChip = { show: show, hide: hide };
+})();
+// MODULE: RESOURCE_CHIP - END
 // ===========================================================================
 // ===========================================================================
 // MODULE: AI_CHECKS - START
@@ -30779,7 +30918,7 @@ Lantern.RFB = (function () {
 // Exports: Lantern.library (endpoint, setEndpoint, detect, ready, keywords,
 //          search, read, passage, lookup, prompt, families, order, shelves,
 //          shelfOf, wantsDetail,
-//          pointer, onChange, state), Lantern.libraryPointer(question,
+//          pointer, onChange, state, clock), Lantern.libraryPointer(question,
 //          sources) -> {n, text, prompt}|null (the sentence that looks like
 //          the answer, for a decline), Lantern.assistLookup(question, query) ->
 //          Promise<{query, sources, prompt}> used by Assist
@@ -30845,6 +30984,13 @@ Lantern.RFB = (function () {
   if (!L) return;
   var LIB = window.Lantern.library = window.Lantern.library || {};
   var state = LIB.state = { checked: false, ok: false, books: [], error: "", endpoint: "" };
+  // (1.24.52) clock() -> a copy of what the library's own work has cost since the page opened: each lookup, suggest,
+  // full-text search, article request, article parse and passage cut, counted and timed (the catalog is not)
+  var clk = { lookupMs: 0, lookups: 0, suggestMs: 0, suggests: 0, searchMs: 0, searches: 0, pageMs: 0, pages: 0, parseMs: 0, parses: 0, cutMs: 0, cuts: 0 };
+  function now() { return window.performance && performance.now ? performance.now() : Date.now(); }
+  function tick(k) { clk[k]++; return now(); }   // tick("pages") counts one; tock("page", t) adds its time to pageMs
+  function tock(k, t) { clk[k + "Ms"] += now() - t; }
+  LIB.clock = function () { var o = {}, k; for (k in clk) o[k] = clk[k]; return o; };
   var listeners = [];
   LIB.onChange = function (fn) { listeners.push(fn); };
   function notify() { listeners.forEach(function (f) { try { f(state); } catch (e) { } }); }
@@ -30993,17 +31139,18 @@ Lantern.RFB = (function () {
     return out;
   }
   function fullText(book, words, n) {
-    var ep = LIB.endpoint();
+    var ep = LIB.endpoint(), t0 = tick("searches");
     return get(ep + "search?books.name=" + enc(book.id) + "&pattern=" + enc(words.join(" ")) + "&format=xml&pageLength=" + n, 10000)
-      .then(function (t) { return parseHits(t, book); });
+      .then(function (t) { try { return parseHits(t, book); } finally { tock("search", t0); } }, function (e) { tock("search", t0); throw e; });
   }
   function titleMatch(book, word) {   // articles whose title is exactly this word or phrase
-    var ep = LIB.endpoint();
+    var ep = LIB.endpoint(), t0 = tick("suggests"), on = true;
     return get(ep + "suggest?content=" + enc(book.id) + "&term=" + enc(word) + "&count=5", 6000).then(function (t) {
+      on = false; tock("suggest", t0);
       var arr = []; try { arr = JSON.parse(t); } catch (e) { arr = []; }
       return arr.filter(function (s) { return s.kind === "path" && s.path && String(s.value).toLowerCase() === word.toLowerCase(); })
         .map(function (s) { return { book: book.id, path: s.path, title: s.value, snippet: "", bookTitle: book.title }; });
-    }).catch(function () { return []; });
+    }).catch(function () { if (on) tock("suggest", t0); return []; });
   }
   function stem(w) { return w.length > 5 ? w.slice(0, 5) : w; }
   // (1.24.17, withdrawn) A bonus for the article a question names ("the capital of Ghana": Ghana) was tried and taken
@@ -31127,8 +31274,13 @@ Lantern.RFB = (function () {
   // paragraphs (sec[i] = the section heading paragraph i sits under) and its
   // infobox rows as facts.
   LIB.read = function (hit) {
-    var ep = LIB.endpoint();
+    var ep = LIB.endpoint(), t0 = tick("pages");
     return get(ep + "raw/" + hit.book + "/content/" + hit.path, 10000).then(function (t) {
+      tock("page", t0); t0 = tick("parses");
+      try { return LIBRARY_ENGINE_parse(t, hit); } finally { tock("parse", t0); }
+    }, function (e) { tock("page", t0); throw e; });
+  };
+  function LIBRARY_ENGINE_parse(t, hit) {
       var d = new DOMParser().parseFromString(t, "text/html");
       var root = d.getElementById("mw-content-text") || d.body || d.documentElement;
       var facts = infobox(root);
@@ -31172,8 +31324,7 @@ Lantern.RFB = (function () {
       });
       var title = (d.querySelector("title") && d.querySelector("title").textContent) || hit.title;
       return { title: String(title).replace(/^\s+|\s+$/g, ""), paras: paras, sec: sec, facts: facts };
-    });
-  };
+  }
   // sentences(doc) -> [{text, para}] in article order.
   function sentences(doc) {
     var out = [];
@@ -31548,6 +31699,17 @@ Lantern.RFB = (function () {
       "If that answers the QUESTION, reply with ANSWER: <short answer with [" + hit.n + "]> and a line QUOTE [" + hit.n + "]: <that sentence, copied exactly>.\n" +
       "If it does not, reply exactly: ANSWER: Not in my library.\n\nQUESTION: " + question;
     return hit;
+  };
+  // (1.24.52) each lookup timed from call to settle, each passage cut its own time (for clock())
+  var LIBRARY_ENGINE_lookup = LIB.lookup;
+  var LIBRARY_ENGINE_passage = LIB.passage;
+  LIB.lookup = async function () {
+    var t0 = tick("lookups");
+    try { return await LIBRARY_ENGINE_lookup.apply(this, arguments); } finally { tock("lookup", t0); }
+  };
+  LIB.passage = function () {
+    var t0 = tick("cuts");
+    try { return LIBRARY_ENGINE_passage.apply(this, arguments); } finally { tock("cut", t0); }
   };
   window.Lantern.libraryPointer = function (question, sources) { return LIB.pointer(question, sources); };
   window.Lantern.assistLookup = function (question, query, opts) {
@@ -32390,19 +32552,19 @@ Lantern.RFB = (function () {
 // MODULE: ENGINE_SWITCH - END
 
 // MODULE: RESOURCE_PROMPT - START
-// Depends: AI_APP, RESOURCE_NEEDS
+// Depends: AI_APP, RESOURCE_NEEDS, RESOURCE_CHIP
 // Exports: NONE
-// Boundary: the card shown when a tile is opened that the AI's use of the graphics card leaves short (lantern-resource-card), the bar while the AI is set aside, and the AI tile's section resources (order 7)
+// Boundary: the card shown when a tile is opened that the AI's use of the graphics card leaves short (lantern-resource-card), when RESOURCE_CHIP's line shows while the AI is set aside, and the AI tile's section resources (order 7)
 // ===========================================================================
 // RESOURCES_SPEC.md sections 4 and 5. When a tile opened by the hash needs the graphics card and the AI holds it
-// (Lantern.resources.conflict), and only then, a small card offers to set the AI aside; a bar says so while it is
-// aside, and leaving the tile brings the AI back. The AI tile's section says what this computer has and lets a
-// person choose which graphics chip the built-in engine asks for (store key ai.webgpu.power). The card and the bar
-// are children of document.body (the shell empties <main> at every route). Without Lantern.resources: nothing.
+// (Lantern.resources.conflict), and only then, a small card offers to set the AI aside; RESOURCE_CHIP's line in the
+// header says so while it is aside (1.24.52), and leaving the tile brings the AI back. The AI tile's section says what this computer has and lets a
+// person choose which graphics chip the built-in engine asks for (store key ai.webgpu.power). The card is a child
+// of document.body (the shell empties <main> at every route). Without Lantern.resources: nothing.
 (function () {
   var L = window.Lantern;
   if (!L || !L.el || !document.body) return;
-  var el = L.el, card = null, cardApp = "", bar = null, quiet = "", busy = false, hooked = null;
+  var el = L.el, card = null, cardApp = "", quiet = "", busy = false, hooked = null;
   var BTN = ["Set the AI aside while I use this", "Keep both running", "Open the AI tile"];
   var RELOAD = "Reload this page for the change to take hold.";
   function R() { var r = window.Lantern.resources; return r && typeof r.conflict === "function" ? r : null; }
@@ -32413,10 +32575,11 @@ Lantern.RFB = (function () {
   var css = document.createElement("style");
   css.textContent = ".lr-card{position:fixed;right:12px;bottom:60px;z-index:9996;max-width:min(92vw,380px);background:var(--paper,#fafaf7);color:var(--ink,#1b2430);" +
     "border:1px solid var(--line,#d7d7cf);border-radius:12px;padding:12px 14px;font:15px/1.4 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.2)}" +
-    ".lr-card p{margin:0 0 8px}.lr-card .row{gap:6px}.lr-bar{padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.lr-bar p{margin:0;flex:1 1 200px}" +
+    ".lr-card p{margin:0 0 8px}.lr-card .row{gap:6px}" +
     ".lr-chip{display:block;margin:6px 0}.lr-chip p{margin:2px 0 0 2px}";
   document.head.appendChild(css);
   function closeCard() { card = drop(card); cardApp = ""; }
+  function chip(k, a) { call(window.Lantern.resourceChip, k, a); }
   function showCard(app, c) {
     if (card && cardApp === app) return;
     closeCard();
@@ -32427,6 +32590,7 @@ Lantern.RFB = (function () {
         if (i === 0) {
           quiet = app; busy = true;
           var p = call(r, "setAside", app);
+          look();
           Promise.resolve(p).then(done, done);
         } else if (i === 1) call(r, "dismiss", app);
         else location.hash = "#ai";
@@ -32435,26 +32599,12 @@ Lantern.RFB = (function () {
     function done() { busy = false; look(); }
     var row = el("div", { "class": "row" });
     for (var i = 0; i < 3; i++) row.appendChild(el("button", { "class": i ? "" : "primary", text: BTN[i], onclick: pick(i) }));
-    card = el("div", { id: "lantern-resource-card", "class": "lr-card", role: "dialog", "aria-label": "The graphics card", onkeydown: function (e) {
+    card = el("div", { id: "lantern-resource-card", "class": "lr-card", role: "dialog", "aria-label": "The graphics card", "aria-describedby": "lantern-resource-card-why", onkeydown: function (e) {
       if (e.key === "Escape" || e.keyCode === 27) { e.preventDefault(); pick(1)(); }
-    } }, [el("p", { text: String(c.why || "") }), row]);
+    } }, [el("p", { id: "lantern-resource-card-why", text: String(c.why || "") }), row]);
     cardApp = app;
     document.body.appendChild(card);
     try { row.firstChild.focus(); } catch (e) {}
-  }
-  function showBar(app) {
-    if (bar && bar.getAttribute("data-app") === app) return;
-    bar = drop(bar);
-    var r = R();
-    bar = el("div", { id: "lantern-resource-bar", "class": "lr-card lr-bar", role: "status", "data-app": app }, [
-      el("p", { text: "The AI is set aside while " + name(app) + " is open, so the graphics card is free for it." }),
-      el("button", { text: "Bring the AI back", onclick: function () {
-        call(r, "bringBack");
-        call(r, "dismiss", app);
-        bar = drop(bar);
-        look();
-      } })]);
-    document.body.appendChild(bar);
   }
   function hook() {
     var m = window.Lantern.llm;
@@ -32463,12 +32613,12 @@ Lantern.RFB = (function () {
   function look() {
     hook(); panel();
     var r = R(), app = here();
-    if (!r) { closeCard(); bar = drop(bar); return; }
+    if (!r) { closeCard(); chip("hide"); return; }
     if (quiet && quiet !== app) quiet = "";
     var aside = call(r, "asideFor") || "";
     if (aside && aside !== app) { call(r, "bringBack"); aside = ""; }
-    if (aside) { closeCard(); showBar(aside); return; }
-    bar = drop(bar);
+    if (aside) { closeCard(); chip("show", aside); return; }
+    chip("hide");
     if (!app || busy) { closeCard(); return; }
     var c = call(r, "conflict", app);
     if (!c || quiet === app || call(r, "dismissed", app) === true) { closeCard(); return; }
@@ -32509,9 +32659,9 @@ Lantern.RFB = (function () {
       box.innerHTML = "";
       if (!r) { p("Lantern cannot tell what this computer has here.", true); return; }
       var a = call(r, "assess") || {}, m = a.model ? ", with the model " + a.model : "";
-      if (a.aside) p("The AI is set aside now, so the graphics card is free for the tiles.");
-      else if (a.ai === "builtin") p(a.onGpu ? "The AI runs in this page on the graphics card" + m + ". It holds the card while it is loaded." : "The AI runs in this page, but no model is on the graphics card now.");
-      else if (a.ai === "server") p("The AI runs on the kit's server, on the processor. The graphics card is free for the tiles.");
+      if (a.aside) p("The AI is set aside now.");
+      else if (a.ai === "builtin") p(a.onGpu ? "The AI runs in this page on the graphics card" + m + ". It holds the card while it is loaded." : "The AI runs in this page, and no model is loaded now.");
+      else if (a.ai === "server") p("The AI runs on the kit's server, on the processor.");
       else if (a.ai === "device") p("The AI runs on this device's own engine.");
       else p("No AI answers now.");
       p(a.webgpu ? "This browser can use the graphics card for the AI." : "This browser cannot use the graphics card for the AI.");
@@ -32525,7 +32675,7 @@ Lantern.RFB = (function () {
         var ul = el("ul", { style: "margin:2px 0 6px 20px" });
         ids.forEach(function (id) {
           var n = call(r, "needs", id) || {}, c = call(r, "conflict", id);
-          ul.appendChild(el("li", { text: name(id) + ": " + (n.why ? n.why + " " : "") + (c ? "Not met now: the AI holds the card. Lantern offers to set it aside when you open " + name(id) + "." : "Met now.") }));
+          ul.appendChild(el("li", { text: name(id) + ": " + (n.why ? n.why + " " : "") + (c ? "Not met now: the AI holds the card. Lantern offers to set it aside when you open " + name(id) + "." : "Lantern sees no clash now.") }));
         });
         box.appendChild(ul);
       }
@@ -32553,6 +32703,77 @@ Lantern.RFB = (function () {
 })();
 // ===========================================================================
 // MODULE: RESOURCE_PROMPT - END
+
+// MODULE: AI_START_CARD - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern's classic script (ES5): the card #lantern-ai-start a person sees at once when the page was opened by the starter for the built-in engine and the AI is not loaded; it reads Lantern.llm.startup() and calls Lantern.llm.startLoad() from its button; feature-detects both and does nothing without them. Lantern.aiStartCard = { paint() }.
+(function () {
+  var L = window.Lantern;
+  if (!L || !document.head) return;
+  var card = null, hidden = false, hooked = null;
+  var TAP = "If Chrome offers Allow on every visit, choosing it lets Lantern load the AI by itself next time.";
+  var FOLDER = "Lantern asks once for the folder that holds the models (the models folder beside Lantern); it remembers it.";
+  var css = document.createElement("style");
+  css.textContent = ".las-card{position:fixed;left:12px;bottom:60px;z-index:9996;max-width:min(92vw,400px);background:var(--paper,#fafaf7);" +
+    "color:var(--ink,#1b2430);border:1px solid var(--line,#d7d7cf);border-radius:12px;padding:12px 14px;font:15px/1.4 system-ui,sans-serif;" +
+    "box-shadow:0 4px 18px rgba(0,0,0,.2)}.las-card p{margin:0 0 8px}.las-card .las-row{display:flex;flex-wrap:wrap;gap:6px}";
+  document.head.appendChild(css);
+  function M() { var m = window.Lantern && window.Lantern.llm; return m && typeof m.startup === "function" ? m : null; }
+  function drop() { if (card && card.parentNode) card.parentNode.removeChild(card); card = null; }
+  function node(tag, text, cls) { var n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; }
+  function button(text, cls, fn) { var b = node("button", text, cls); b.type = "button"; b.onclick = fn; return b; }
+  function tap() {
+    var m = M();
+    if (!m || typeof m.startLoad !== "function") return;
+    var p;
+    try { p = m.startLoad(); } catch (e) { p = null; }
+    paint();
+    if (p && typeof p.then === "function") p.then(paint, paint);
+  }
+  function paint() {
+    var m = M(), s = null;
+    if (!m) return;
+    try { s = m.startup() || null; } catch (e) { s = null; }
+    var st = s ? String(s.state || "") : "";
+    if (!s || st === "off" || st === "loaded" || hidden) { drop(); return; }
+    if (st !== "tap" && st !== "folder" && st !== "failed" && !card) return;
+    var asked = String(s.asked || ""), kids = [];
+    if (st === "loading") {
+      var msg = "";
+      try { msg = String((m.state && m.state().msg) || s.why || ""); } catch (e) { msg = String(s.why || ""); }
+      kids.push(node("p", msg || "Loading the AI\u2026"));
+    } else {
+      var row = node("div", "", "las-row");
+      if (st !== "none") row.appendChild(button(asked ? "Load the AI: " + asked + " (the starter chose it)" : "Load the AI (the best model for this computer)", "primary", tap));
+      row.appendChild(button("Not now", "", function () { hidden = true; drop(); }));
+      kids.push(row);
+      if (s.why) kids.push(node("p", String(s.why)));
+      if (st === "folder") kids.push(node("p", FOLDER));
+      if (st === "tap") kids.push(node("p", TAP));
+    }
+    var had = !!card, focus = card && card.contains(document.activeElement);
+    if (!card) {
+      card = node("div", "", "las-card");
+      card.id = "lantern-ai-start";
+      card.setAttribute("role", "region");
+      card.setAttribute("aria-label", "Load the AI");
+    }
+    while (card.firstChild) card.removeChild(card.firstChild);
+    for (var i = 0; i < kids.length; i++) card.appendChild(kids[i]);
+    if (!had && document.body) document.body.appendChild(card);
+    if (focus) { var b = card.querySelector("button"); if (b) try { b.focus(); } catch (e) {} }
+  }
+  function hook() {
+    var m = M();
+    if (m && hooked !== m && typeof m.onChange === "function") { hooked = m; m.onChange(paint); }
+    paint();
+  }
+  if (window.addEventListener) window.addEventListener("lantern:llm", hook);
+  hook();
+  L.aiStartCard = { paint: paint };
+})();
+// MODULE: AI_START_CARD - END
 
 // ===========================================================================
 // ===========================================================================
@@ -101808,7 +102029,7 @@ function createQwenCpuRunner(model, opts = {}) {
 
 // MODULE: GPU_DEVICE START
 // Depends: NONE
-// Exports: GPU, gpuInit, gpuStorage, gpuPipeline, gpuReadFloats
+// Exports: GPU, gpuInit, gpuStorage, gpuPipeline, gpuReadFloats, gpuHeld, gpuMade, gpuRelease
 // Boundary: gpuInit() -> Promise<boolean>, true once a WebGPU device is ready (GPU.device)
 /**
  * device: GPUDevice|null; adapterName: text for the badge; error: why there is no device; features: optional features turned on;
@@ -101818,6 +102039,7 @@ function createQwenCpuRunner(model, opts = {}) {
  */
 const GPU = { device: null, adapterName: '', vendor: '', architecture: '', error: '', features: [], subgroupMin: 0, subgroupMax: 0, dot4: false, intDot: true, power: '' };
 let gpuDeviceStarting = null;
+let gpuDeviceLedger = null;   // the buffers made on GPU.device and not destroyed: { map: buffer -> bytes, made }
 /** Asks for the high-performance adapter with its largest buffer limits and the optional features the engines can use. Safe to call
  * again; after a lost device it asks for a new one. */
 async function gpuInit() {
@@ -101843,6 +102065,7 @@ async function gpuDeviceStart() {
     const info = adapter.info || {};
     GPU.adapterName = [info.vendor, info.architecture, info.description].filter(Boolean).join(' · ') || 'GPU';
     GPU.vendor = info.vendor || ''; GPU.architecture = info.architecture || '';
+    gpuDeviceLedger = gpuDeviceCount(device);
     GPU.device = device; GPU.error = ''; GPU.features = want; GPU.subgroupMax = info.subgroupMaxSize || 0; GPU.subgroupMin = info.subgroupMinSize || 0;
     GPU.dot4 = !!(navigator.gpu.wgslLanguageFeatures && navigator.gpu.wgslLanguageFeatures.has('packed_4x8_integer_dot_product'));
     device.lost.then((e) => {
@@ -101851,6 +102074,43 @@ async function gpuDeviceStart() {
       if (!(e && e.reason === 'destroyed')) gpuDeviceStarting = null;     // the next gpuInit() asks for a new device
     });
   } catch (e) { GPU.device = null; GPU.error = 'WebGPU failed to start: ' + ((e && e.message) || e); }
+}
+/** Wraps this device's own createBuffer (not the prototype) to keep each buffer's size until its destroy(). */
+function gpuDeviceCount(device) {
+  const led = { map: new Map(), made: 0 }, make = device.createBuffer;
+  device.createBuffer = function (d) {
+    const b = make.call(device, d), des = b.destroy;
+    led.made++; led.map.set(b, b.size);
+    b.destroy = function () { led.map.delete(b); return des.call(b); };
+    return b;
+  };
+  return led;
+}
+/** Bytes of GPU buffers alive on GPU.device now (0 with no device). */
+function gpuHeld() {
+  if (!GPU.device || !gpuDeviceLedger) return 0;
+  let n = 0;
+  for (const v of gpuDeviceLedger.map.values()) n += v;
+  return n;
+}
+/** Buffers made on GPU.device since it was taken. */
+function gpuMade() { return GPU.device && gpuDeviceLedger ? gpuDeviceLedger.made : 0; }
+/**
+ * Hands the graphics card back: every buffer still alive on GPU.device destroyed (leftover: their bytes), its work awaited, and,
+ * when the engine made a buffer on it, the device destroyed and a new, empty one taken at once. -> { bytes, leftover, device }.
+ */
+async function gpuRelease() {
+  const device = GPU.device, led = gpuDeviceLedger;
+  if (!device || !led) return { bytes: 0, leftover: 0, device: false };
+  const bytes = gpuHeld();
+  let leftover = 0;
+  for (const [b, n] of [...led.map]) { leftover += n; try { b.destroy(); } catch (e) { led.map.delete(b); } }
+  try { await device.queue.onSubmittedWorkDone(); } catch (e) { /* a lost device has no work left */ }
+  if (!led.made) return { bytes, leftover, device: false };
+  GPU.device = null; gpuDeviceStarting = null; gpuDeviceLedger = null;   // the lost handler then returns at once
+  device.destroy();
+  await gpuInit();
+  return { bytes, leftover, device: true };
 }
 function gpuDeviceNeed() {
   if (!GPU.device) throw new Error(GPU.error || 'No GPU device: call gpuInit() first.');
@@ -105127,44 +105387,59 @@ async function sysFoldersFiles(ask = false) {
 
 // MODULE: RUNNER_CACHE START
 // Depends: UTIL, MODEL_STORE, CPU_ENGINE, GPU_DEVICE, GPU_ENGINE, QWEN_MODEL, QWEN_CPU, QWEN_GPU, QWEN_GPU_SIZE, QWEN_GPU_TUNE
-// Exports: getRunner, dropRunners, RUNNER_CACHE_CPU_BYTES, canRun
+// Exports: getRunner, dropRunners, RUNNER_CACHE_CPU_BYTES, canRun, dropRunnersNow, runnerCacheStop, runnerCacheAllow
 // Boundary: getRunner(kind, onProgress) -> Promise<runner> for STORE.model ('cpu' | 'gpu'), built once per model version
-const runnerCacheState = { version: -1, cpu: null, gpu: null };
+const runnerCacheState = { version: -1, cpu: null, gpu: null, read: { stopped: false } };   // read: the token of the reads now allowed
 const RUNNER_CACHE_CPU_CONTEXT = 8192;   // the CPU engine keeps its K/V in page memory: at most this many tokens
 const RUNNER_CACHE_CPU_BYTES = 4 * 1073741824;   // and every weight too: larger GGUF files are refused on the CPU
 /**
  * onProgress(bytesDone, bytesTotal) is called only while a GGUF's weights are read (the first run on each engine after a load).
  * A GGUF GPU runner is tuned for this GPU once built (qwenGpuTune); a GGUF CPU runner uses the context set on the model,
- * at most RUNNER_CACHE_CPU_CONTEXT (LLM_SPEC.md, Job 7).
+ * at most RUNNER_CACHE_CPU_CONTEXT (LLM_SPEC.md, Job 7). While an unload stops the reads (runnerCacheStop), a read throws at its next slice.
  */
 async function getRunner(kind, onProgress = null) {
   if (!STORE.model) throw new Error('No model is loaded.');
+  const tok = runnerCacheState.read;
+  if (tok.stopped) throw runnerCacheStopped();
+  const prog = (d, t) => { if (tok.stopped) throw runnerCacheStopped(); if (onProgress) onProgress(d, t); };
   if (runnerCacheState.version !== STORE.version) { dropRunners(); runnerCacheState.version = STORE.version; }
   const gguf = STORE.model.format === 'gguf';
   if (kind === 'gpu') {
-    if (!runnerCacheState.gpu) {
-      if (!(await gpuInit())) throw new Error(GPU.error || 'No WebGPU device.');
-      runnerCacheState.gpu = gguf ? runnerCacheQwenGpu(STORE.model, onProgress) : createGpuRunner(STORE.model);   // the promise, shared
+    if (!runnerCacheState.gpu) {   // set before any await: a second caller shares this one read (one model on the card)
+      const m = STORE.model;
+      runnerCacheState.gpu = gpuInit().then((ok) => {
+        if (!ok) throw new Error(GPU.error || 'No WebGPU device.');
+        return gguf ? runnerCacheQwenGpu(m, prog, tok) : createGpuRunner(m);
+      });
     }
-    try { return await runnerCacheState.gpu; } catch (e) { runnerCacheState.gpu = null; throw e; }
+    const p = runnerCacheState.gpu;
+    try { return await p; } catch (e) { if (runnerCacheState.gpu === p) runnerCacheState.gpu = null; throw e; }
   }
   if (gguf) {
-    if (!runnerCacheState.cpu) runnerCacheState.cpu = runnerCacheQwenCpu(STORE.model, onProgress);   // the promise, shared
-    try { return await runnerCacheState.cpu; } catch (e) { runnerCacheState.cpu = null; throw e; }
+    if (!runnerCacheState.cpu) runnerCacheState.cpu = runnerCacheQwenCpu(STORE.model, prog, tok);   // the promise, shared
+    const p = runnerCacheState.cpu;
+    try { return await p; } catch (e) { if (runnerCacheState.cpu === p) runnerCacheState.cpu = null; throw e; }
   }
   if (!runnerCacheState.cpu) runnerCacheState.cpu = createCpuRunner(STORE.model);
   return runnerCacheState.cpu;
 }
-async function runnerCacheQwenCpu(model, onProgress) {
+function runnerCacheStopped() { return new Error('The model was unloaded while it was being read.'); }
+/** A runner finished after its read was stopped is destroyed, not cached. */
+function runnerCacheKeep(r, tok) {
+  if (!tok.stopped) return r;
+  r.destroy();
+  throw runnerCacheStopped();
+}
+async function runnerCacheQwenCpu(model, onProgress, tok) {
   if (STORE.bytes > RUNNER_CACHE_CPU_BYTES) throw new Error(`${STORE.name} (${fmtBytes(STORE.bytes)}) is too big for the CPU engine: it would hold every weight in this tab's memory. Use the GPU engine.`);
   const w = await loadQwenWeights(model.gguf, onProgress);
   w.config = { ...w.config, seqLen: Math.min(model.config.seqLen, RUNNER_CACHE_CPU_CONTEXT) };
-  return createQwenCpuRunner(w);
+  return runnerCacheKeep(createQwenCpuRunner(w), tok);
 }
-async function runnerCacheQwenGpu(model, onProgress) {
+async function runnerCacheQwenGpu(model, onProgress, tok) {
   const r = await createQwenGpuRunner(model, onProgress);
-  try { await qwenGpuTune(r, qwenGpuNeed(model.config, model.gguf.tensors, QWEN_GPU_BATCH).perToken); } catch (e) { r.reset(); }
-  return r;
+  if (!tok.stopped) { try { await qwenGpuTune(r, qwenGpuNeed(model.config, model.gguf.tensors, QWEN_GPU_BATCH).perToken); } catch (e) { r.reset(); } }
+  return runnerCacheKeep(r, tok);
 }
 /** True when getRunner(kind) can work for STORE's model: 'cpu' for any model; 'gpu' for any model once WebGPU is up. */
 function canRun(kind) {
@@ -105179,6 +105454,24 @@ function dropRunners() {
   if (cpu && typeof cpu.then === 'function') cpu.then((r) => r.destroy(), () => {});   // a GGUF runner still loading
   else if (cpu) cpu.destroy();
   if (gpu) Promise.resolve(gpu).then((r) => r.destroy(), () => {});
+}
+/** Stops every read now running or asked for, until dropRunnersNow() ends. */
+function runnerCacheStop() { runnerCacheState.read.stopped = true; }
+/** Allows reads again after runnerCacheStop(). */
+function runnerCacheAllow() { if (runnerCacheState.read.stopped) runnerCacheState.read = { stopped: false }; }
+/** Stops the reads, destroys every cached runner and waits for all of it (a runner still being read ends first); reads are
+ * allowed again after, unless stay (the caller allows them with runnerCacheAllow once the device is swapped). */
+async function dropRunnersNow(stay = false) {
+  runnerCacheStop();
+  const { cpu, gpu } = runnerCacheState;
+  runnerCacheState.cpu = null; runnerCacheState.gpu = null; runnerCacheState.version = -1;
+  for (const p of [cpu, gpu]) {
+    if (!p) continue;
+    let r = null;
+    try { r = await p; } catch (e) { r = null; }
+    if (r) r.destroy();
+  }
+  if (!stay) runnerCacheAllow();
 }
 // MODULE: RUNNER_CACHE END
 
@@ -105558,16 +105851,243 @@ function lanternAttach(id = 'workbench', hooks = {}) {
 }
 // MODULE: LANTERN_ENGINE END
 
+// MODULE: LLM_RELEASE START
+// Depends: UTIL, GPU_DEVICE, SYS_PROBE, MODEL_STORE, RUNNER_CACHE, VISION_CHAT, CHAT_SESSION, QWEN_GPU_SIZE, QWEN_GPU
+// Exports: LLM_RELEASE, llmRelease, llmReleaseGuard, llmReleaseChat, llmReleaseHeld, llmReleaseWait, llmReleaseAct, llmLanternContexts, LLM_LANTERN_CONTEXTS
+// Boundary: llmRelease(h) -> Promise<{ bytes, device }>: the whole unload (stop reads and replies, await them, destroy runners, gpuRelease, LLM_RELEASE.freed); h = { running() -> the promise of the Lantern.llm action now running or null, done(freed) } given by LLM_LANTERN, so this module never names LLM_LANTERN (no circle in Depends); llmReleaseGuard(spec) -> the 'webgpu' engine whose complete() is stopped by an unload with the stated Error; llmReleaseChat(request, hooks) -> chatComplete stopped the same way; llmReleaseHeld() -> { held, freed } for state(); and llmLanternContexts() with LLM_LANTERN_CONTEXTS, moved here from LLM_LANTERN unchanged, for room. LLM_RELEASE { epoch, pending, freed }. It must sit before LLM_LANTERN: llmLantern() runs at LLM_LANTERN's end and reads LLM_RELEASE.
+/*
+ * THE ORDER IS BY CALL, AND NOTHING WAITS ON WHAT WAS CALLED AFTER IT. Every call (an action or an unload) takes a number when
+ * it is called. An ACTION waits only for unloads with a smaller number that have not yet ended, never for a later one. An
+ * UNLOAD does not wait for an action that has not begun its work: an action with a smaller number that is still waiting (it has
+ * read nothing, started no reply) is rejected at once with the reading sentence and taken off the list; an action that HAS
+ * begun is stopped (its read or its reply) and awaited. So no call can wait, directly or through others, on a call made after
+ * it, and every promise settles. (An unload's number is LLM_RELEASE.epoch; an action's is its place in llmReleaseActs.)
+ */
+const LLM_RELEASE = { epoch: 0, pending: null, freed: null };
+const llmReleaseLive = new Set();   // the AbortControllers of the replies being written through the guard
+const llmReleaseActs = new Set();   // the Lantern.llm actions called and not yet ended: { p, begun, stop }
+function llmReleaseReadCut() { return new Error('The model was unloaded while it was being read.'); }
+function llmReleaseCut() { return new Error('The AI was unloaded while it was answering, so the reply was stopped.'); }
+/** Waits for the unload under way when it is called (never for a later one): a question asked meanwhile reads the model after it. */
+async function llmReleaseWait() {
+  const p = LLM_RELEASE.pending;
+  if (p) { try { await p; } catch (e) { /* said by the unload */ } }
+}
+/** A Lantern.llm action, in the order of its call (the rule at the top of this module). */
+function llmReleaseAct(fn) {
+  const a = { begun: false, stop: null }, under = LLM_RELEASE.pending;
+  let res, rej;
+  a.p = new Promise((y, n) => { res = y; rej = n; });
+  a.stop = rej;
+  llmReleaseActs.add(a);   // known (and a.p set) before fn runs: fn may call unload at once
+  const go = () => { a.begun = true; try { Promise.resolve(fn()).then(res, rej); } catch (e) { rej(e); } };
+  if (!under) go();   // no unload under way: it begins at once
+  else llmReleaseWait().then(() => { if (llmReleaseActs.has(a)) go(); });   // else taken off by a later unload before it began
+  const end = () => llmReleaseActs.delete(a);
+  a.p.then(end, end);
+  return a.p;
+}
+/** The whole unload; concurrent calls share one promise. Never refused as busy: it stops what runs and waits for it. */
+function llmRelease(h = {}) {
+  if (LLM_RELEASE.pending) return LLM_RELEASE.pending;
+  const p = llmReleaseNow(h);
+  LLM_RELEASE.pending = p;
+  const end = () => { if (LLM_RELEASE.pending === p) LLM_RELEASE.pending = null; };
+  p.then(end, end);
+  return p;
+}
+async function llmReleaseNow(h) {
+  const before = gpuHeld();
+  LLM_RELEASE.epoch++;
+  runnerCacheStop();
+  for (const c of llmReleaseLive) { try { c.abort(); } catch (e) { /* stopped already */ } }
+  const runs = [h.running ? h.running() : null];
+  for (const a of [...llmReleaseActs]) {
+    if (a.begun) runs.push(a.p);
+    else { llmReleaseActs.delete(a); a.stop(llmReleaseReadCut()); }
+  }
+  for (const run of runs) { try { await run; } catch (e) { /* the action says why it ended */ } }
+  for (let q = null; q !== CHAT_SESSION.queue;) { q = CHAT_SESSION.queue; try { await q; } catch (e) { /* the call's own */ } }
+  let g;
+  try {
+    await dropRunnersNow(true);
+    dropVision(); CHAT_SESSION.images.clear();
+    g = await gpuRelease();
+  } finally { runnerCacheAllow(); }   // reads again only once the device is swapped
+  const freed = { bytes: Math.max(before, g.bytes), device: g.device };
+  LLM_RELEASE.freed = freed;
+  if (h.done) h.done(freed);
+  return freed;
+}
+/** The 'webgpu' engine whose replies an unload stops: each complete() has its own controller, linked to the caller's signal. */
+function llmReleaseGuard(spec) {
+  async function complete(messages, opts = {}) {
+    const ep = LLM_RELEASE.epoch;   // when it was called
+    await llmReleaseWait();
+    if (ep !== LLM_RELEASE.epoch) throw llmReleaseCut();
+    const sig = opts.signal, c = new AbortController(), on = () => c.abort();
+    if (sig) { if (sig.aborted) c.abort(); else sig.addEventListener('abort', on); }
+    llmReleaseLive.add(c);
+    let text;
+    try { text = await spec.complete(messages, { ...opts, signal: c.signal }); } catch (e) {
+      if (ep !== LLM_RELEASE.epoch && !(sig && sig.aborted)) throw llmReleaseCut();
+      throw e;
+    } finally { llmReleaseLive.delete(c); if (sig) sig.removeEventListener('abort', on); }
+    if (ep !== LLM_RELEASE.epoch) throw llmReleaseCut();
+    return text;
+  }
+  async function ensure() {
+    const ep = LLM_RELEASE.epoch;
+    await llmReleaseWait();
+    try { if (ep === LLM_RELEASE.epoch) return await spec.ensure(); } catch (e) { if (ep === LLM_RELEASE.epoch) throw e; }
+    throw llmReleaseCut();
+  }
+  return { ...spec, complete, ensure };
+}
+/** chatComplete, stopped by an unload the same way. */
+async function llmReleaseChat(request, hooks = {}) {
+  const ep = LLM_RELEASE.epoch;
+  await llmReleaseWait();
+  const cut = () => ep !== LLM_RELEASE.epoch;
+  if (cut()) throw llmReleaseCut();
+  let res;
+  try { res = await chatComplete(request, { ...hooks, shouldStop: () => cut() || !!(hooks.shouldStop && hooks.shouldStop()) }); } catch (e) {
+    if (cut()) throw llmReleaseCut();
+    throw e;
+  }
+  if (cut()) throw llmReleaseCut();
+  return res;
+}
+/** For state(): held, the bytes of GPU buffers alive on the engine's device now; freed, the last unload's { bytes, device } or null. */
+function llmReleaseHeld() { return { held: gpuHeld(), freed: LLM_RELEASE.freed }; }
+const LLM_LANTERN_CONTEXTS = [2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
+/** The context lengths the model allows, with the GPU memory each needs and whether that fits the measured memory. */
+function llmLanternContexts() {
+  const m = STORE.model;
+  if (!m || STORE.format !== 'gguf') return [];
+  const max = modelContextMax(), cur = m.config.seqLen, cap = GPU.device ? sysProbeCeiling() : 0;
+  return [...new Set([...LLM_LANTERN_CONTEXTS.filter((v) => v <= max), cur])].sort((a, b) => a - b).map((n) => {
+    const need = qwenGpuNeed({ ...m.config, seqLen: n }, m.gguf.tensors, QWEN_GPU_BATCH).total;
+    return { n, need, fits: !cap || need <= sysProbeRoom(cap), current: n === cur };
+  });
+}
+// MODULE: LLM_RELEASE END
+
+// MODULE: LLM_START START
+// Depends: UTIL, GPU_DEVICE, MODEL_STORE, SYS_FOLDERS
+// Exports: llmStartup, llmStartAtOpen, llmStartLoad, llmStartPick
+// Boundary: llmStartup() -> { state, asked, why }; llmStartAtOpen(ai, t) -> Promise: the page's start once a server and support are ruled out (loads by itself when the folders are granted, else waits for a tap); llmStartLoad(t) -> Promise, from a click (permission or picker first, then the check with want); llmStartPick(pick, want) -> { best, said }: the entry of pick.list named want when it fits (else pick.best and the sentence); t = { run, check, say } given by LLM_LANTERN (llmLanternRun, llmLanternCheck, its say), so this module never names LLM_LANTERN. LLM_START { asked, rows, state, why }. It must sit before LLM_LANTERN.
+const LLM_START = { asked: '', builtin: false, rows: null, state: 'off', why: '', going: null };
+/** The address words, read once while this module runs: engine=builtin (Lantern.starter's word when it has one) and model=<file
+ * name>, accepted only as a plain .gguf name (letters, digits, dot, underscore, hyphen). The name is data: never markup. */
+(() => {
+  let q = '';
+  try { q = String(window.location.search || ''); } catch (e) { /* no address */ }
+  const L = window['Lantern'], st = L && L.starter;
+  LLM_START.builtin = st && typeof st.opened === 'function' ? st.opened() === 'builtin' : /[?&]engine=builtin(?:&|$)/.test(q);
+  const m = /[?&]model=([^&#]*)/.exec(q);
+  let n = '';
+  try { n = m ? decodeURIComponent(m[1]) : ''; } catch (e) { n = ''; }
+  LLM_START.asked = /^[A-Za-z0-9._-]{1,200}\.gguf$/i.test(n) ? n : '';
+})();
+const LLM_START_SAYS = {
+  tap: 'Lantern may read the models folder only once you allow it: one tap on Load the AI asks, then loads the model.',
+  folder: 'This browser does not know the models folder yet: one tap on Load the AI opens the folder picker.',
+  denied: 'Lantern was not allowed to read the models folder, so nothing was loaded: tap Load the AI to be asked again.',
+  none: 'No folder was chosen, so nothing was loaded.',
+  again: 'The AI was unloaded, so it is not on the graphics card: one tap on Load the AI reads it again.',
+};
+/** True when the start card has nothing to do: not opened for the built-in engine, a server serves the page, the person chose
+ * the server or the device, the engine is held for the server, or this browser cannot be given a folder. */
+function llmStartOff() {
+  const L = window['Lantern'] || {}, ai = L.ai, one = L.engineOne;
+  if (!LLM_START.builtin || !sysFoldersSupported()) return true;
+  if (ai && ai.server && ai.server.sameOrigin) return true;
+  let c = '';
+  try { c = ai && typeof ai.choice === 'function' ? String(ai.choice()) : ''; } catch (e) { c = ''; }
+  if (c === 'server' || c === 'device') return true;
+  try { return !!(one && typeof one.held === 'function' && one.held()); } catch (e) { return false; }
+}
+/** { state, asked, why }: off, loading, loaded, tap, folder, none or failed (LANTERN_AI_SPEC.md, the model at start). */
+function llmStartup() {
+  const asked = LLM_START.asked;
+  if (llmStartOff()) return { state: 'off', asked, why: '' };
+  const L = window['Lantern'], M = L && L.llm;
+  let s = {};
+  try { s = M && typeof M.state === 'function' ? M.state() || {} : {}; } catch (e) { s = {}; }
+  const chat = !!(STORE.model && STORE.chat);
+  if (chat && (s.weights || (!s.busy && !s.freed))) return { state: 'loaded', asked, why: `${STORE.name} is loaded.` };
+  if (s.busy) return { state: 'loading', asked, why: String(s.msg || '') };
+  if (chat) return { state: LLM_START.rows && LLM_START.rows.length ? 'tap' : 'folder', asked, why: LLM_START_SAYS.again };
+  return { state: LLM_START.state, asked, why: LLM_START.why };
+}
+function llmStartSet(state, why, t) { LLM_START.state = state; LLM_START.why = why; if (t && why) t.say(why); }
+/** The check with the model asked for, inside the engine's one-action-at-a-time run; what came of it is kept for startup(). */
+async function llmStartGo(t) {
+  try {
+    const pick = await t.run(() => t.check({ want: LLM_START.asked }, t.say));
+    if (!pick || !pick.best) {
+      const L = window['Lantern'], s = L && L.llm && typeof L.llm.state === 'function' ? L.llm.state() : {};
+      llmStartSet('none', String((s && s.msg) || 'No model in the models folder can run here.'), t);
+    }
+    return pick;
+  } catch (e) {
+    llmStartSet('failed', String((e && e.message) || e), t);
+    return null;
+  }
+}
+/** At open, once a server and support are ruled out: loads by itself only when every remembered folder may be read; else
+ * nothing is asked and startup() says tap or folder (a tap is needed: a page cannot ask, or open a picker, by itself). */
+async function llmStartAtOpen(ai, t) {
+  const rows = (LLM_START.rows = await sysFoldersList());
+  if (rows.length && rows.every((r) => r.granted)) return llmStartGo(t);
+  llmStartSet(rows.length ? 'tap' : 'folder', rows.length ? LLM_START_SAYS.tap : LLM_START_SAYS.folder, llmStartOff() ? null : t);
+}
+/** From a click: the permission request (each remembered folder in turn) or, with none remembered, the folder picker comes
+ * first, while the click's gesture lasts; then the check with the model asked for. */
+async function llmStartLoad(t) {
+  if (LLM_START.going) return LLM_START.going;
+  const go = async () => {
+    try {
+      let rows = LLM_START.rows;
+      if (!rows) rows = LLM_START.rows = await sysFoldersList();
+      if (rows.length) {
+        for (const r of rows) if (!r.granted) r.granted = (await r.handle.requestPermission({ mode: 'read' })) === 'granted';
+        if (!rows.some((r) => r.granted)) { llmStartSet('tap', LLM_START_SAYS.denied, t); return null; }
+      } else {
+        if (!(await sysFoldersAdd())) { llmStartSet('folder', LLM_START_SAYS.none, t); return null; }
+        LLM_START.rows = await sysFoldersList();
+      }
+    } catch (e) {
+      llmStartSet('failed', String((e && e.message) || e), t);
+      return null;
+    }
+    return llmStartGo(t);
+  };
+  LLM_START.going = go();
+  try { return await LLM_START.going; } finally { LLM_START.going = null; }
+}
+/** The entry of pick.list named want when it fits the GPU as measured (or, on the CPU engine, runs there); else pick.best and
+ * the sentence that says why the model asked for was not the one loaded. The name is matched whole, never in part. */
+function llmStartPick(pick, want) {
+  const best = pick && pick.best, list = (pick && pick.list) || [];
+  if (!want || !best) return { best, said: '' };
+  const e = list.find((x) => x.name === want && !x.projDim);
+  if (!e) return { best, said: `${want} is not in the models folder, so the best one there was loaded: ${best.name}.` };
+  if (pick.engine === 'cpu' ? e.cpu : e.fits) return { best: e, said: '' };
+  return { best, said: `${want} does not fit this graphics card as measured here, so ${best.name} was loaded.` };
+}
+// MODULE: LLM_START END
+
 // MODULE: LLM_LANTERN START
-// Depends: UTIL, GPU_DEVICE, SYS_PROBE, QWEN_GPU_SIZE, QWEN_GPU, QWEN_GPU_TUNE, MODEL_STORE, MODEL_SCAN, SYS_FOLDERS, RUNNER_CACHE, VISION_CHAT, CHAT_SESSION, LANTERN_ENGINE
+// Depends: UTIL, GPU_DEVICE, SYS_PROBE, QWEN_GPU_TUNE, MODEL_STORE, MODEL_SCAN, SYS_FOLDERS, RUNNER_CACHE, LANTERN_ENGINE, LLM_RELEASE, LLM_START
 // Exports: llmLantern, LLM_LANTERN
 // Boundary: llmLantern() -> window.Lantern.llm, the engine's handle for Lantern's classic modules; the engine registered as Lantern.ai's "webgpu"
 /** The handle's state: busy, status text, the last check, the measured memory, the engine chosen, weights read. */
-const LLM_LANTERN = { busy: false, msg: '', last: null, mem: null, engine: '', weights: false, reading: null, fns: [], spec: null };
-const LLM_LANTERN_CONTEXTS = [2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
+const LLM_LANTERN = { busy: false, msg: '', last: null, mem: null, engine: '', weights: false, reading: null, fns: [], spec: null, running: null };
 /**
  * Installs Lantern.llm and registers the engine (LANTERN_AI_SPEC.md, Job 15): { ready, state, onChange, folders, check, use,
- * loadFiles, contexts, setContext, warm, unload, chat }. Then starts WebGPU and, when every remembered models folder is still
+ * loadFiles, contexts, setContext, warm, unload, chat, startup, startLoad }. Then starts WebGPU and, when every remembered models folder is still
  * readable and no Lantern server answers on this address, checks and loads the best model. Once a model is chosen and the
  * built-in engine is what answers, its weights are read at once (Job 15b; Lantern.store 'ai.webgpu.preload', on by default).
  */
@@ -105575,9 +106095,10 @@ function llmLantern() {
   const L = window['Lantern'];
   if (!L || !L.ai) return null;
   const say = (t) => { LLM_LANTERN.msg = t; llmLanternNotify(); };
-  LLM_LANTERN.spec = lanternEngine(L.ai, { engine: llmLanternEngine, say: (t) => { LLM_LANTERN.msg = t; }, onRead: (d, t) => llmLanternProgress(d, t, say) });
+  LLM_LANTERN.spec = llmReleaseGuard(lanternEngine(L.ai, { engine: llmLanternEngine, say: (t) => { LLM_LANTERN.msg = t; }, onRead: (d, t) => llmLanternProgress(d, t, say) }));
+  const t = { run: llmLanternRun, check: llmLanternCheck, say };
   L.llm = {
-    ready: true, state: llmLanternState, chat: chatComplete,
+    ready: true, state: llmLanternState, chat: llmReleaseChat, startup: () => llmStartup(), startLoad: () => llmStartLoad(t),
     onChange(fn) { LLM_LANTERN.fns.push(fn); },
     folders: { supported: sysFoldersSupported, list: sysFoldersList, add: sysFoldersAdd, forget: sysFoldersForget },
     check: (opts = {}) => llmLanternRun(() => llmLanternCheck(opts, opts.onStatus || say)),
@@ -105602,11 +106123,13 @@ function llmLantern() {
       LLM_LANTERN.weights = true;
       say(`Ready: ${STORE.name} is on the ${llmLanternEngine().toUpperCase()}.`);
     }),
-    unload: () => llmLanternRun(async () => { dropRunners(); dropVision(); CHAT_SESSION.images.clear(); LLM_LANTERN.weights = false; say('The engine is free: the model is read again on the next question.'); }),
+    unload: () => llmRelease({ done: () => {
+      LLM_LANTERN.weights = false; LLM_LANTERN.reading = null; say('The engine is free: its model is off the graphics card and is read again on the next question.');
+    } }),
   };
   L.ai.register('webgpu', LLM_LANTERN.spec);
   window.dispatchEvent(new Event('lantern:llm'));
-  llmLanternStart(L.ai).catch((e) => say((e && e.message) || String(e)));
+  llmLanternStart(L.ai, t).catch((e) => say((e && e.message) || String(e)));
   return L.llm;
 }
 function llmLanternEngine() { return LLM_LANTERN.engine || (GPU.device ? 'gpu' : 'cpu'); }
@@ -105632,19 +106155,20 @@ async function llmLanternWarmIf(say) {
   LLM_LANTERN.weights = true;
   say(`Ready: ${STORE.name} is on the ${llmLanternEngine().toUpperCase()}.`);
 }
-/** One action at a time; the state is repainted when it ends. */
-async function llmLanternRun(fn) {
-  if (LLM_LANTERN.busy) throw new Error('The built-in engine is busy: ' + (LLM_LANTERN.msg || 'wait a moment') + '.');
-  LLM_LANTERN.busy = true; llmLanternNotify();
-  try { return await fn(); } finally { LLM_LANTERN.busy = false; LLM_LANTERN.reading = null; llmLanternNotify(); }
+/** One action at a time, known to an unload from its call (llmReleaseAct); the state is repainted when it ends. */
+function llmLanternRun(fn) {
+  return llmReleaseAct(async () => {
+    if (LLM_LANTERN.busy) throw new Error('The built-in engine is busy: ' + (LLM_LANTERN.msg || 'wait a moment') + '.');
+    LLM_LANTERN.busy = true; llmLanternNotify();
+    try { return await (LLM_LANTERN.running = fn()); } finally { LLM_LANTERN.running = null; LLM_LANTERN.busy = false; LLM_LANTERN.reading = null; llmLanternNotify(); }
+  });
 }
-async function llmLanternStart(ai) {
+async function llmLanternStart(ai, t) {
   await gpuInit();
   llmLanternNotify();
   for (let i = 0; i < 50 && ai.server && !ai.server.checked; i++) await new Promise((r) => setTimeout(r, 100));
   if ((ai.server && ai.server.sameOrigin) || !sysFoldersSupported() || STORE.model) return;
-  const rows = await sysFoldersList();
-  if (rows.length && rows.every((r) => r.granted)) await llmLanternRun(() => llmLanternCheck({}, (t) => { LLM_LANTERN.msg = t; llmLanternNotify(); }));
+  return llmStartAtOpen(ai, t);
 }
 /** The workbench's system check without its page: read the headers, measure the GPU once, pick and load the best. */
 async function llmLanternCheck(opts, say) {
@@ -105668,12 +106192,14 @@ async function llmLanternCheck(opts, say) {
   mem = mem || { usable: 0, readGBs: 0, stop: 'none' };
   LLM_LANTERN.mem = mem;
   const pick = pickBestModel(entries, { ...mem, engineGBs: qwenGpuRate() });
-  LLM_LANTERN.last = pick;
+  const w = llmStartPick(pick, opts.want);
+  pick.best = w.best; LLM_LANTERN.last = pick;
   if (!pick.best) { say('None of these models can run here: see the notes.'); return pick; }
   await llmLanternUse(pick.best, pick.engine);
   say(`Best fit for this device: ${pick.best.name} on the ${pick.engine.toUpperCase()}` + (pick.engine === 'gpu' && pick.best.wps ? `, about ${Math.round(pick.best.wps)} words/s` : '')
     + `, context ${fmtNum(STORE.model.config.seqLen)} tokens.`);
   await llmLanternWarmIf(say);
+  if (w.said) say(w.said);   // the model asked for was not the one loaded: said last, so it stays
   return pick;
 }
 /** Loads a checked model with every image reader the check found (the matching one is kept) at the context it chose. */
@@ -105683,16 +106209,6 @@ async function llmLanternUse(e, engine) {
   if (engine === 'gpu' && e.ctx && STORE.model.config.seqLen !== e.ctx) { setContext(e.ctx); dropRunners(); LLM_LANTERN.weights = false; }
   LLM_LANTERN.engine = engine;
 }
-/** The context lengths the model allows, with the GPU memory each needs and whether that fits the measured memory. */
-function llmLanternContexts() {
-  const m = STORE.model;
-  if (!m || STORE.format !== 'gguf') return [];
-  const max = modelContextMax(), cur = m.config.seqLen, cap = GPU.device ? sysProbeCeiling() : 0;
-  return [...new Set([...LLM_LANTERN_CONTEXTS.filter((v) => v <= max), cur])].sort((a, b) => a - b).map((n) => {
-    const need = qwenGpuNeed({ ...m.config, seqLen: n }, m.gguf.tensors, QWEN_GPU_BATCH).total;
-    return { n, need, fits: !cap || need <= sysProbeRoom(cap), current: n === cur };
-  });
-}
 /** What the panel shows. */
 function llmLanternState() {
   const m = STORE.model, last = LLM_LANTERN.last, mem = LLM_LANTERN.mem || sysProbeSaved();
@@ -105700,7 +106216,7 @@ function llmLanternState() {
     gpu: !!GPU.device, adapter: GPU.adapterName || '', error: GPU.error || '', model: m ? STORE.name : '', bytes: m ? STORE.bytes : 0, chat: !!STORE.chat,
     context: m ? m.config.seqLen : 0, vision: STORE.vision ? STORE.vision.name : '', engine: llmLanternEngine(), busy: LLM_LANTERN.busy, msg: LLM_LANTERN.msg,
     mem: mem && mem.usable ? { usable: mem.usable, readGBs: mem.readGBs || 0 } : null, weights: LLM_LANTERN.weights, reading: LLM_LANTERN.reading,
-    list: last ? last.list.map((e) => ({ name: e.name, bytes: e.bytes, note: e.note, fits: !!e.fits, wps: e.wps || 0, best: !!last.best && e.file === last.best.file, runs: !!e.cpu, reader: !!e.projDim })) : [],
+    ...llmReleaseHeld(), list: last ? last.list.map((e) => ({ name: e.name, bytes: e.bytes, note: e.note, fits: !!e.fits, wps: e.wps || 0, best: !!last.best && e.file === last.best.file, runs: !!e.cpu, reader: !!e.projDim })) : [],
   };
 }
 llmLantern();

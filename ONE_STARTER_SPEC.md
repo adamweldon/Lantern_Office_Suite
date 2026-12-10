@@ -297,3 +297,8 @@ Windows, from the second reading:
   for the server (as in 1.24.47: the second takes another port); `%`, `#`
   or `!` in the folder name; netstat's word LISTENING on a Windows that is
   not in English (the library starter's text, as before).
+
+
+## Added in 1.24.52 (2026-12-09): the model the starter chose
+
+`lantern-engine.ps1 assess` prints one more line, `FITSQ=<file name>`: the model it found to fit, only when the name is a plain `.gguf` name (letters, digits, dot, underscore, hyphen), else empty. `start-lantern.bat` reads it and, on the built-in path, ends the address it opens with `&model=<file name>`. The page (LLM_START) reads it, accepts only such a name, and loads that model at open when the remembered models folder may still be read, or shows one button to tap (AI_START_CARD). Nothing of this has run on Windows; it was read line by line (`tests/review_starter_model_1252.js`).
