@@ -373,6 +373,44 @@ read the next run's `cached` the same way and write the three numbers here.
   were fixed before any answer. It is on 1.24.52's prompts and cards: it
   was fixed the evening before 1.24.54 was published, and is left so.
 
+  Lab (2026-12-11, afternoon): (3) is answered for the first reply. Adam ran
+  both models on his laptop (the lab's chat battery, built-in engine's own
+  call; 612 question-conditions a model, none missing). Right on the first
+  reply, of the 88 wordings, 9B then 4B (Lantern's grader, 1 percent; the
+  same quantity in another unit is taken where the wording names no unit):
+
+  - no card shown: 47 and 43;
+  - the matcher's cards (Lantern 1.24.52 as it is): 60 and 59;
+  - the right card: 80 and 79. Against the matcher: 20 gained and none lost
+    on each model. Where the matcher shows no card (32 of the 88) the right
+    card gives 30 and 28 right, against 18 and 16 with none;
+  - the state rule's nearest one: 76 and 72; its nearest three: 73 and 70.
+    Nearest three against the matcher, the measure fixed beforehand: 17
+    gained and 4 lost on the 9B (exact p = 0.007), 18 and 7 on the 4B
+    (p = 0.043).
+
+  Beside that: a right answer followed a shown right card 262 times of 297
+  (9B) and 252 of 283 (4B), and 27 of 55 and 28 of 69 when no right card
+  was shown. With the right card the 4B is level with the 9B. Tokens written
+  for each right answer: 69 and 63 with the matcher's cards, 37 and 37 with
+  the right card. On the bench's own 82 formula questions the matcher's
+  cards give 75 and 74 right on the first reply, none 64 and 63. The lab's
+  first reply is word for word the first reply of Adam's 9B bench run of
+  1.24.52 for 73 of the 86 bench questions, and the verdict is the same for
+  81.
+
+  Not yet known: what Lantern's second round does to these. It would send
+  back 118 (9B) and 136 (4B) of the 612 first replies, and among the
+  wordings 26 of 92 and 37 of 113 of those are replies the grader already
+  counts right (the geostationary wordings: the card's recipe with 86164
+  for the day, questioned because 86164 is not in the question). The second
+  round is built (95 and 104 requests) and waits for his laptop.
+
+  The limits: the wordings, the key and the reading of which card is right
+  are the lab's; one run a model; 1.24.52's prompts and cards; the nearest
+  cards come from traces of the same 88 wordings (layer chosen on the other
+  half).
+
 ## Done
 
 (nothing yet)
