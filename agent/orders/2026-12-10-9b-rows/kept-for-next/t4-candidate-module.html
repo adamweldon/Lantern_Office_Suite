@@ -1,0 +1,135 @@
+/**
+ * @module AI_TRAVEL_CHECK
+ * @source Lantern_Office_Suite_base
+ * @tokens ~149
+ * @scope leaf
+ * @parent none
+ * @children none
+ * @depends NONE
+ * @hooks none
+ * @exports Lantern
+ * @extracted 2026-12-10
+ */
+
+// MODULE: AI_TRAVEL_CHECK - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.aiTravel = {parse(question), check(question, expr, run, ctx)}; adds a check (id travel) to Lantern.assistChecks: time, distance or speed from a question that gives the other two; the line to write only when the lines carry the sum upside down or multiplied where it divides.
+// ===========================================================================
+// Row miles-minutes-b (1.24.52: =20*60/ANS, 74.56 for 48.28). Speaks only on the signature of
+// one mistake (the sum upside down, or multiplied where it divides); silent on all else.
+(function () {
+  "use strict";
+  var L = window.Lantern;
+  if (!L) return;
+  var CHK = L.assistChecks = L.assistChecks || [];
+  var TV_SPD = "(km\\s*\\/\\s*h(?:r|our)?|kmh|kph|km\\s+(?:an|per)\\s+hour|kilomet\\w+\\s+(?:an|per)\\s+hour|mph|mi\\s*\\/\\s*h|miles?\\s+(?:an|per)\\s+hour|m\\s*\\/\\s*s|met(?:er|re)s\\s+(?:a|per)\\s+second)";
+  var TV_QTY = new RegExp("(\\d+(?:\\.\\d+)?)\\s*-?\\s*(?:" + TV_SPD + "|(km|kms|kilomet(?:er|re)s?|miles?|mi|m|met(?:er|re)s?)|(hours?|hrs?|h|minutes?|mins?|seconds?|secs?|s))(?![a-z\\/])", "gi");
+  // a second mover or a return
+  var TV_OFF = /\bback\b|return|round\s*-?\s*trip|again|both|each|twice|another|\bother|catch|meet|toward|apart|head\s+start|wind|current|stream/;
+  // a unit not read whole (m3, m/s2); a number with a sign, 1.000, 1,250, .5, a fraction sign
+  var TV_PART = /[a-z\/][0-9\u00b2\u00b3^]|squared|cubed|per\s+second\s+per|[-+\u2212]\s*\d|\d,\d|\d\.\d{3}(?!\d)|(?:^|[^\d])\.\d|[\u00bc-\u00be\u2150-\u215e]/;
+  var TV_SI = { km: 1000, mile: 1609.344, m: 1, "km/h": 1000 / 3600, mph: 1609.344 / 3600, "m/s": 1, h: 3600, min: 60, s: 1 };
+  var TV_KIND = { time: ["h", "min", "s"], dist: ["km", "m", "mile"], speed: ["km/h", "m/s", "mph"] };
+  function unitOf(u) {
+    u = u.replace(/\s+/g, " ");
+    return /^h/.test(u) ? "h" : /^mi?n/.test(u) ? "min" : /^s/.test(u) ? "s" :
+      /^(km ?\/|kmh|kph|km (an|per)|kilo\w+ (an|per))/.test(u) ? "km/h" : /^(mph|mi ?\/|miles? (an|per))/.test(u) ? "mph" :
+      /^(m ?\/|met\w+ (a|per))/.test(u) ? "m/s" : /^k/.test(u) ? "km" : /^mi/.test(u) ? "mile" : "m";
+  }
+  function kindOf(u) { return u.indexOf("/") >= 0 || u === "mph" ? "speed" : /^(km|mile|m)$/.test(u) ? "dist" : "time"; }
+  function asked(lt) {
+    var a = [], m;
+    if ((m = lt.match(/how\s+many\s+(hours?|hrs|minutes?|mins|seconds?|secs)\b/) || lt.match(/how\s+long\b[^?.]*?\bin\s+(hours|minutes|seconds)\b/) || lt.match(/\bin\s+(hours|minutes|seconds)\s*\?/))) a.push({ k: "time", u: unitOf(m[1]) });
+    if ((m = lt.match(/how\s+many\s+(km|kms|kilomet\w*|miles|met(?:er|re)s)\b(?!\s*(?:per|an?|each|every)\b|\s*\/)/) || lt.match(/how\s+far\b[^?.]*?\bin\s+(km|kilomet\w*|miles|met(?:er|re)s)\s*\?/))) a.push({ k: "dist", u: unitOf(m[1]) });
+    if ((m = lt.match(new RegExp("(?:how\\s+fast|speed)\\b[^?.]*?\\bin\\s+" + TV_SPD + "(?![a-z\\/])")) ||
+      lt.match(new RegExp("how\\s+many\\s+" + TV_SPD + "\\b")))) a.push({ k: "speed", u: unitOf(m[1]) });
+    return a.length === 1 ? a[0] : null;
+  }
+  // -> {asks, unit, dist, speed, time: {v,u}, expected} or null
+  function parse(q) {
+    var lt = String(q || "").toLowerCase(), m, got = {}, n = 0, si = {};
+    if (TV_OFF.test(lt) || TV_PART.test(lt) || (lt.match(/\d+(?:\.\d+)?/g) || []).length !== 2) return null;
+    TV_QTY.lastIndex = 0;
+    while ((m = TV_QTY.exec(lt))) {
+      var u = unitOf(m[2] || m[3] || m[4]), k = kindOf(u), v = parseFloat(m[1]);
+      if (got[k] || !(v > 0)) return null;
+      got[k] = { v: v, u: u }; n++;
+    }
+    var a = asked(lt);
+    if (n !== 2 || !a || got[a.k]) return null;
+    for (m in got) si[m] = got[m].v * TV_SI[got[m].u];
+    var e = (a.k === "dist" ? si.speed * si.time : si.dist / (si.speed || si.time)) / TV_SI[a.u];
+    return e > 0 && isFinite(e) ? { asks: a.k, unit: a.u, dist: got.dist, speed: got.speed, time: got.time, expected: e } : null;
+  }
+  function fmt(v) { return String(Math.round(v * 1e4) / 1e4); }
+  function qt(v, u) { return fmt(v) + " " + ({ mile: "miles", h: "hours", min: "minutes", s: "seconds" }[u] || u); }
+  function also(a, b, v) { return a !== b ? " (" + qt(v, b) + ")" : ""; }
+  // within 1%, or e rounded as v shows (0 to 2 decimals)
+  function near(v, e) {
+    if (v == null || !isFinite(v)) return false;
+    if (Math.abs(v - e) <= Math.abs(e) * 0.01) return true;
+    var s = String(v), i = s.indexOf("."), d = i < 0 ? 0 : s.length - i - 1, f = Math.pow(10, d);
+    return d <= 2 && !/e/i.test(s) && Math.abs(Math.round(e * f) / f - v) < 1e-9;
+  }
+  // the answer in any unit of its kind
+  function isE(p, v) {
+    return TV_KIND[p.asks].some(function (u) { return near(v, p.expected * TV_SI[p.unit] / TV_SI[u]); });
+  }
+  function cv(x, from, to) { return from === to ? x : "CONVERT(" + x + ",\x22" + from + "\x22,\x22" + to + "\x22)"; }
+  function tconv(x, from, to) {
+    var r = TV_SI[from] / TV_SI[to];
+    return r === 1 ? x : r > 1 ? x + "*" + r : x + "/" + (1 / r);
+  }
+  function parts(u) { return u === "km/h" ? ["km", "h"] : u === "mph" ? ["mile", "h"] : ["m", "s"]; }
+  // the sum upside down (or multiplied), in the question's numbers, with any unit factors
+  function signature(p, v) {
+    var D = p.dist, S = p.speed, T = p.time, b, c, i, j, k, x,
+      tf = [1, 60, 3600, 1 / 60, 1 / 3600];
+    if (p.asks === "time") { b = [S.v / D.v, D.v * S.v]; c = TV_SI[D.u] / TV_SI[parts(S.u)[0]]; }
+    else if (p.asks === "dist") { b = [S.v / T.v, T.v / S.v]; c = TV_SI[p.unit] / TV_SI[parts(S.u)[0]]; }
+    else { b = [T.v / D.v, D.v * T.v]; c = TV_SI[D.u] / TV_SI[parts(p.unit)[0]]; }
+    var lf = [1, 1000, 1e-3, c, 1 / c];
+    for (i = 0; i < b.length; i++) for (j = 0; j < tf.length; j++) for (k = 0; k < lf.length; k++) {
+      x = b[i] * tf[j] * lf[k];
+      if (Math.abs(v - x) <= Math.abs(x) * 0.001) return true;
+    }
+    return false;
+  }
+  function check(question, expr, run, ctx) {
+    var p = parse(question), st = run && run.steps || [], i, typed;
+    if (!p || !run || run.value == null || !isFinite(run.value) || isE(p, run.value)) return null;
+    for (i = 0; i < st.length; i++) if (st[i] && isE(p, st[i].value)) return null;
+    // every number typed is one of the question's two or a unit factor
+    typed = String(expr || "").replace(/\x22[^\x22]*\x22/g, "").match(/\d+(?:\.\d+)?/g) || [];
+    for (i = 0; i < typed.length; i++) {
+      var t = parseFloat(typed[i]);
+      if (!(t === 60 || t === 3600 || t === 1000 || t === 24 || [p.dist, p.speed, p.time].some(function (g) { return g && g.v === t; }))) return null;
+    }
+    if (!signature(p, run.value)) return null;
+    var D = p.dist, S = p.speed, T = p.time, k = p.asks, sp = parts(k === "speed" ? p.unit : S.u), D1, T1, x, line, h, o;
+    if (D) D1 = D.v * TV_SI[D.u] / TV_SI[sp[0]];
+    if (T) { T1 = T.v * TV_SI[T.u] / TV_SI[sp[1]]; x = tconv(fmt(T.v), T.u, sp[1]); x = x === fmt(T.v) ? x : "(" + x + ")"; }
+    if (k === "time") {
+      line = tconv(cv(fmt(D.v), D.u, sp[0]) + "/" + fmt(S.v), sp[1], p.unit);
+      h = ["at " + qt(S.v, S.u) + ", " + qt(D.v, D.u) + also(D.u, sp[0], D1) + " takes ", D1, "\u00f7", S.v, D1 / S.v, sp[1], "time is distance \u00f7 speed"];
+    } else if (k === "dist") {
+      line = cv(fmt(S.v) + "*" + x, sp[0], p.unit);
+      h = ["at " + qt(S.v, S.u) + ", " + qt(T.v, T.u) + also(T.u, sp[1], T1) + " covers ", S.v, "\u00d7", T1, S.v * T1, sp[0], "distance is speed \u00d7 time"];
+    } else {
+      line = cv(fmt(D.v), D.u, sp[0]) + "/" + x;
+      h = [qt(D.v, D.u) + also(D.u, sp[0], D1) + " in " + qt(T.v, T.u) + also(T.u, sp[1], T1) + " is ", D1, "\u00f7", T1, p.expected, p.unit, "speed is distance \u00f7 time"];
+    }
+    o = h[0] + fmt(h[1]) + " " + h[2] + " " + fmt(h[3]) + " = " + qt(h[4], h[5]) + (h[5] !== p.unit ? ", which is " + qt(p.expected, p.unit) : "") +
+      ", but the lines give " + fmt(run.value) + ": " + h[6];
+    // said only when Lantern's run of the line gives the sum
+    var A = L.assist, r = A && A.run ? A.run("=" + line) : null;
+    if (!r || r.value == null || Math.abs(r.value - p.expected) > Math.abs(p.expected) * 0.001) return null;
+    return o + ". Write =" + line;
+  }
+  check.id = "travel";
+  if (!CHK.some(function (c) { return c.id === "travel"; })) CHK.push(check);
+  L.aiTravel = { parse: parse, check: check };
+})();
+// ===========================================================================
+// MODULE: AI_TRAVEL_CHECK - END

@@ -1,0 +1,391 @@
+/**
+ * @module AI_DOOR_ACT
+ * @source Lantern_Office_Suite_base
+ * @tokens ~7,294
+ * @scope leaf
+ * @parent none
+ * @children none
+ * @depends AI_DOORS
+ * @hooks none
+ * @exports Lantern
+ * @extracted 2026-12-10
+ */
+
+// MODULE: AI_DOOR_ACT - START
+// Depends: AI_DOORS (Lantern.aiDoors), AI_DOOR_READ (Lantern.aiDoorRead); fills the hooks Lantern.aiActions and
+//          Lantern.aiActReads (AI_ACTIONS) and Lantern.chatCommands, chatNoBlock, chatReplyViews and chatTools
+//          (ASSIST_CHAT) -- all feature-detected
+// Exports: Lantern.aiDoorAct = {guide(door, question) -> lines, build(door, block, ctx) -> result, look(arg, question)
+//          -> Promise<{prompt}>}
+// ===========================================================================
+// A door's block and its LOOK line (1.24.44). For a change asked of the thing
+// a person has open, the AI writes one block in the shape it already knows:
+//     MAKE VIDEO EDIT: Shorter opening
+//     cut 0 10
+//     title "Harvest Day" at 0 for 4
+//     END
+// Lantern reads each line (AI_DOOR_READ), tries them in order on a COPY of
+// the thing, and shows the person what each line did and what the thing
+// would then be. Nothing real is changed until the person taps Apply; then
+// the same lines run once on the real thing, through the tile's own Undo. A
+// line that cannot be done goes back once, with the reason and the line to
+// write (design rule 3); the lines after it are not tried, because they
+// would start from the wrong place. The model never says it is done: Lantern
+// says what was tried, and the button says what is still to do.
+// A plan is for the thing as it was shown. Changed since (by hand, or by
+// another plan), it is not applied: its numbers meant the thing as it was.
+// A reply that says the change is made and holds no block is asked for the
+// block once, and if none comes Lantern says under it that nothing changed.
+// A plan not yet applied is shown again when the person comes back to Chat.
+// LOOK: <what> asks Lantern what is there (a clip, a range of cells, a page's
+// words) before answering or changing it.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.aiDoors || !L.aiDoorRead) return;
+  var D = L.aiDoors, R = L.aiDoorRead;
+  var ACTS = window.Lantern.aiActions = window.Lantern.aiActions || [];
+  function q(s) { return "\u201c" + s + "\u201d"; }
+  function guide(d, question, bare) {
+    var th = bare ? null : D.thing(d), out = [];
+    out.push("MAKE " + d.kind + ": <what you are changing, in a few words>");
+    out.push("<one line for each change>");
+    out.push("END");
+    if (th) out = out.concat(D.seen(d, th, question));
+    if (th && d.keeps) out.push(d.keeps);
+    out.push("Each change is one of these lines. Write its words as they stand and your own values where the < > are:");
+    R.lines(d, question).forEach(function (c) { out.push(c.means + ":"); out.push(c.line); });
+    // the lines the question's words did not call for, in one line: there if the change needs one, and not in the way
+    var more = R.rest(d, question);
+    if (more.length) out.push("Lantern can also carry out these here, if the change needs one: " + more.map(function (c) { return c.line; }).join("; "));
+    if (d.look && th) { out.push("To see more of it before you answer, reply with only this line:"); out.push("LOOK: " + (d.lookLine || "<what you want to see>")); }
+    // (a door\u2019s second way to look, where a change may need it: which pages hold a word)
+    if (d.look && th && d.lookAlso && d.lookAlsoForChange) out = out.concat(d.lookAlso);
+    out.push("Lantern tries your lines on a copy and shows the person what would change; the " + d.thing + " itself changes only when they tap Apply. So say what the block will do, never that it is done.");
+    return out;
+  }
+  // sig(d, work, thing) -> what a copy holds, as one string (the plan of it, without the sentences about it);
+  // mark(d, thing) -> the same of the thing as it is: a plan is applied only while this is what it was when the plan
+  // was made (a door may give its own, where what it plans from holds values that change by themselves)
+  function sig(d, work, th) {
+    var p = d.plan(work, th) || {}, o = {}, k;
+    for (k in p) if (k !== "after" && k !== "said" && k !== "steps" && k !== "door" && k !== "notes") o[k] = p[k];
+    return JSON.stringify(o);
+  }
+  function mark(d, th) { try { return d.mark ? String(d.mark(th)) : sig(d, d.copy(th), th); } catch (e) { return "?"; } }
+  // the plan last made for each door and not yet applied (a real thing's only): shown again when Chat is opened
+  var PENDING = {};
+  // what each door command does to the thing, for telling a block's first line from a name (build); a command not
+  // listed is its own kind. (The doors' command objects carry no such field, so it is read from their words here.)
+  var ACT_KINDS = { out: "|cut|trim start|trim end|remove|split|split clip|delete rows|clear|delete pages|", keep: "|keep|keep first|keep last|keep pages|",
+    add: "|insert row|add row|", move: "|move|move page|sort|", turn: "|rotate pages|", write: "|set|fill|copy|total|title|",
+    mark: "|stamp|number pages|", sound: "|volume|mute|speed|", fade: "|fade in|fade out|dissolve|" };
+  // the words a person asks with for each kind of change (whole words, or with -s, -ed, -ing, -er): the first line is
+  // done as a change only when the QUESTION asks for a change of its kind (round 3). This narrows; it proves nothing.
+  // What still stands behind it: the plan says the change was read from the first line, and nothing changes until the
+  // person has read that and taps Apply.
+  var ACT_ASK = { out: "remove|delete|cut|trim|take(?: [a-z0-9]+){0,4} (?:out|off)|drop|get rid|without|shorten|clear|empty|only", keep: "keep|only|just|first|last",
+    add: "add|insert|new|another", move: "move|bring|swap|reorder|order|front|first|last|before|after|sort|arrange",
+    turn: "turn|rotate|upright|sideways|upside|quarter|landscape|portrait|flip", write: "set|fill|total|sum|add up|title|call|name|rename|type|write|change|make|copy",
+    mark: "number|stamp|mark|label|watermark", sound: "mute|quiet|loud|volume|silent|silence|sound|speed|slow|fast", fade: "fade|dissolve|blend" };
+  function actAsked(kinds, question) {
+    var q = String(question || "").toLowerCase();
+    return !!q && kinds.every(function (k) { return ACT_ASK[k] && new RegExp("\\b(?:" + ACT_ASK[k] + ")(?:[bdgklmnprt]?(?:ed|ing|er|est)|s|es|d|ly)?\\b").test(q); });
+  }
+  function build(d, block, ctx) {
+    var th = D.thing(d), stand = !!(D.isStand && D.isStand(d)), steps = [], problems = [], said = [], work = null, plan = null, state = { done: false, busy: false, said: "" }, note = null, list = null;
+    var mark0 = th ? mark(d, th) : "", stop = th && d.stops ? d.stops(th) : "", nothing = false;
+    if (!th) problems.push(d.none);
+    else if (stop) problems.push(stop);
+    else {
+      // a line of Lantern's own guide copied as it stands is left out; so is a sentence the model wrote among its lines
+      // ("Here are the changes:"), when the block has lines of its own
+      var own = 0, read = [];
+      (block.lines || []).forEach(function (raw) { var r = R.line(d, raw); if (r.skip) { if (r.own) own++; return; } read.push(r); });
+      // no line under the block\u2019s first line, and that line is itself the change ("MAKE VIDEO EDIT: trim start 3"):
+      // read there, and said (AI_DOOR_READ, titled)
+      var fromTitle = false;
+      // (a first line written inside < > reaches here with no name at all -- AI_ACTIONS takes a name in < > for the
+      // guide\u2019s own -- so it is read again from the reply: the 0.8B\u2019s "MAKE PDF EDIT: <move page 12 to the front>")
+      var ttl = block.title, hl = null;
+      if (!ttl && ctx && ctx.text && typeof block.from === "number") { hl = /^\**\s*MAKE\s+[A-Za-z][A-Za-z ]{1,20}?\s*:\s*(.*?)\**\s*$/i.exec(String(ctx.text).split("\n")[block.from] || ""); if (hl) ttl = hl[1]; }
+      // The first line read whole as a change of this door, with lines under it: the 9B, the 2B and the 0.8B wrote the
+      // change there every time ("MAKE PDF EDIT: keep pages 1,2,3,4" / "rotate pages 2 right"), and it was dropped
+      // without a word. It is done first, and said, only when that is plainly what the block means: no line under it
+      // does the same KIND of change (take out, keep, add, move, turn, write, mark, sound, fade; a repeat, the same
+      // change in other words or with the model\u2019s own detail, "Remove clip 2" over "cut 8 14", is a name), no line
+      // holds the words it would type, and the block tried both ways on copies goes through both ways with every line
+      // said word for word as without it, nothing said to be done already, taken out, empty or twice, and the
+      // thing ends otherwise than by the lines alone (review 9b).
+      // In every other case it is a name, as before, and nothing new is said.
+      var tl = R.titled ? R.titled(d, ttl) : null, fromHead = 0;
+      if (tl && !read.length) { read = tl; fromTitle = true; }
+      function kindOf(c) { var w = (c && c.words) || "", k; for (k in ACT_KINDS) if (ACT_KINDS[k].indexOf("|" + w + "|") >= 0) return k; return w; }
+      function typed(r) { return (r.cmd.args || []).filter(function (a) { return (a.t === "text" || a.t === "rest") && r.args && typeof r.args[a.n] === "string" && r.args[a.n].trim(); }).map(function (a) { return r.args[a.n].trim().toLowerCase(); }); }
+      var hk = tl && read.length && read !== tl && tl.every(function (h) { return h.cmd && !h.problem; }) ? tl.map(function (h) { return kindOf(h.cmd); }) : null;
+      if (hk && read.some(function (r) { return r.cmd && hk.indexOf(kindOf(r.cmd)) >= 0; })) hk = null;
+      if (hk && tl.some(function (h) { return typed(h).some(function (t) { return read.some(function (r) { return String(r.raw || "").toLowerCase().indexOf(t) >= 0; }); }); })) hk = null;
+      if (hk && !actAsked(hk, ctx && ctx.question)) hk = null;
+      function run(rd) {
+        var steps = [], problems = [], said = [], work = null;
+      if (rd.some(function (r) { return !r.problem; })) rd = rd.filter(function (r) { return !(r.problem && r.prose); });
+      // The same line written twice asks for the same part twice (every number means the thing as it was shown), so it
+      // is done once and that is said: a small model that repeats itself, or a line that is its own echo. A command
+      // that adds something new each time (a row) is the exception. (Review 3 found the three doors doing three things:
+      // a refusal, a page turned twice, a cut said twice and made once.) Only a line that follows its twin directly:
+      // with another line between them the second may be meant ("set A1 5", "set A1 6", "set A1 5").
+      // A line that can never do more the second time (take a clip, rows or pages out, cut a time out, turn a page as
+      // it was shown, number the pages: marked once) is its own echo wherever it stands in the block.
+      var lastKey = null, twice = {}, onceAt = {};
+      rd.forEach(function (r) {
+        if (r.problem) { problems.push(r.problem); lastKey = null; return; }
+        // (the same pages or rows named in another order are the same line)
+        var canon = {}, ka; for (ka in r.args) canon[ka] = Object.prototype.toString.call(r.args[ka]) === "[object Array]" && r.args[ka].every(function (x) { return typeof x === "number"; }) ? r.args[ka].slice().sort(function (x, y) { return x - y; }) : r.args[ka];
+        var key = r.cmd.words + " " + JSON.stringify(canon);
+        if (!r.cmd.again && key === lastKey) { twice[steps.length - 1] = (twice[steps.length - 1] || 1) + 1; return; }
+        if (r.cmd.once && onceAt[key] !== undefined) { twice[onceAt[key]] = (twice[onceAt[key]] || 1) + 1; return; }
+        if (r.cmd.once) onceAt[key] = steps.length;
+        lastKey = key; steps.push(r);
+      });
+      if (!steps.length && !problems.length) problems.push(own ? "the block has only Lantern\u2019s own lines in it, with the < > still there: write each line with your own values, such as " + ((R.lines(d, ctx && ctx.question)[0] || {}).line || "") + " with a value in place of each < >"
+        : "the block has no change in it: one line for each change, such as " + ((R.lines(d, ctx && ctx.question)[0] || {}).line || ""));
+      if (!problems.length) {
+        try { work = d.copy(th); } catch (e) { problems.push("Lantern could not read the " + d.thing + ": " + ((e && e.message) || e)); }
+        for (var i = 0; work && i < steps.length; i++) {
+          try {
+            var sent = steps[i].cmd.run(work, steps[i].args, { door: d, thing: th, question: ctx && ctx.question });
+            // a file\u2019s name the model put in brackets beside what it named ("remove clip 3 (band.mp4)") must be the name of
+            // what the line turned out to name: else the model had another thing in mind (review 5)
+            (steps[i].asides || []).forEach(function (nm) { if (String(sent).toLowerCase().indexOf(nm.toLowerCase()) < 0) throw new Error("the line says " + nm + " in brackets, and what it names is not that (" + String(sent).replace(/(?:; |\. ).*$/, "").replace(/[.;]$/, "") + "): write the line for the one you mean"); });
+            said.push(sent + (twice[i] ? " (This line was written " + (twice[i] === 2 ? "twice" : twice[i] + " times") + "; it is done once.)" : ""));
+          }
+          catch (e2) { var em = String((e2 && e2.message) || e2), later = i < steps.length - 1 ? " (the lines after it were not tried)" : ""; problems.push(/the line is: |The line: |Its line is written: /.test(em) ? q(steps[i].raw) + later + ": " + em : q(steps[i].raw) + ": " + em + later); break; }
+        }
+      }
+        return { steps: steps, problems: problems, said: said, work: work };
+      }
+      var A = run(read);
+      if (hk && !A.problems.length) {
+        var Bp = run(tl.concat(read)), n = Bp.said.length - A.said.length;
+        var moved = false; try { moved = !!(Bp.work && A.work) && sig(d, Bp.work, th) !== sig(d, A.work, th); } catch (e5) { moved = false; }
+        if (moved && !Bp.problems.length && n === tl.length && Bp.said.slice(n).join("\n") === A.said.join("\n") && !Bp.said.some(function (x) { return /\b(already|taken out by|was empty|were empty|written twice|nothing (left )?to)\b/i.test(x); })) { A = Bp; fromHead = n; }
+      }
+      steps = A.steps; problems = A.problems; said = A.said; work = A.work;
+      if (fromHead && said.length && !problems.length) said[0] += " (Lantern read " + (fromHead === 1 ? "this change" : "these changes") + " from the block\u2019s first line, after MAKE " + d.kind + ":, where a name usually stands.)";
+      if (fromTitle && said.length && !problems.length) said[0] += " (The block had no line under its first one: Lantern read " + (said.length === 1 ? "this change" : "these changes") + " from that first line, after MAKE " + d.kind + ":.)";
+      // a block with no END: when the reply ran out of room its last lines may be missing, and nothing is made of it;
+      // when the model ended its reply itself, the block ends where the reply does (review 3: a whole block of one
+      // right line was refused for its missing END)
+      if (!problems.length && !block.closed && L.ai && L.ai.lastFinish === "length") problems.push("the reply ran out of room before the block\u2019s END, so lines of it may be missing: write the block again with only the lines of the change, and END after them");
+      if (!problems.length) { try { plan = d.plan(work, th) || {}; } catch (e3) { problems.push("Lantern could not check the result: " + ((e3 && e3.message) || e3)); } }
+      // lines that leave the thing as it is: said, and there is nothing to apply
+      if (plan) { try { nothing = sig(d, work, th) === sig(d, d.copy(th), th); } catch (e4) { nothing = false; } }
+    }
+    if (plan) { plan.said = said.slice(); plan.steps = steps.map(function (s) { return { words: s.cmd.words, args: s.args }; }); plan.door = d.id; }
+    function fill() { if (!list) return; while (list.firstChild) list.removeChild(list.firstChild); said.forEach(function (x) { list.appendChild(L.el("li", { text: x })); }); }
+    // Apply. The lines run on the thing the plan was made for, and only if they would still do what the list says:
+    // another film, sheet or PDF open now -> nothing is changed; the same one changed by hand since -> the lines are
+    // tried again on a copy of it as it is, and if they would now do something else the list is rewritten and the
+    // person taps again. A plan made on a stand-in (the bench's, a test's) is never carried over to a real thing.
+    function apply() {
+      if (state.done || state.busy || nothing) return;
+      var now = D.thing(d);
+      function say(t) { if (note) note.textContent = t; state.said = t; }
+      if (!now) { say(d.none); return; }
+      if (stand ? !(D.isStand && D.isStand(d)) || now !== th : (d.same ? !d.same(th, now) : now !== th)) {
+        say(stand ? "This plan was tried on a stand-in, not on a " + d.thing + " of yours: there is nothing to apply." : "The " + d.thing + " open now is not the one this plan was made for, so nothing was changed. Ask again for the change.");
+        return;
+      }
+      // the thing is not as it was when the plan was made (changed by hand, or by another plan): the lines' numbers
+      // meant it as it was shown then, so they are not run on it now
+      var stopNow = d.stops ? d.stops(now) : "";
+      if (stopNow) { say(stopNow + " Nothing was changed."); return; }
+      if (mark(d, now) !== mark0) {
+        if (PENDING[d.id] === out) delete PENDING[d.id];
+        say("The " + d.thing + " has changed since this plan was made, so nothing was changed: the plan\u2019s lines meant it as it was then. Ask again, and the plan will be made for the " + d.thing + " as it is now.");
+        return;
+      }
+      function ok(r) {
+        state.done = true; state.busy = false;
+        if (PENDING[d.id] === out) delete PENDING[d.id];
+        try {
+          var box = note && note.parentNode ? note.parentNode.parentNode : null, btn = box && box.querySelector ? box.querySelector("button.primary") : null, head = box ? box.firstChild : null;
+          if (btn) { btn.disabled = true; btn.textContent = "Applied"; }
+          if (head && head.textContent) head.textContent = head.textContent.replace("; nothing is changed until you tap Apply", "; applied");
+        } catch (e9) { /* the list and the note say it */ }
+        say("Done: " + said.length + " change" + (said.length === 1 ? "" : "s") + " made to the " + d.thing + ". " + ((r && r.undo) || d.undo || "Undo in the " + d.tile + " tile takes them back.") + (r && r.said ? " " + r.said : ""));
+      }
+      function bad(e) { state.busy = false; say("Lantern could not make the change" + (said.length === 1 ? "" : "s") + ": " + ((e && e.message) || e) + ". Nothing was changed."); }
+      state.busy = true;
+      try {
+        var r = d.apply(now, block.title || "Chat\u2019s changes", function (target) { steps.forEach(function (s) { s.cmd.run(target, s.args, { door: d, thing: now, real: true }); }); return target; });
+        if (r && typeof r.then === "function") r.then(ok, bad); else ok(r);
+      } catch (e) { bad(e); }
+    }
+    var out = {
+      problems: problems, plan: plan,
+      summary: !plan ? "" : nothing ? "its " + (said.length === 1 ? "line" : said.length + " lines") + ", tried on a copy, would change nothing: the " + d.thing + " is already as " + (said.length === 1 ? "it" : "they") + " would leave it"
+        : said.length + " change" + (said.length === 1 ? "" : "s") + " tried on a copy; nothing is changed until you tap Apply",
+      openLabel: "Apply to the " + d.thing, nothing: nothing,
+      preview: function () {
+        var el = L.el;
+        list = el("ol", { style: "margin:6px 0 6px 20px;padding:0" }); fill();
+        note = el("div", { "class": "muted", text: state.said || (nothing ? "There is nothing to apply." : stand ? (plan && plan.after ? plan.after + " " : "") + "(Tried on a stand-in: there is nothing of yours to apply it to.)" : plan && plan.after ? plan.after : "") });
+        return el("div", {}, [list, note]);
+      },
+      png: null,
+      // tryApply: what the Apply button does (and, on a stand-in, what a test calls: no button is shown for one)
+      tryApply: function () { apply(); return state; },
+      extra: d.go && !stand ? [{ label: "Open " + d.tile, title: "Open the " + d.tile + " tile", run: function () { d.go(D.thing(d)); } }] : []
+    };
+    if (!stand && !nothing) out.open = function () { apply(); };
+    if (plan && !stand && !nothing) PENDING[d.id] = out;
+    out.door = d; out.title = block.title || ""; out.isDone = function () { return state.done; }; out.fresh = function () { var now = D.thing(d); return !!now && (d.same ? d.same(th, now) : now === th) && mark(d, now) === mark0; };
+    out.other = function () { var now = D.thing(d); return !now || !(d.same ? d.same(th, now) : now === th); };
+    return out;
+  }
+  // back in Chat (it starts its page again each time it is opened): a plan made before and not yet applied is shown
+  // again with its button, while the thing is still as the plan found it
+  function again(out, stale) {
+    var el = L.el, d = out.door, box = el("div", { "class": "la-make", style: "margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff" });
+    box.appendChild(el("div", { "class": "muted", text: "From before you left Chat: Lantern\u2019s plan to change the " + d.thing + (out.title ? ": " + out.title : "") + (stale ? "" : " \u2014 " + out.summary) }));
+    box.appendChild(out.preview());
+    if (stale) { box.appendChild(el("p", { "class": "danger", text: stale })); return box; }
+    box.appendChild(el("div", { "class": "row", style: "margin-top:6px" }, [el("button", { "class": "primary", text: out.openLabel, onclick: function () { out.open(); } })].concat((out.extra || []).map(function (x) {
+      return el("button", { text: x.label, title: x.title || x.label, onclick: function () { x.run(); } }); }))));
+    return box;
+  }
+  (window.Lantern.chatTools = window.Lantern.chatTools || []).push({ id: "door plans", init: function (capi) {
+    D.list().forEach(function (d) {
+      var out = PENDING[d.id];
+      if (!out) return;
+      if (out.isDone()) { delete PENDING[d.id]; return; }
+      if (!out.fresh()) {
+        delete PENDING[d.id];
+        capi.node(again(out, out.other() ? "The " + d.thing + " open now is not the one this plan was made for, so it is not applied. Ask again for the change."
+          : "The " + d.thing + " has changed since this plan was made, so it is not applied: its lines meant the " + d.thing + " as it was then. Ask again, and the plan will be made for it as it is now."));
+        return;
+      }
+      capi.node(again(out));
+    });
+  } });
+  D.onAdd(function (d) {
+    if (ACTS.some(function (a) { return a.id === "door-" + d.id; })) return;
+    ACTS.push({
+      // whole: a change asked of the thing that is open is this block's and no other's (no new sheet is offered beside it)
+      id: "door-" + d.id, door: d.id, kind: d.kind, kinds: d.kinds || [d.kind], title: "a plan to change the " + d.thing, opens: d.tile, whole: true, unlisted: true,
+      againHint: "say what to change in the " + d.thing + " in a few plain words",
+      match: function (question) { return D.asked(d, question) === "change" && !!D.thing(d); },
+      prompt: guide(d, "", true),
+      promptFor: function (question) { return guide(d, question); },
+      grammarWords: function () { var ws = []; (d.commands || []).forEach(function (c) { [c.words].concat(c.also || []).forEach(function (w) { var f = String(w && w.w ? w.w : w).split(" ")[0]; if (ws.indexOf(f) < 0) ws.push(f); }); }); return ws; },
+      // what goes back with the problems: the lines this question can use (not the whole guide again)
+      // (and only when a problem does not carry its own line: design rule 3, the line to write, never the list again.
+      // Review 3: every refusal came back with all fourteen of the Video door\u2019s lines after it.)
+      fixHint: function (b, made, question) {
+        var ps = (made && made.problems) || [];
+        if (ps.length && ps.every(function (p) { return /The line: |Its line is written: |the line is |put this line|write which one|write its number/.test(p); })) return [];
+        var out = ["The lines Lantern can carry out here for this:"], more = R.rest(d, question);
+        R.lines(d, question).forEach(function (c) { out.push(c.line); });
+        if (more.length) out.push("(its other lines begin: " + more.map(function (c) { return c.words; }).join(", ") + ")");
+        return out;
+      },
+      // several blocks in one reply are one block's lines, in the order written
+      join: function (blocks) {
+        if (!blocks || blocks.length < 2) return null;
+        var lines = [], raw = [];
+        blocks.forEach(function (b) { lines = lines.concat(b.lines || []); raw = raw.concat(b.raw || b.lines || []); });
+        return { kind: blocks[0].kind, title: blocks[0].title, lines: lines, raw: raw, closed: blocks[blocks.length - 1].closed, joined: blocks.length };
+      },
+      build: function (block, ctx) { return build(d, block, ctx); }
+    });
+  });
+  // a block that is a door's whatever its heading says ("MAKE SHEET:", "MAKE EDIT:", "MAKE VIDEO:" over a door's own
+  // lines): read as the door's when the question asks that door for a change, the thing is open, and every line of
+  // the block is one of the door's (so a real new table under MAKE SHEET stays a table)
+  (window.Lantern.aiActReads = window.Lantern.aiActReads || []).push(function (block, question) {
+    var hit = null;
+    D.list().forEach(function (d) {
+      if (hit || !D.thing(d) || D.asked(d, question) !== "change") return;
+      var act = ACTS.filter(function (a) { return a.id === "door-" + d.id; })[0];
+      if (!act || block.action === act) return;
+      var n = 0, other = 0;
+      (block.lines || []).forEach(function (raw) { var r = R.line(d, raw); if (r.skip) return; if (r.unknown && !r.prose) other++; else if (!r.unknown) n++; });
+      if (n && !other) hit = act;
+    });
+    return hit;
+  });
+  // --- a change asked, and no block --------------------------------------------
+  // The reply says it in words ("Done! I cut the first 2 seconds"): nothing was changed. The block is asked for once
+  // (Lantern.chatNoBlock; AI_NO_BLOCK asks only where the question opens with a making word), and if the turn ends
+  // with no plan made, Lantern says so under the AI's sentence (Lantern.chatReplyViews).
+  function text(c) { return typeof c === "string" ? c : (c || []).map(function (x) { return x && x.type === "text" ? x.text : ""; }).join("\n"); }
+  function wrote(question, msgs) {
+    for (var i = (msgs || []).length - 1, seen = 0; i >= 0 && seen < 10; i--, seen++) {
+      var m = msgs[i], t = text(m && m.content);
+      if (m && m.role === "assistant" && /^[ \t]*\**[ \t]*MAKE\s+[A-Z]/m.test(t)) return true;
+      if (m && m.role === "user" && t.lastIndexOf(question, 0) === 0) return false;
+    }
+    return false;
+  }
+  function changeAsked(question) { var f = D.forQuestion(question); return f && f.how === "change" && D.thing(f.door) && !(f.door.stops && f.door.stops(D.thing(f.door))) ? f.door : null; }
+  (window.Lantern.chatNoBlock = window.Lantern.chatNoBlock || []).push(function (question, reply, o) {
+    var d = changeAsked(question);
+    reply = String(reply || "");
+    if (!d || /^[ \t]*\**[ \t]*(MAKE\s+[A-Z]|LOOK[ \t]*:|NEED:|LOOKUP:|=)/m.test(reply) || wrote(String(question), o && o.msgs)) return null;
+    // a short question back ("Which clip do you mean?") is the AI asking, not saying it is done
+    if (reply.length < 400 && /\?\s*$/.test(reply)) return null;
+    return { kind: d.kind, kinds: [d.kind],
+      note: "The AI answered in words, with no plan for Lantern to try; Lantern asked for the plan itself\u2026",
+      prompt: "Lantern found no MAKE " + d.kind + " block in your reply, so nothing in the " + d.thing + " has been changed, and you must not say that it has. " +
+        "Reply with ONLY the block, as the instructions above describe it. Its first line is:\nMAKE " + d.kind + ": <what you are changing, in a few words>\nthen one line for each change, then END." };
+  });
+  (window.Lantern.chatReplyViews = window.Lantern.chatReplyViews || []).push({ id: "door: nothing changed", view: function (rec, question) {
+    var d = changeAsked(question), mades = rec ? (rec.mades || []).concat(rec.made ? [rec.made] : []) : [];
+    if (!d || !rec || !String(rec.final || rec.answer || "").replace(/\s+/g, "") || mades.length) return null;
+    if (/\?\s*$/.test(String(rec.answer || rec.final || "")) && String(rec.final || "").length < 400) return null;
+    return L.el("p", { "class": "danger", text: "\u26a0 Nothing in the " + d.thing + " was changed: the AI gave Lantern no plan to try, whatever its sentence says. Ask again, saying the change in a few plain words." });
+  } });
+  // an answer about the thing: where it came from, said under it (Lantern showed the AI the thing; the reading is the AI's)
+  window.Lantern.chatReplyViews.push({ id: "door: read by the AI", view: function (rec, question) {
+    // (the answer in plain words too, without ANSWER: before it: review 3 found those standing with nothing under them)
+    var f = D.forQuestion(question), text = rec ? String(rec.answerText || rec.answer || rec.final || "") : "";
+    if (!f || f.how !== "look" || !D.thing(f.door) || !rec || rec.declined || !text.replace(/\s+/g, "")) return null;
+    if (rec.made || (rec.mades && rec.mades.length) || /^\s*(LOOK|MAKE)\b/.test(text)) return null;
+    // a number Lantern never showed: after ANSWER: Chat marks it itself (its numbers are the AI's alone), and that
+    // stands by itself; under plain words it is said here
+    // (what the answer SAYS of the thing is checked: a clause of advice, "you should cut 10 seconds", is left out, so
+    // that a recommendation\u2019s number brings no warning and a wrong length before it still does: reviews 4 and 5)
+    var facts = text.split(/[.;!?,\n]|\s+(?:so|and|but)\s+/).filter(function (cl) { return !/\b(should|shall|recommend|suggest|try|aim|keep it|ideal|best|could|would|consider|ought|about|around|roughly)\b/i.test(cl); }).join(". ");
+    if (D.vouches && D.vouches(question, facts) === false) return rec.answerText != null ? null : L.el("p", { "class": "danger", text: "\u26a0 A number in this answer is not one Lantern showed the AI of the " + f.door.thing + ": it is the AI\u2019s alone. Check it in the " + f.door.tile + " tile before you rely on it." });
+    return L.el("p", { "class": "muted", text: "The AI answered from what Lantern showed it of the " + f.door.thing + " open in the " + f.door.tile + " tile; Lantern has not checked its reading. Check it there before you rely on it." });
+  } });
+  // --- LOOK -------------------------------------------------------------------
+  function look(arg, question) {
+    var f = D.forQuestion(question), d = f && f.door, a = String(arg || "").replace(/^\s+|\s+$/g, ""), first = (/^[a-z]+/i.exec(a) || [""])[0].toLowerCase();
+    // the line may name the tile ("LOOK: video clip 2"); else it is the door the question is about
+    D.list().forEach(function (x) { if (first && (x.id === first || x.thing === first || x.tile.toLowerCase() === first)) { d = x; a = a.slice(first.length).replace(/^\s+/, ""); } });
+    if (!d) return Promise.resolve({ prompt: "Lantern has nothing open to look at for this question. Answer the QUESTION now.\n\nQUESTION: " + question });
+    var th = D.thing(d);
+    if (!th) return Promise.resolve({ prompt: d.none + " Tell the person so, and that they should open it in the " + d.tile + " tile first.\n\nQUESTION: " + question });
+    var got = null, hole = /<[^<>]*>/.test(a), none = false;
+    try { got = hole ? null : d.look ? d.look(th, a) : null; } catch (e) { got = null; }
+    return Promise.resolve(got).then(function (ls) {
+      if (ls && ls.length === 1 && /^Lantern cannot show that\b/.test(ls[0])) none = true;
+      if (!ls || !ls.length || ls.none) none = true;
+      if (!ls || !ls.length) ls = D.seen(d, th).concat([hole ? "(In the LOOK line, write what you want to see where the < > are: LOOK: " + (d.lookLine || "") + ")" : "(Lantern could not read " + q(a) + " as something to look at: " + (d.lookLine ? "the line is LOOK: " + d.lookLine : "ask for a part it has") + ")"]).concat(hole || !d.lookAlso ? [] : d.lookAlso);
+      var change = D.asked(d, question) === "change";
+      if (D.looked) D.looked(d, question, ls);
+      return { prompt: "LOOK RESULTS (the " + d.thing + " open in the " + d.tile + " tile):\n" + ls.join("\n") + "\n\nNow " + (change ? "reply with your MAKE " + d.kind + " block for the QUESTION." : "answer the QUESTION from this, in plain words.") + "\n\nQUESTION: " + question,
+        note: none ? "The AI asked to see " + q(a) + " of the " + d.thing + " open in the " + d.tile + " tile; there is no such part, and Lantern told it so."
+          : "Lantern showed the AI " + (a ? q(a) + " of " : "") + "the " + d.thing + " open in the " + d.tile + " tile" + (ls.missing && ls.missing.length ? " (there is no " + ls.missing.map(q).join(" or ") + " in it, and Lantern told it so)." : ".") };
+    }, function () { return { prompt: "Lantern could not read that part of the " + d.thing + ". Answer the QUESTION with what you have, and say what you could not see.\n\nQUESTION: " + question }; });
+  }
+  var CMD = window.Lantern.chatCommands = window.Lantern.chatCommands || [];
+  if (!CMD.some(function (c) { return c && c.id === "look"; })) CMD.push({
+    id: "look", verb: "LOOK", usage: "LOOK: <what you want to see>", desc: "see more of the video, sheet or PDF the person has open in its tile",
+    test: function (reply) { var m = /^[ \t*]*LOOK[ \t]*:[ \t]*(.{0,120}?)[ \t*]*$/im.exec(String(reply || "")); return m && !/^<[^<>]*>$/.test(m[1]) ? m[1] : null; },
+    run: function (arg, question) { return look(arg, question); }
+  });
+  window.Lantern.aiDoorAct = { guide: guide, build: build, look: look };
+})();
+// MODULE: AI_DOOR_ACT - END

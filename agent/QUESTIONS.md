@@ -3,6 +3,17 @@
 Only what he alone can answer. Newest first. Remove a question when he has
 answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
 
+0d. **1.24.53 (2026-12-10): the 9B again, and one choice.** (1) Run set A and the whole of set B on the 9B with
+   1.24.53 (and the 35B when you can) and attach the files. Five of the rows you sent should pass now (iron's
+   symbol, the kettle's amps, the parallel circuit, the power wheel, Earth's escape velocity): no model has
+   written a reply to this version, so your run is the first evidence. (2) The two PDF rows, where the 9B wrote
+   its first change on the "MAKE PDF EDIT:" line: Lantern could do that line as a change (right in all 5 real
+   replies that have it, but a reviewer's "Number pages" written as a name would then number the pages), or send
+   the block back once and ask for the change on a line of its own (never wrong, one more round for the model).
+   I have queued the second. Say if you would rather have the first, with the sentence telling the person before
+   Apply. (3) The amps card, the element sentence and the parallel-circuit sentence are words a person may see
+   in Chat: how they read is yours to judge.
+
 0c. **1.24.52 (2026-12-09): what only your laptop can show.** (1) Double-click Start Lantern (Windows).bat.
    Does the AI load by itself this time? If a small card at the lower left says "Load the AI: Qwen3.5-35B-...
    (the starter chose it)", one tap should load it: which of the two happened, the first time and the second

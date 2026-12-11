@@ -9,7 +9,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.52 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.53 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -213,7 +213,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.52",
+  version: "1.24.53",
   apps: {},
   order: []
 };
@@ -32294,6 +32294,123 @@ Lantern.RFB = (function () {
 })();
 // ===========================================================================
 // MODULE: LIBRARY_CHECKS - END
+
+// MODULE: ELEMENT_FACTS - START
+// Depends: CHEM_DATA, LIBRARY_ENGINE
+// Exports: NONE
+// (Reads Lantern.chem, Lantern.assistLookup, Lantern.library.prompt and .morePrompt, all feature-detected. Sets
+// Lantern.elementFact(question) -> {elements, asks, title, text} | null, and wraps Lantern.assistLookup.)
+// (1.24.53) The 9B declined "What is the chemical symbol for iron?" twice: the question's words found Chemical symbol,
+// Substance and Symbol, and Lantern's own table was never offered. Now such a question gets the table's sentence first.
+// Only the QUESTION is read, and only a WHOLE question that is one of the plain templates below, first word to last
+// (round 3: two reviews found wordings that lists of words to be silent on could not finish). {N} is one element's
+// name standing alone, or two joined by "and"; {S} one element's symbol in its exact case. Anything else (a bracket,
+// "gas", a second clause, one more word) is silent: fewer questions helped, none misled.
+(function () {
+  "use strict";
+  var L = window.Lantern;
+  if (!L) return;
+  var ELEMENT_FACTS_ALIAS = { aluminum: "Al", sulphur: "S", caesium: "Cs", wolfram: "W" };
+  var ELEMENT_FACTS_WHAT = "(?:what is|what\\x27s|what are)";
+  // [what it asks, the whole question]
+  var ELEMENT_FACTS_TPL = [
+    ["symbol", "(?:what is|what\\x27s|what are|give|give me|name|write|state) the (?:(?:chemical|atomic|element|elemental) )?symbols? (?:for|of) {N}(?: (?:on|in) the periodic table)?"],
+    ["symbol", "(?:what is|what\\x27s) the chemical symbol {N} has"],
+    ["symbol", "(?:which|what) symbol (?:is used for|stands for|represents) {N}"],
+    ["number", ELEMENT_FACTS_WHAT + " the atomic numbers? of {N}"],
+    ["weight", ELEMENT_FACTS_WHAT + " the (?:(?:standard|relative) )?atomic (?:weights?|mass|masses) of {N}"],
+    ["number", "how many protons (?:does|do) (?:an atom of |a |an )?{N}(?: atoms?)? have"],
+    ["number", "how many protons are (?:there )?in (?:an atom of |a |an ){N}(?: atoms?)?"],
+    ["name", "(?:which|what) (?:chemical )?element (?:has|is) (?:the )?(?:chemical )?symbol {S}"],
+    ["name", "what (?:chemical )?element does the (?:chemical )?symbol {S} (?:stand for|represent)"],
+    ["name", "what does the chemical symbol {S} stand for"],
+    ["name", "(?:which|what) (?:chemical )?element has (?:the )?atomic number {Z}"],
+    ["name", "what is element {Z} (?:on|in|of) the periodic table"],
+    ["name", "(?:which|what) element has {Z} protons"]
+  ];
+  var ELEMENT_FACTS_LEAD = /^(?:please|can you tell me|tell me|do you know|quick question:)[,:]? */i;
+  var ELEMENT_FACTS_RE = null, ELEMENT_FACTS_NAMES = null;
+  function ELEMENT_FACTS_table() {
+    var c = window.Lantern && window.Lantern.chem;
+    return c && c.elements && c.elements.length && c.bySym ? c : null;
+  }
+  function ELEMENT_FACTS_build(chem) {
+    var names = {}, k, alt = [];
+    chem.elements.forEach(function (e) { names[String(e.name).toLowerCase()] = e; });
+    for (k in ELEMENT_FACTS_ALIAS) if (chem.bySym[ELEMENT_FACTS_ALIAS[k]]) names[k] = chem.bySym[ELEMENT_FACTS_ALIAS[k]];
+    for (k in names) if (/^[a-z]+$/.test(k)) alt.push(k);
+    var one = "(?:the (?:element|metal) )?(" + alt.join("|") + ")";
+    ELEMENT_FACTS_NAMES = names;
+    ELEMENT_FACTS_RE = ELEMENT_FACTS_TPL.map(function (t) {
+      var src = t[1].replace("{N}", one + "(?: and " + one + ")?").replace("{S}", "([\\x22\\x27]?)([A-Za-z]{1,2})\\1").replace("{Z}", "([1-9]\\d{0,2})");
+      return { ask: t[0], kind: t[1].indexOf("{N}") >= 0 ? "N" : t[1].indexOf("{S}") >= 0 ? "S" : "Z", re: new RegExp("^(?:" + src + ")$", "i") };
+    });
+  }
+  function ELEMENT_FACTS_norm(question) {
+    var s = String(question || "").replace(/[\u2018\u2019]/g, "\x27").replace(/[\u201c\u201d]/g, "\x22").replace(/\s+/g, " ").replace(/^ | $/g, ""), was;
+    do {
+      was = s;
+      s = s.replace(/ *[?.!]+$/, "").replace(/,? +please$/i, "").replace(ELEMENT_FACTS_LEAD, "");
+    } while (s !== was);
+    return s;
+  }
+  function ELEMENT_FACTS_sentence(e) {
+    var m = Number(e.mass), head = e.name + " is a chemical element with the symbol " + e.sym + " and atomic number " + e.z + ".";
+    // CHEM_DATA holds a whole mass number where an element has no stable isotope: no figure is said for it (review 3)
+    return head + (m === Math.round(m) ? " It has no stable isotope, so it has no standard atomic weight." :
+      " Its standard atomic weight is " + String(e.mass) + ".");
+  }
+  function ELEMENT_FACTS_fact(question) {
+    var chem = ELEMENT_FACTS_table(), s, i, m, t, found = [], seen = {}, els = [];
+    if (!chem) return null;
+    if (!ELEMENT_FACTS_RE) ELEMENT_FACTS_build(chem);
+    s = ELEMENT_FACTS_norm(question);
+    if (!s || /[^\x20-\x7e]/.test(s)) return null;
+    for (i = 0; i < ELEMENT_FACTS_RE.length && !(m = ELEMENT_FACTS_RE[i].re.exec(s)); i++);
+    if (!m) return null;
+    t = ELEMENT_FACTS_RE[i];
+    if (t.kind === "N") found = [ELEMENT_FACTS_NAMES[m[1].toLowerCase()], m[2] && ELEMENT_FACTS_NAMES[m[2].toLowerCase()]];
+    else if (t.kind === "S") found = [Object.prototype.hasOwnProperty.call(chem.bySym, m[2]) && chem.bySym[m[2]]];
+    else found = chem.elements.filter(function (e) { return e.z === parseInt(m[1], 10); });
+    found.forEach(function (e) { if (e && !seen[e.sym]) { seen[e.sym] = 1; els.push({ z: e.z, sym: e.sym, name: e.name, mass: e.mass }); } });
+    // Mercury is a planet (and a god) too: only with a word that says chemistry
+    if (!els.length || (seen.Hg && !/\b(chemical|element|atomic|proton|periodic)/i.test(s))) return null;
+    return { elements: els, asks: [t.ask],
+      title: els.map(function (e) { return e.name; }).join(" and ") + " (Lantern\u2019s periodic table)",
+      text: els.map(ELEMENT_FACTS_sentence).join(" ") };
+  }
+  L.elementFact = ELEMENT_FACTS_fact;
+  var prev = L.assistLookup;
+  if (typeof prev !== "function" || !ELEMENT_FACTS_table()) return;
+  function ELEMENT_FACTS_shift(list) {
+    return (list || []).map(function (x) { var c = {}, f; for (f in x) c[f] = x[f]; c.n = (Number(x.n) || 0) + 1; return c; });
+  }
+  L.assistLookup = function (question, query, opts) {
+    var ef = null, self = this, args = arguments;
+    try { ef = ELEMENT_FACTS_fact(question); } catch (e) { ef = null; }
+    if (!ef) return prev.apply(self, args);
+    var detail = !!(opts && opts.detail);
+    var own = { n: 1, title: ef.title, bookTitle: "Lantern\u2019s periodic table (IUPAC standard atomic weights)", text: ef.text, own: true };
+    return Promise.resolve().then(function () { return prev.apply(self, args); }).then(null, function () { return null; }).then(function (lk) {
+      var lib = window.Lantern.library || {}, out = {}, f;
+      if (lk && lk.sources && lk.sources.length && typeof lib.prompt === "function") {
+        for (f in lk) out[f] = lk[f];
+        out.sources = [own].concat(ELEMENT_FACTS_shift(lk.sources));
+        out.more = ELEMENT_FACTS_shift(lk.more);
+        out.prompt = lib.prompt(question, out.sources, lk.query, lk.detail);
+        out.morePrompt = out.more.length && typeof lib.morePrompt === "function" ? lib.morePrompt(question, out.sources, out.more, lk.detail) : "";
+        return out;
+      }
+      var lines = ["LIBRARY: a passage from Lantern\u2019s own periodic table", "", "[1] " + own.title, own.text, ""];
+      if (detail) lines.push("Answer the QUESTION from this passage. Put [1] at the end of each sentence that uses it.");
+      else lines.push("Answer the QUESTION using only this passage. Reply with:", "ANSWER: <short answer, with [1] after each fact>");
+      lines.push("QUOTE [1]: <one sentence copied exactly from passage 1>", "If the passage does not answer it, reply exactly: ANSWER: Not in my library.", "", "QUESTION: " + question);
+      return { query: "", sources: [own], detail: detail, book: own.bookTitle, more: [], morePrompt: "", prompt: lines.join("\n") };
+    });
+  };
+})();
+// MODULE: ELEMENT_FACTS - END
+
 // ===========================================================================
 // ===========================================================================
 // MODULE: LIBRARY_PANEL - START
@@ -34936,6 +35053,103 @@ Lantern.RFB = (function () {
 })();
 // ===========================================================================
 // MODULE: AI_SCHEMATIC_TOTAL - END
+
+// MODULE: AI_SCHEMATIC_PARALLEL - START
+// Depends: AI_SCHEMATIC
+// Exports: NONE
+// Uses (feature-detected): Lantern.aiSchematic.parse, PARTS and SYN, and the schematic action in Lantern.aiActions.
+// Sets: Lantern.aiSchematicParallel = {lines(block, question)}: the wire lines it would hand over, or null
+// Boundary: Wraps the schematic action's build in Lantern.aiActions: for a question that says parallel (and not series), the open-circuit problem of a block of one source and 2 to 6 loads of one type gets a second, conditional sentence ending in the wire lines. Mends nothing itself; the prompt is untouched. Lantern.aiSchematicParallel = {lines(block, question) -> [..] | null}.
+// ===========================================================================
+// (1.24.53) "a 9 V battery with 10, 15 and 30 ohm resistors in parallel": the
+// 9B wrote junction rails wired in a ring and was told twice "the circuit is
+// not closed ... (add the wire that returns to it)", with no line to write.
+// Two reviews found every reading of the question's wording (counts, values,
+// order words, a switch or a meter said in other words) passed over some
+// wording. So Lantern now says only what is true as stated and leaves the
+// judging of the question to the model: the old sentence stays whole, and
+// after it comes "If these 3 resistors are all the circuit has and each is
+// to be in parallel across V1, the wire lines are:" and the lines (design
+// rule 3). All of it is read off the BLOCK (electrical; one source; 2 to 6
+// loads of one type; nothing else but junctions; not closed; the block with
+// the lines pasted in place of its wires builds with no problem); of the
+// question only that it says "parallel" and not "series". No wire is added.
+(function () {
+  "use strict";
+  var L = window.Lantern;
+  if (!L) return;
+  var OPEN = "the circuit is not closed: there is no path from ";
+  var LOADS = { resistor: 1, lamp: 1, motor: 1, capacitor: 1, inductor: 1, diode: 1 };
+  var WIRE = /^\s*(wire|pipe|connect)\b/i;
+  function AI_SCHEMATIC_PARALLEL_act() {
+    return (L.aiActions || []).filter(function (a) { return a && a.id === "schematic"; })[0] || null;
+  }
+  function AI_SCHEMATIC_PARALLEL_find(block, question, build) {
+    var S = L.aiSchematic;
+    if (!S || typeof S.parse !== "function") return null;
+    var q = String(question || "").toLowerCase();
+    if (!/\bparallel\b/.test(q) || /\bseries\b/.test(q)) return null;
+    if (typeof block === "string") block = { lines: block.split(/\r?\n/).map(function (l) { return l.replace(/^\s+|\s+$/g, ""); }).filter(function (l) { return l && !/^(MAKE\b|END\b)/i.test(l); }) };
+    if (!block || !block.lines) return null;
+    var sc;
+    try { sc = S.parse(block, question); } catch (e) { return null; }
+    if (!sc || sc.mode !== "electrical" || sc.loop || sc.problems.length !== 1 || String(sc.problems[0]).indexOf(OPEN) !== 0) return null;
+    var src = [], loads = [], other = 0;
+    sc.parts.forEach(function (p) {
+      if (p.type === "battery" || p.type === "source") src.push(p);
+      else if (LOADS[p.type]) loads.push(p);
+      else if (p.type !== "junction") other++;
+    });
+    if (src.length !== 1 || other || loads.length < 2 || loads.length > 6) return null;
+    var T = loads[0].type;
+    if (loads.some(function (p) { return p.type !== T; })) return null;
+    var s = src[0].id, out = [];
+    loads.forEach(function (p) { out.push("wire " + s + " " + p.id, "wire " + p.id + " " + s); });
+    // the block with these lines in place of its wire lines must build with no problem
+    var put = false, ls = [];
+    block.lines.forEach(function (l) { if (WIRE.test(l)) { if (!put) { ls = ls.concat(out); put = true; } } else ls.push(l); });
+    if (!put) ls = ls.concat(out);
+    var nb = {}, k;
+    for (k in block) if (Object.prototype.hasOwnProperty.call(block, k)) nb[k] = block[k];
+    nb.lines = ls;
+    try {
+      var r = build ? build(nb, { question: question }) : S.parse(nb, question);
+      if (!r || (r.problems && r.problems.length)) return null;
+    } catch (e2) { return null; }
+    return { lines: out, src: s, T: T, n: loads.length };
+  }
+  function AI_SCHEMATIC_PARALLEL_build0() {
+    var a = AI_SCHEMATIC_PARALLEL_act();
+    if (a && typeof a.parallelLines === "function") return function (b, c) { return a.parallelLines.call(a, b, c); };
+    var S = L.aiSchematic;
+    return S && typeof S.schematic === "function" ? S.schematic : null;
+  }
+  function lines(block, question) {
+    var f = AI_SCHEMATIC_PARALLEL_find(block, question, AI_SCHEMATIC_PARALLEL_build0());
+    return f ? f.lines : null;
+  }
+  window.Lantern.aiSchematicParallel = { lines: lines };
+  var act = AI_SCHEMATIC_PARALLEL_act();
+  if (!act || act.parallelLines || typeof act.build !== "function") return;
+  // the open-circuit problem stays whole; the conditional sentence follows it.
+  // The original build is kept unseen (not enumerable): it marks the wrap too.
+  var build0 = act.build;
+  Object.defineProperty(act, "parallelLines", { value: build0, enumerable: false, configurable: true });
+  act.build = function (block, ctx) {
+    var r = build0.call(act, block, ctx);
+    if (!r || !r.problems || !r.problems.length) return r;
+    var at = -1, i;
+    for (i = 0; i < r.problems.length; i++) if (String(r.problems[i]).indexOf(OPEN) === 0) { at = i; break; }
+    if (at < 0) return r;
+    var f = null;
+    try { f = AI_SCHEMATIC_PARALLEL_find(block, ctx && ctx.question, function (b, c) { return build0.call(act, b, c); }); } catch (e) { f = null; }
+    if (f) r.problems[at] = String(r.problems[at]).replace(/\.?\s*$/, ".") + " If these " + f.n + " " + f.T + "s are all the circuit has and each is to be in parallel across " + f.src + ", the wire lines are:\n" + f.lines.join("\n");
+    return r;
+  };
+})();
+// ===========================================================================
+// MODULE: AI_SCHEMATIC_PARALLEL - END
+
 // ===========================================================================
 // ===========================================================================
 // MODULE: AI_HYDRAULIC - START
@@ -41443,74 +41657,83 @@ Lantern.RFB = (function () {
 // Depends: AI_WHEEL (Lantern.aiWheel.checks), FORMULA (Lantern.formula) --
 //          feature-detected
 // Exports: Lantern.aiWheelCheck = {engine(expr), check(wheel), from(x, a, b)} (for tests);
-//          adds the make-power-wheel question to Lantern Bench
+//          adds .word(name) and the make-power-wheel question to Lantern Bench
 //          (Lantern.aiBenchQuestions, created here if absent)
 // ===========================================================================
-// The formulas on a MAKE WHEEL, checked (1.12.7). A wheel for a lesson must
-// not teach a wrong formula, and a model writing twelve of them from memory
-// slips: P = V x R, or I = P / V put in the P part. So:
-//  - a formula goes in the part of the letter it works out (I = P / V in the
-//    I part), when the parts are named by their letters (P, V, I, R);
-//  - on an Ohm's law wheel -- every letter one of P (or W), V (or E, U), I
-//    and R -- each formula is worked out by Lantern's formula engine with
-//    V = 12, I = 3, R = 4, P = 36, and one that does not give its letter's
-//    value goes back to the model.
-// Items without "=" in a part named by its letter ("P: V x I | I^2 x R") are
-// that letter's formulas.
+// A MAKE WHEEL's formulas checked (1.12.7): each in its letter's part;
+// worked out with P 36, V 12, I 3, R 4. A wrong one gets only "not right".
 (function () {
   var L = window.Lantern;
   if (!L || !L.aiWheel || !L.aiWheel.checks) return;
   var OHM = { P: 36, W: 36, V: 12, E: 12, U: 12, I: 3, R: 4 }, ROLE = { P: "P", W: "P", V: "V", E: "V", U: "V", I: "I", R: "R" };
-  // engine(expr) -> the formula engine's form ("I^2*R") or null when it is
-  // not a formula of capital letters
-  function engine(expr) {
+  // engine(expr) -> the engine's form ("I^2*R"), or null
+  function engine(expr, raw) {
     var e = String(expr).replace(/\u00b2/g, "^2").replace(/\u00b3/g, "^3").replace(/[\u00d7\u00b7\u22c5]/g, "*").replace(/\u00f7/g, "/")
       .replace(/\u221a\s*([A-Z])/g, "sqrt($1)").replace(/\u221a/g, "sqrt").replace(/\bsqrt\s*/gi, "sqrt")
       .replace(/([A-Z0-9\x29])\s*x\s*(?=[A-Z0-9\x28]|sqrt)/g, "$1*");
     if (!/[A-Z]/.test(e) || !/^[A-Z0-9.\s+\-*\x2F^\x28\x29]*$/.test(e.replace(/sqrt/g, ""))) return null;
-    return e.replace(/\s+/g, "").replace(/([A-Z\x29])(?=[A-Z\x28]|sqrt)/g, "$1*").replace(/([0-9])(?=[A-Z]|sqrt)/g, "$1*");
+    e = e.replace(/\s+/g, "");
+    return raw ? e : e.replace(/([A-Z\x29])(?=[A-Z\x28]|sqrt)/g, "$1*").replace(/([0-9])(?=[A-Z]|sqrt)/g, "$1*");
   }
+  // op(s): s as a formula only with the model's own operator ("PV", "36 W": no)
+  function op(s) { var e = engine(s); return e && e === engine(s, 1) && (/[*^]|sqrt/.test(e) || e.indexOf("/") >= 0) && (letters(e).length > 1 || /[0-9]/.test(e)) ? e : null; }
   function letters(e) { return e.replace(/sqrt/g, "").match(/[A-Z]/g) || []; }
   function big(name) { var m = /^([A-Za-z]{1,2})(\s|$)/.exec(name); return m ? m[1].toUpperCase() : ""; }
+  // (1.24.53) word(name) -> the letter of a part named by its quantity's
+  // word ("Voltage (V or E)", "W (Power)"); "" for "Power factor".
+  var WD = { P: "power|wattage|watts?|potencia|pot\u00eancia|potenza|puissance|leistung",
+    V: "voltage|volts?|potential difference|emf|e\\.m\\.f\\.?|electromotive force|tension|tensione|voltaje|tensi\u00f3n|tens\u00e3o|spannung",
+    I: "current|amps?|amperes?|amperage|corriente|intensidad|corrente|courant|intensit\u00e9|intensit\u00e0|strom|stromst\u00e4rke",
+    R: "resistance|ohms?|resistencia|resistenza|resist\u00eancia|r\u00e9sistance|widerstand" },
+    TG = { P: "P|W|watts?", V: "V|E|U|volts?", I: "I|A|amps?|amperes?", R: "R|ohms?|\u03a9|\u2126" };
+  function word(name) {
+    var n = String(name).replace(/^\s+|[\s.:]+$/g, ""), X, S = "\\s*[-:,/=\u2013\u2014]\\s*", O = "\\s*[\\x28\\x5b]\\s*", C = "\\s*[\\x29\\x5d]", T, Wd;
+    for (X in WD) {
+      T = "(?:" + TG[X] + ")(?:\\s*(?:or|,|/)\\s*(?:" + TG[X] + "))*"; Wd = "(?:electric(?:al)?\\s+)?(?:" + WD[X] + ")";
+      if (new RegExp("^(?:(?:" + T + S + ")?" + Wd + "(?:" + O + "(?:in\\s+)?" + T + C + "|(?:\\s+|" + S + ")(?:in\\s+)?" + T + "){0,2}|" +
+        T + O + Wd + C + ")$", "i").test(n)) return X;
+    }
+    return "";
+  }
   function check(w) {
-    var probs = [], owner = {}, forms = [];
-    w.parts.forEach(function (p) { var b = big(p.name); if (b) owner[b] = p.name; });
-    w.parts.forEach(function (p) {
-      var b = big(p.name);
+    var probs = [], pl = [], owner = {}, forms = [], bs = [], has = {};
+    w.parts.forEach(function (p, i) { bs[i] = big(p.name); if (ROLE[bs[i]]) has[ROLE[bs[i]]] = 1; });
+    w.parts.forEach(function (p, i) { var X = bs[i] ? "" : word(p.name); if (X && !has[X]) bs[i] = X; if (bs[i]) owner[bs[i]] = p.name; });
+    w.parts.forEach(function (p, i) {
+      var b = bs[i];
       p.items.forEach(function (it) {
-        var sides = it.split("="), lhs = sides.length > 1 ? sides[0].replace(/\s+/g, "") : b;
-        if (sides.length > 1 && /^[A-Z]$/.test(lhs) && b && lhs !== b && owner[lhs])
-          probs.push("\u201c" + it + "\u201d is in the " + p.name + " part, but it works out " + lhs + ": put it in the " + owner[lhs] + " part");
+        var sides = it.split("="), eq = sides.length > 1, lhs = eq ? sides[0].replace(/\s+/g, "") : b, e;
+        if (eq && /^[A-Z]$/.test(lhs) && b && lhs !== b && owner[lhs])
+          pl.push(it, "\u201c" + it + "\u201d is in the " + p.name + " part, but it works out " + lhs + ": put it in the " + owner[lhs] + " part");
         if (!/^[A-Z]$/.test(lhs)) return;
-        sides.slice(sides.length > 1 ? 1 : 0).forEach(function (rhs) { var e = engine(rhs); if (e) forms.push({ it: it, lhs: lhs, e: e }); });
+        if (!eq) { e = op(it); if (e) forms.push({ it: it, lhs: lhs, e: e }); return; }
+        sides.slice(1).forEach(function (rhs) { e = engine(rhs); if (e) forms.push({ it: it, lhs: lhs, e: e }); });
       });
     });
     var used = {}, roles = {};
     forms.forEach(function (f) { letters(f.e).concat([f.lhs]).forEach(function (c) { used[c] = 1; roles[ROLE[c] || c] = 1; }); });
     var all = Object.keys(used);
-    if (!L.formula || forms.length < 2 || !all.length || !all.every(function (c) { return OHM[c] != null; }) || Object.keys(roles).length < 3) return probs;
+    function place(bad) { var o = [], k; for (k = 0; k < pl.length; k += 2) if (!bad[pl[k]]) o.push(pl[k + 1]); return o; }
+    if (!L.formula || forms.length < 2 || !all.length || !all.every(function (c) { return OHM[c] != null; }) || Object.keys(roles).length < 3) return place({});
     var vals = all.sort(function (x, y) { return "PWVEUIR".indexOf(x) - "PWVEUIR".indexOf(y); }).map(function (c) { return c + " = " + OHM[c]; }).join(", ");
+    var wrong = {};
     forms.forEach(function (f) {
       var v;
       try { v = L.formula.evaluate(f.e.replace(/[A-Z]/g, function (c) { return "(" + OHM[c] + ")"; }), { deg: false, ans: 0 }); } catch (er) { v = NaN; }
       f.right = false;
       if (typeof v !== "number" || !isFinite(v)) probs.push("\u201c" + f.it + "\u201d could not be worked out: write it like P = V^2 / R or I = sqrt(P / R)");
-      else if (Math.abs(v - OHM[f.lhs]) > 1e-6 * Math.max(1, OHM[f.lhs]))
+      else if (Math.abs(v - OHM[f.lhs]) > 1e-6 * Math.max(1, OHM[f.lhs])) {
+        wrong[f.it] = 1;
         probs.push("\u201c" + f.it + "\u201d is not right: with " + vals + " it gives " + (Math.round(v * 1000) / 1000) + ", not " + OHM[f.lhs]);
+      }
       else f.right = true;
     });
-    // (1.24.6) ... and the line to write. Each letter of the wheel has one
-    // formula from each pair of the other three, and Lantern can work out
-    // which (from(), below). On 1.24.5 the 2B's wheel had ten formulas
-    // right, "I = sqrt(P * V)", "R = P / I", and "R = V^2 / P" twice; it was
-    // told which were wrong, and wrote them again. Now a part with a wrong
-    // formula, or the same pair of letters twice, is written out: the
-    // formulas that were right stay as the model wrote them, and each other
-    // place gets the formula from a pair the part lacks.
+    // (1.24.6) the line to write: a part's own formulas, a wrong one or a
+    // pair twice mended from a pair it lacks (from()); others are not in it
     var letterOf = {};
     all.forEach(function (c) { if (!letterOf[ROLE[c]]) letterOf[ROLE[c]] = c; });
-    w.parts.forEach(function (p) {
-      var b = big(p.name), X = ROLE[b];
+    w.parts.forEach(function (p, i) {
+      var b = bs[i], X = ROLE[b];
       if (!X || b.length !== 1) return;
       var others = ["P", "V", "I", "R"].filter(function (r) { return r !== X; }), lacking = [], covered = {}, mend = false;
       var mine = p.items.map(function (it) {
@@ -41528,24 +41751,21 @@ Lantern.RFB = (function () {
       [[others[0], others[1]], [others[0], others[2]], [others[1], others[2]]].forEach(function (pr) { if (!covered[pr.slice().sort().join("")]) lacking.push(pr); });
       var fixed = [], okLine = true;
       mine.forEach(function (m) {
-        if (!m.f || m.keep) { fixed.push(m.it); return; }
-        // its own pair of letters, when the part has nothing right from it; or the first pair that is lacking
+        if (!m.f) return;
+        if (m.keep) { fixed.push(m.it); return; }
         var at = -1, k;
         for (k = 0; k < lacking.length; k++) if (lacking[k].slice().sort().join("") === m.pair) at = k;
         if (at < 0) at = lacking.length ? 0 : -1;
-        if (at < 0) return;   // nothing lacks: the item is one too many, and is left out
+        if (at < 0) return;   // one too many: left out
         var pr = lacking.splice(at, 1)[0], fm = from(b, letterOf[pr[0]] || pr[0], letterOf[pr[1]] || pr[1]);
         if (!fm) { okLine = false; return; }
         fixed.push(b + " = " + fm);
       });
       if (okLine && fixed.length) probs.push("write the " + p.name + " part\u2019s items as: " + fixed.join(" | "));
     });
-    return probs;
+    return probs.concat(place(wrong));
   }
-  // from(x, a, b) -> the formula for the letter x from the letters a and b
-  // ("V / R" for I from V and R), found by trying the shapes such a formula
-  // can have against two sets of values that obey Ohm's law (the second so
-  // that none is right by chance); "" when none fits
+  // from(x, a, b) -> x from a and b ("V / R" for I) in two value sets, or ""
   var OHM2 = { P: 20, W: 20, V: 10, E: 10, U: 10, I: 2, R: 5 };
   var SHAPES = ["a * b", "a / b", "b / a", "a^2 * b", "a * b^2", "a^2 / b", "b^2 / a", "a / b^2", "b / a^2", "sqrt(a * b)", "sqrt(a / b)", "sqrt(b / a)"];
   function from(x, a, b) {
@@ -41563,21 +41783,19 @@ Lantern.RFB = (function () {
   L.aiWheel.checks.push(check);
   var Q = window.Lantern.aiBenchQuestions = window.Lantern.aiBenchQuestions || [];
   if (!Q.some(function (q) { return q.id === "make-power-wheel"; })) Q.push(
-      // 1.12.7: a formula wheel for a lesson -- every formula in its part and
-      // right (Lantern checks them before the picture counts)
       { id: "make-power-wheel", cat: "make", kind: "WHEEL", max_tokens: 900,
         q: "Draw the Ohm's law power wheel for a lesson: P, V, I and R, each with its three formulas.",
         ideal: "MAKE WHEEL: Ohm's law power wheel\nP watts: P = V x I | P = V^2 / R | P = I^2 x R\nV volts: V = I x R | V = P / I | V = sqrt(P x R)\n" +
           "I amps: I = V / R | I = P / V | I = sqrt(P / R)\nR ohms: R = V / I | R = V^2 / P | R = P / I^2\nEND",
         check: function (p) {
           var miss = ["P", "V", "I", "R"].filter(function (c) {
-            return !p.parts.some(function (x) { return new RegExp("^" + c + "\\b", "i").test(x.name) || (c === "V" && /^E\b/i.test(x.name)); });
+            return !p.parts.some(function (x) { return new RegExp("^" + c + "\\b", "i").test(x.name) || (c === "V" && /^E\b/i.test(x.name)) || ROLE[big(x.name)] === c || word(x.name) === c; });
           });
           if (miss.length) return "no part for " + miss.join(", ");
           var n = p.parts.reduce(function (s, x) { return s + x.items.length; }, 0);
           return n >= 12 ? "" : "only " + n + " formulas (12 make the wheel)";
         } });
-  window.Lantern.aiWheelCheck = { engine: engine, check: check, from: from };
+  window.Lantern.aiWheelCheck = { engine: engine, check: check, from: from, word: word };
 })();
 // ===========================================================================
 // MODULE: AI_WHEEL_CHECK - END
@@ -83133,7 +83351,7 @@ Lantern.RFB = (function () {
     { id: "6.3", title: "safe water", lessons: ["health_water", "health_waterstore", "health_latrine"], recipes: ["water-bleach"] },
     { id: "6.4", title: "farming and animals", apps: ["farming", "husbandry"], funcs: ["PLANTS", "EGGS", "FEEDKG"], recipes: ["plants-bed", "eggs-week", "feed-total"] },
     { id: "7.1", title: "electrical sums: volts, amps, watts, batteries", lessons: ["eng_ohm", "eng_power", "eng_series", "eng_battery"],
-      funcs: ["VOLTS", "AMPS", "OHMS", "WATTS", "RSERIES", "RPARALLEL", "WHRS", "RUNTIME"], recipes: ["battery-runtime", "ohm-volts", "ohm-amps", "ohm-ohms", "watts-va", "series-r", "parallel-r"] },
+      funcs: ["VOLTS", "AMPS", "OHMS", "WATTS", "RSERIES", "RPARALLEL", "WHRS", "RUNTIME"], recipes: ["battery-runtime", "ohm-volts", "ohm-amps", "ohm-ohms", "watts-va", "series-r", "parallel-r", "amps-watts"] },
     { id: "7.2", title: "circuits to draw: schematics, electronics, control", acts: ["schematic"], kinds: ["SCHEMATIC", "ELECTRONICS", "CONTROL"] },
     { id: "7.3", title: "radio and antennas", apps: ["rfbench"], funcs: ["REFL", "SWR", "WAVELEN", "FRES", "MATCHSER", "MATCHSH", "REFLPH", "RLOSS", "LNSWR", "ZINRE", "QSER", "ELEN", "BEATF", "LOCKP"], recipes: ["wavelength"] },
     { id: "8.1", title: "hydraulic and pneumatic circuits", kinds: ["HYDRAULIC", "PNEUMATIC"] },
@@ -83170,7 +83388,7 @@ Lantern.RFB = (function () {
   // change to route()). The review of 1.24.38: a recipe card was right 88 times in 100, but the place cards, picked on
   // "north", "west" or "how far ... from the well", far less often -- the shelf a kind of evidence names is counted too.
   // CALIBRATION - START
-  var SURETY = {"about": [7, 8], "about@0.1": [7, 8], "card-many": [9, 11], "card-many@4.2": [1, 1], "card-many@5.2": [2, 2], "card-many@5.3": [0, 2], "card-many@6.1": [6, 6], "card-one": [158, 177], "card-one@2.1": [17, 17], "card-one@4.1": [21, 23], "card-one@4.2": [15, 15], "card-one@5.1": [9, 9], "card-one@5.2": [21, 21], "card-one@5.3": [10, 10], "card-one@6.3": [5, 5], "card-one@6.4": [15, 18], "card-one@7.1": [23, 29], "card-one@7.3": [10, 10], "card-one@9.3": [12, 20], "func": [22, 57], "func@3.3": [4, 21], "func@5.1": [9, 11], "func@5.2": [0, 3], "func@5.3": [0, 1], "func@7.1": [2, 3], "func@7.3": [4, 7], "func@8.3": [3, 3], "func@9.3": [0, 8], "guard": [7, 8], "guard@6.1": [6, 7], "guard@7.1": [1, 1], "health": [35, 41], "health@6.1": [25, 29], "health@6.2": [4, 6], "health@6.3": [6, 6], "lantern-named": [9, 11], "lantern-named@0.1": [9, 11], "lesson-howto": [43, 49], "lesson-howto@0.1": [1, 3], "lesson-howto@0.3": [1, 1], "lesson-howto@1.2": [0, 1], "lesson-howto@2.3": [2, 2], "lesson-howto@3.1": [7, 7], "lesson-howto@4.1": [1, 1], "lesson-howto@5.2": [1, 1], "lesson-howto@5.4": [1, 2], "lesson-howto@6.2": [11, 12], "lesson-howto@6.4": [9, 10], "lesson-howto@8.3": [1, 1], "lesson-howto@8.4": [6, 6], "lesson-howto@9.3": [2, 2], "lesson-other": [75, 116], "lesson-other@0.1": [0, 11], "lesson-other@1.2": [1, 1], "lesson-other@2.3": [1, 2], "lesson-other@3.1": [3, 9], "lesson-other@4.1": [0, 1], "lesson-other@5.1": [2, 2], "lesson-other@5.2": [5, 11], "lesson-other@5.3": [9, 9], "lesson-other@5.4": [5, 10], "lesson-other@5.5": [5, 5], "lesson-other@5.6": [6, 6], "lesson-other@6.1": [8, 11], "lesson-other@6.2": [7, 7], "lesson-other@6.3": [3, 3], "lesson-other@6.4": [5, 10], "lesson-other@8.3": [2, 3], "lesson-other@8.4": [8, 10], "lesson-other@9.1": [2, 2], "lesson-other@9.3": [3, 3], "letters": [3, 4], "letters@3.3": [3, 4], "make-many": [8, 14], "make-many@3.2": [2, 6], "make-many@7.2": [2, 4], "make-many@8.1": [1, 1], "make-many@9.2": [3, 3], "make-one": [140, 158], "make-one@0.3": [23, 27], "make-one@2.2": [14, 15], "make-one@3.2": [29, 31], "make-one@7.2": [19, 21], "make-one@8.1": [15, 15], "make-one@8.2": [6, 6], "make-one@9.1": [12, 12], "make-one@9.2": [22, 31], "nothing": [105, 214], "numbers": [34, 97], "numbers@2.1": [3, 4], "numbers@4.1": [20, 82], "numbers@4.2": [2, 2], "numbers@7.1": [9, 9], "puzzle": [19, 19], "puzzle@1.1": [19, 19]};
+  var SURETY = {"about": [7, 8], "about@0.1": [7, 8], "card-many": [9, 11], "card-many@4.2": [1, 1], "card-many@5.2": [2, 2], "card-many@5.3": [0, 2], "card-many@6.1": [6, 6], "card-one": [159, 178], "card-one@2.1": [17, 17], "card-one@4.1": [21, 23], "card-one@4.2": [15, 15], "card-one@5.1": [9, 9], "card-one@5.2": [21, 21], "card-one@5.3": [10, 10], "card-one@6.3": [5, 5], "card-one@6.4": [15, 18], "card-one@7.1": [24, 30], "card-one@7.3": [10, 10], "card-one@9.3": [12, 20], "func": [21, 56], "func@3.3": [4, 21], "func@5.1": [9, 11], "func@5.2": [0, 3], "func@5.3": [0, 1], "func@7.1": [1, 2], "func@7.3": [4, 7], "func@8.3": [3, 3], "func@9.3": [0, 8], "guard": [7, 8], "guard@6.1": [6, 7], "guard@7.1": [1, 1], "health": [35, 41], "health@6.1": [25, 29], "health@6.2": [4, 6], "health@6.3": [6, 6], "lantern-named": [9, 11], "lantern-named@0.1": [9, 11], "lesson-howto": [43, 49], "lesson-howto@0.1": [1, 3], "lesson-howto@0.3": [1, 1], "lesson-howto@1.2": [0, 1], "lesson-howto@2.3": [2, 2], "lesson-howto@3.1": [7, 7], "lesson-howto@4.1": [1, 1], "lesson-howto@5.2": [1, 1], "lesson-howto@5.4": [1, 2], "lesson-howto@6.2": [11, 12], "lesson-howto@6.4": [9, 10], "lesson-howto@8.3": [1, 1], "lesson-howto@8.4": [6, 6], "lesson-howto@9.3": [2, 2], "lesson-other": [75, 116], "lesson-other@0.1": [0, 11], "lesson-other@1.2": [1, 1], "lesson-other@2.3": [1, 2], "lesson-other@3.1": [3, 9], "lesson-other@4.1": [0, 1], "lesson-other@5.1": [2, 2], "lesson-other@5.2": [5, 11], "lesson-other@5.3": [9, 9], "lesson-other@5.4": [5, 10], "lesson-other@5.5": [5, 5], "lesson-other@5.6": [6, 6], "lesson-other@6.1": [8, 11], "lesson-other@6.2": [7, 7], "lesson-other@6.3": [3, 3], "lesson-other@6.4": [5, 10], "lesson-other@8.3": [2, 3], "lesson-other@8.4": [8, 10], "lesson-other@9.1": [2, 2], "lesson-other@9.3": [3, 3], "letters": [3, 4], "letters@3.3": [3, 4], "make-many": [8, 14], "make-many@3.2": [2, 6], "make-many@7.2": [2, 4], "make-many@8.1": [1, 1], "make-many@9.2": [3, 3], "make-one": [140, 158], "make-one@0.3": [23, 27], "make-one@2.2": [14, 15], "make-one@3.2": [29, 31], "make-one@7.2": [19, 21], "make-one@8.1": [15, 15], "make-one@8.2": [6, 6], "make-one@9.1": [12, 12], "make-one@9.2": [22, 31], "nothing": [105, 214], "numbers": [34, 97], "numbers@2.1": [3, 4], "numbers@4.1": [20, 82], "numbers@4.2": [2, 2], "numbers@7.1": [9, 9], "puzzle": [19, 19], "puzzle@1.1": [19, 19]};
   // CALIBRATION - END
   // pct(ev, shelf): the kind's (right + 1) / (asked + 2); with a shelf, its own count, drawn toward the kind's by ten
   // questions' weight (a shelf seen twice is mostly the kind's; seen forty times, mostly its own -- the second review:
@@ -91443,6 +91661,207 @@ Lantern.RFB = (function () {
 })();
 // ===========================================================================
 // MODULE: AI_PROPORTION_CHECK - END
+
+// MODULE: AI_CONVERT_READ - START
+// Depends: none
+// Exports: none
+// Boundary: Lantern.aiConvertRead = {read(text) -> {text, said:[..]}}; adds one reader to Lantern.aiReplyReaders. Mends only what is true whatever the question: a unit CONVERT knows changed into itself (the same string, exactly) is the number; CONVERT(PLANET(..)) from a unit not PLANET's own takes PLANET's unit. A unit CONVERT does not know is left as written, to be refused as before. Only on lines that start with =. CONVERT itself is not touched.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var L = window.Lantern;
+  // (1.24.53) The 9B wrote =CONVERT(12,"shilling","shilling")*3*12 (egg-dozens) and
+  // =ESCV(CONVERT(PLANET("Earth","radius"),"km","m")) (escape), where PLANET gives metres already.
+  // (round 3) Whether a question wants another unit cannot be read from its words (two reviews: "in pence",
+  // "if 1 dollar is 80 rupees", a later turn). So the reader mends only what is true whatever the question says;
+  // a unit CONVERT does not know is refused as before. (round 4) No hint for it: a case-blind one told
+  // "Mbps" to "MBps" and "dollars" to cents there was nothing to change.
+  var PU = { radius: "m", meanradius: "m", eqradius: "m", equatorialradius: "m", distance: "m", semimajoraxis: "m",
+    mass: "kg", escape: "m/s", escapevelocity: "m/s", period: "s", year: "s" };
+  var PW = { "m": "metres", "kg": "kilograms", "m/s": "metres a second", "s": "seconds" };
+  // the factor from one unit to another, or null where CONVERT cannot say
+  function factor(a, b) {
+    var F = L.formula;
+    if (!F || typeof F.evaluate !== "function") return null;
+    try {
+      var v = F.evaluate("CONVERT(1,\x22" + a + "\x22,\x22" + b + "\x22)");
+      return typeof v === "number" && isFinite(v) ? v : null;
+    } catch (e) { return null; }
+  }
+  // the index of the bracket that closes the one at i, past strings; -1 if none
+  function close(s, i) {
+    var d = 0, q = false, k, c;
+    for (k = i; k < s.length; k++) {
+      c = s.charAt(k);
+      if (c === "\x22") { q = !q; continue; }
+      if (q) continue;
+      if (c === "(") d++;
+      else if (c === ")") { d--; if (!d) return k; }
+    }
+    return -1;
+  }
+  function args(s) {
+    var out = [], d = 0, q = false, st = 0, k, c;
+    for (k = 0; k < s.length; k++) {
+      c = s.charAt(k);
+      if (c === "\x22") { q = !q; continue; }
+      if (q) continue;
+      if (c === "(") d++;
+      else if (c === ")") d--;
+      else if (c === "," && !d) { out.push(s.slice(st, k)); st = k + 1; }
+    }
+    out.push(s.slice(st));
+    return q || d ? null : out.map(function (x) { return x.replace(/^\s+|\s+$/g, ""); });
+  }
+  function str(a) { var m = /^\x22([^\x22]*)\x22$/.exec(a); return m ? m[1] : null; }
+  function atom(a) {
+    if (/^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(a) || /^[A-Za-z_][A-Za-z0-9_.]*$/.test(a)) return true;
+    var m = /^[A-Za-z_][A-Za-z0-9_.]*\s*\x28/.exec(a) || (a.charAt(0) === "(" ? [""] : null);
+    return !!m && close(a, m[0].length ? m[0].length - 1 : 0) === a.length - 1;
+  }
+  function wrap(a) { return atom(a) ? a : "(" + a + ")"; }
+  // one CONVERT(...) as written -> {text, said} | null
+  function mend(call, a) {
+    if (!a || a.length !== 3 || !a[0]) return null;
+    var from = str(a[1]), to = str(a[2]), m, u, f, w;
+    if (from === null || to === null) return null;
+    m = /^PLANET\s*\x28\s*\x22[^\x22]*\x22\s*,\s*\x22([^\x22]*)\x22\s*\x29$/i.exec(a[0]);
+    u = m ? PU[m[1].toLowerCase().replace(/[^a-z]/g, "")] : null;
+    if (u && from !== u) {
+      f = factor(from, u);
+      if (f === null || Math.abs(f - 1) < 1e-12) return null;
+      w = to === u ? a[0] : "CONVERT(" + a[0] + ",\x22" + u + "\x22," + a[2] + ")";
+      return { text: w, said: call + " read as " + w + ": PLANET gives " + PW[u] + " already" };
+    }
+    w = wrap(a[0]);
+    if (from === to && factor(from, to) === 1) return { text: w, said: call + " read as " + w + ": a unit changed into itself is the same number" };
+    return null;
+  }
+  function line(s, said) {
+    var re = /CONVERT\s*\x28/gi, m, at = 0, guard = 0, open, end, r;
+    while (guard++ < 50) {
+      re.lastIndex = at;
+      m = re.exec(s);
+      if (!m) break;
+      if (m.index > 0 && /[A-Za-z0-9_.]/.test(s.charAt(m.index - 1))) { at = m.index + m[0].length; continue; }
+      open = m.index + m[0].length - 1;
+      end = close(s, open);
+      if (end < 0) break;
+      r = mend(s.slice(m.index, end + 1), args(s.slice(open + 1, end)));
+      if (r) { s = s.slice(0, m.index) + r.text + s.slice(end + 1); said.push(r.said); at = m.index; }
+      else at = open + 1;
+    }
+    return s;
+  }
+  function read(text) {
+    var t = String(text == null ? "" : text), said = [], ls = t.split("\n"), fence = false, block = false, i, l;
+    for (i = 0; i < ls.length; i++) {
+      l = ls[i].replace(/^\s+|\s+$/g, "");
+      // a code fence or a MAKE, TRACK, TURN or SOLVE block is the block's own: nothing in it is touched
+      if (/^\x60\x60\x60/.test(l)) { fence = !fence; continue; }
+      if (fence) continue;
+      if (!block && /^\**\s*(?:make\s+[A-Za-z][A-Za-z ]{0,20}?|TRACK|TURN|SOLVE)\s*:/i.test(l)) { block = true; continue; }
+      if (block) { if (/^END\b/i.test(l)) block = false; continue; }
+      if (l.charAt(0) === "=" && /CONVERT/i.test(l)) ls[i] = line(ls[i], said);
+    }
+    return { text: said.length ? ls.join("\n") : t, said: said };
+  }
+  L.aiConvertRead = { read: read };
+  var RD = L.aiReplyReaders = L.aiReplyReaders || [];
+  RD.push(function (text) { var r = read(text); return r.said.length ? { text: r.text, said: r.said.join("; ") } : null; });
+})();
+// MODULE: AI_CONVERT_READ - END
+
+// MODULE: AI_ORBIT_UNITS - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.aiOrbitUnits = {mixed(question, expr) -> {h, line} | null}; adds a check (id orbit-mixed-units) to Lantern.assistChecks and a hint to Lantern.assistRejectHints: a height changed to metres with Earth's radius added in km gets the line to write.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  window.Lantern.aiOrbitUnits = { mixed: function (question, expr) { return null; } };
+})();
+// MODULE: AI_ORBIT_UNITS - END
+
+// MODULE: AI_TRAVEL_CHECK - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.aiTravel = {parse(question), check(question, expr, run, ctx)}; adds a check (id travel) to Lantern.assistChecks: time, distance or speed worked out from a question that gives the other two and nothing else, and the line to write when the lines give something else.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  window.Lantern.aiTravel = { parse: function (question) { return null; }, check: function (question, expr, run, ctx) { return null; } };
+})();
+// MODULE: AI_TRAVEL_CHECK - END
+
+// MODULE: AI_POWER_AMPS - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.aiPowerAmps = {parse(question), check(question, expr, run, ctx)}; adds the card amps-watts to Lantern.assistCards: amps from one power and one voltage (5 to 250 V). check always returns null (round 4: the check was taken out).
+// ===========================================================================
+// Amps from watts and volts (9B row kettle-amps-b, 1.24.52). "How many amps
+// does a 2000 W kettle draw on a 230 V supply?" -- no card fitted (the Ohm's
+// law cards need ohms), and the only current function shown was AMPS(V,R):
+// the 9B wrote =AMPS(230,2000/230), 26.45 A. A card now gives I = P / V.
+// (round 3) It acts only on what it can read surely. The question: the WHOLE
+// question, from first word to last, is one of a few plain sentences (one
+// power, one voltage, one resistive thing, asking the current); else no card;
+// every reply is left as written (round 4: no check).
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var NUM = "(\\d+(?:\\.\\d+)?)", PW = NUM + " ?-?(kw|kilowatts?|w|watts?)", VV = NUM + " ?-?(?:v|volts?)(?: ?(?:ac|dc))?";
+  var THING = "(?:[a-z]+ )?(?:kettle|heater|bulb|lamp|light|tube|toaster|iron|element|oven|cooker|hob|shower|grill|stove|hotplate|kiln)";
+  var SUP = "(?:an? |the )?" + VV + "(?: (?:supply|mains|socket|outlet|circuit|system))?";
+  var VERB = "(?:draw|use|take|pull)", PREP = "(?:on|at|from)", ASK = "(?:how many (?:amps|amperes)|how much current|what current)";
+  // the plain questions, each matched whole
+  var PLAIN = [
+    ASK + " (?:does|will) an? " + PW + " " + THING + " (?:" + VERB + " " + PREP + " " + SUP + "|" + PREP + " " + SUP + " " + VERB + ")",
+    "an? " + PW + " " + THING + " (?:runs on|is connected to|is plugged into|on) " + SUP + "[.,:]? (?:" + ASK + "|amps)(?: does it " + VERB + "| flows| is drawn)?",
+    "(?:what is the (?:current|amperage) (?:of|drawn by)|how much current is drawn by) an? " + PW + " " + THING + " " + PREP + " " + SUP,
+    "(?:how many )?(?:amps|amperes) (?:is|for) " + PW + " (?:at|on) " + SUP
+  ].map(function (x) { return new RegExp("^" + x + "$"); });
+  var NOTHING = /\b(each|per|total|both|all|equivalent|string|set|pair|half)\b/;
+  function trim(q) { return String(q || "").toLowerCase().replace(/\s+/g, " ").replace(/^\s+|[\s?.!]+$/g, ""); }
+  // parse(question) -> {watts, kw, volts, expected} or null: only a whole plain question, each figure read whole
+  function parse(q) {
+    var t = trim(q), i, p, v;
+    if (NOTHING.test(t)) return null;
+    for (i = 0; i < PLAIN.length && !PLAIN[i].test(t); i++) {}
+    if (i === PLAIN.length) return null;
+    p = t.match(new RegExp("(?:^| )" + PW + "(?= |$)")); v = t.match(new RegExp("(?:^| )" + VV + "(?= |[.,:]|$)"));
+    if (!p || !v || /\.\d{3}$/.test(p[1]) || /\.\d{3}$/.test(v[1]) || !(+p[1] > 0) || !(+v[1] > 0)) return null;
+    var kw = /^k/.test(p[2]), w = kw ? +p[1] * 1000 : +p[1];
+    return { watts: w, kw: kw ? +p[1] : null, volts: +v[1], expected: w / +v[1] };
+  }
+  // (round 4) The check is taken out: a reviewer showed a right current followed
+  // by another line (=2000/230 then =230/ANS, the element\u2019s ohms) was sent back.
+  // check() stays, always null, so callers and tests do not throw; nothing is
+  // added to Lantern.assistChecks.
+  function check() { return null; }
+  check.id = "power-amps";
+  // offer(question) -> the card, only for a whole plain question and only where src's cards offer nothing for it
+  var busy = false;
+  function offer(q) {
+    var p = parse(q), others = [];
+    // a supply above 250 V is not a household single-phase one (400 V is three-phase); below 5 V, no card
+    if (busy || !p || p.volts > 250 || p.volts < 5) return false;
+    busy = true;
+    try { others = window.Lantern.assist.match(q) || []; } catch (e) { others = []; }
+    busy = false;
+    return !others.some(function (c) { return c.id !== "amps-watts"; });
+  }
+  var cards = window.Lantern.assistCards = window.Lantern.assistCards || [];
+  if (!cards.some(function (c) { return c.id === "amps-watts"; })) cards.push({ id: "amps-watts",
+    ask: "How much current does an appliance draw, from its watts and the supply\u2019s volts?",
+    kw: ["amps", "amp", "amperes", "amperage", "current", "watts", "kettle", "heater", "appliance", "draw", "draws"],
+    when: offer, pre: "I = P \u00f7 V: watts divided by volts (a kW is 1000 W).",
+    slots: [{ k: "watts", label: "Power", unit: "W" }, { k: "volts", label: "Voltage", unit: "V" }],
+    compose: "={watts}/{volts}", out: "amps" });
+  window.Lantern.aiPowerAmps = { parse: parse, check: check };
+})();
+// ===========================================================================
+// MODULE: AI_POWER_AMPS - END
 // ===========================================================================
 // ===========================================================================
 // MODULE: PLACES_DATA - START

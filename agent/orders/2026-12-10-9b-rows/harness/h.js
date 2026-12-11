@@ -1,0 +1,12 @@
+"use strict";
+var R="/home/claude/lantern_office_suite/";
+var JSDOM = require(R+"node_modules/jsdom").JSDOM, VirtualConsole = require(R+"node_modules/jsdom").VirtualConsole;
+var fs = require("fs");
+var inner = fs.readFileSync(R+"src/lantern.inner.html", "utf8"), js = inner.match(/<script>\n([\s\S]*?)\n<\/script>/)[1];
+var vc = new VirtualConsole(), errs = [];
+vc.on("jsdomError", function (e) { if (!/Not implemented/.test(String(e.message))) errs.push(String(e.message).slice(0, 200)); });
+var dom = new JSDOM("<!DOCTYPE html><html><body></body></html>", { url: "http://127.0.0.1:8080/", runScripts: "outside-only", pretendToBeVisual: true, virtualConsole: vc });
+var w = dom.window; w.HTMLCanvasElement.prototype.getContext = function () { return null; }; w.fetch = function () { return Promise.reject(new Error("no network")); };
+w.HTMLElement.prototype.scrollIntoView = function () {}; w.scrollTo = function () {};
+w.eval(js);
+module.exports = new Promise(function(res){ setTimeout(function(){ res({L:w.Lantern, w:w, errs:errs}); }, 50); });

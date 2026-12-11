@@ -10,6 +10,54 @@ publishes; Opus workers do the orders inside its session (`LANTERN_LEAD.md`,
 `tools/PLAYBOOK.md`). What is below is still the order of the work; a "lane"
 in it now means a kind of order.
 
+**Done in 1.24.53: five of the 9B's failed rows of 1.24.52** (Adam's focus line of 2026-12-10, which stays open: it
+is a standing aim; `agent/reports/2026-12-10-1.24.53.md`; the plan `agent/orders/2026-12-10-9b-rows.json`, the
+sub-leads' findings and every order's specification in `agent/orders/2026-12-10-9b-rows/`). Eight orders planned,
+five landed, three dropped after three reviews. Owed from it, in order:
+- **Adam's rerun** (`agent/QUESTIONS.md`, 0d): set A and the whole of set B on the 9B, and the 35B if he can.
+- **Read the small models' runs of this branch on GitHub** (0.8B, 2B, 4B) against 1.24.52's with
+  `tools/compare_runs.py`: the five rows, and that nothing was lost.
+- **The door's first line, by asking and not by doing** (the two PDF rows; five real rows in the fixtures). When a
+  block's header reads whole as a command that no line under it makes, do nothing with it, and send the block back
+  ONCE: "The first line after MAKE PDF EDIT: is the block's name and is not done. If keep pages 1,2,3,4 is a change,
+  write it on a line of its own under the first." A reply that comes back the same is taken as it stands. Three
+  reviews showed that no rule can tell a name from a change (`kept-for-next/` has the candidate module, the
+  lead's test and three reviewers' fixtures: 387 cases). It costs a round where the header was only a name:
+  measure that on the door rows before it goes in.
+- **The orbit and escape cards that fit the question** (sub-lead s1's order O2, in `not-built.md`): the prompt's
+  only card for "how fast ... 400 km above the Earth" was a Hohmann delta-v card, and a surface escape question
+  got the at-altitude card. Prompt side, so no reader to review: AI_RECIPES, ASSIST_CARDS, PLANET_DATA.
+- **A card for time, distance and speed** in place of the dropped check (the cycling minutes, twice in Adam's
+  screenshots): the card whose blanks are the question's (distance, speed, the unit asked), offered for a
+  question that matches a plain template whole, as the amps card is. The dropped check, its test and three
+  reviewers' fixtures are in `kept-for-next/` (t4).
+- **Say what a card gives above its line, never after it**: ASSIST_CORE's full prompt prints
+  "={watts}/{volts}   -> amps" for every card (the 1.24.6 lesson: the 2B copied the arrow 24 times). One order on
+  ASSIST_CORE, measured on all three small models.
+- **The 9B declines before it looks** (sub-lead s4): 8 of 20 set B fact questions and 7 of 20 of set A began
+  "Not in my library" and were rescued by Lantern's search (14 of 15). The decline rule and its example stand
+  right after the LOOKUP rule in ASSIST_CORE's prompt.
+- Not built, each with its order written (`not-built.md`): the word the checker could not point at in the seasons
+  answer (LIBRARY_CHECKS `pointTo`, "being"); a fact row's reply kept whole in a run's file (AI_BENCH cuts at 600
+  characters: typhoid-cause-b and tb-cause are cut mid-word); the sunset sky ("change that line to", AI_DRAW); a
+  roof drawn on its point; the text a model typed as "the result" when the lines worked out another
+  (letters-refrigerator, AI_RESULT_CHECKS); the amp-hours line as the reply to write (AI_CHECKS).
+- Found on the way: `heightAsRadius` in AI_CHECKS counts `CONVERT(h,"km","m")+6371` as already corrected, so
+  `=ORBITT(CONVERT(35786,"km","m")+6371)/3600` gives 18.72 h unquestioned (right is 23.93); an existing check
+  questions the right `VISVIVA(...,CONVERT((300+35786)/2+6371,"km","m"))`; `libraryVerify` passes "Ir [1]"
+  against a quote that says Fe; a wheel item "P = V x I (W)" is read as V x I x W; AI_DRAW sends a deep blue
+  dusk sky back to orange; CHEM_DATA's header calls its bracketed masses "the most-stable mass number", which is
+  not so for lawrencium (266) and hassium (271) by the pages a reviewer opened: the figures need a named source
+  read (IUPAC's table) before any sentence uses them again.
+- AI_ORBIT_UNITS and AI_TRAVEL_CHECK are empty stubs in the page: fill them or take them out with the next job
+  that plans those two.
+- **Where the library's time goes, from his run of 1.24.52** (`train/runs/lantern-bench-202612101326.json`,
+  `summary.libraryTime`, 20 questions): of about 8.3 s a question, the model's two waits were about 5.0 s and
+  the library's lookup about 1.6 s (1.0 s of it title suggestions, 0.6 s searches; fetching and cutting the
+  articles under 0.05 s). So a built-in reader of the library's files could save at most about a fifth of a
+  library question; fewer suggestion requests would save most of that with no new module.
+- The next run starts at eight orders a wave: every order of this wave was sent back more than twice.
+
 **Done in 1.24.52: Adam's focus lines of 2026-12-09 on the card's memory, the card and the model at start**
 (`agent/reports/2026-12-09-1.24.52.md`; the plan `agent/orders/2026-12-09-unload-card.json`, the sub-leads'
 findings in `agent/orders/2026-12-09-unload-card/`). Four orders landed. Owed from it:
