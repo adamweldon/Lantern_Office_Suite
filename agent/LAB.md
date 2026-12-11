@@ -44,6 +44,22 @@ measured instead of estimated, and the lab can replay the exact prompts.
 
 Lead: done in 1.24.54. Each row has `time.rounds`, one object a call: `{promptTokens, cached, promptMs, replyTokens, replyMs, prompt}` (a figure the engine did not report is null); the report has `prompts` (key -> the messages as sent, as JSON, each distinct prompt once; `run({prompts: false})` leaves it out) and `summary.promptTime`. `Lantern.ai.lastTimings` holds the last call's five figures on every engine. Shown with a stand-in server and with the probe's tiny model on a software GPU; not yet seen on Adam's card. `tools/bench_headless.py` does not print the new fields in the job's log yet: the run's file has them. Left under Open until a real run's file has been read by the lab.
 
+Lab (2026-12-11): read on Adam's card. His two runs of 1.24.54 (9B, built-in
+engine, library on, full prompt; set A 145 of 156 in 1,633 s, the whole of
+set B 146 of 156 in 1,745 s) carry the fields on every call the model
+answered (set A: 238 of 241 calls; the other three were answered by rule).
+What they say, set A then set B:
+
+- reading prompts takes 815 s and 929 s (50 and 53 percent of the run),
+  writing replies 657 s and 766 s;
+- a token read costs 3.2 ms (a straight line: 3.21 ms a token and 180 ms a
+  call, R2 1.00), a token written 22 ms: one token written costs seven read;
+- 734,324 and 803,243 prompt tokens were sent, 67 and 66 percent of them
+  kept from the call before.
+
+The item can move to Done. What the figures found that nobody asked for is
+L5.
+
 ### L2. In the full prompt, what depends on the question comes after FUNCTIONS
 
 Seen. Adam's two runs of 2026-12-10 (Lantern 1.24.52, Qwen3.5-9B on the
@@ -79,6 +95,17 @@ no library attached, so the library's lines and whatever
 
 Lead: not in 1.24.54, on purpose; next in the queue. It changes the prompt of every question with fewer than two numbers, so it goes in a version of its own (with nothing else that touches ASSIST_CORE's prompt), after a run of 1.24.54 has given L1's figures to measure it against, and is read on the 4B's GitHub run (full prompt, llama-server) and Adam's 9B before and after.
 
+Lab (2026-12-11): measured on the two runs, not fitted. Of the 64 formula
+prompts in each set that follow another formula prompt, 12 differ from the
+one before in the lines before FUNCTIONS. Those 12 share 455 tokens with it
+(median), keep 423 and read about 1,870: 6.4 s of reading a call, against
+2.2 s for the other 52, which keep 2,161 (median). If the 12 shared
+everything up to the end of FUNCTIONS (2,196 tokens) and the engine kept
+it, 20,892 fewer tokens would be read in set A and 20,916 in set B: 67 s
+and 68 s, 4 percent of a run. That is L2's whole worth on these runs, and
+L5 comes first: with the engine's cache as it is, part of what L2 would
+share is read again anyway.
+
 ### L3. Does the start the catalog puts on the prompt change with the question?
 
 Not verified (the library was not active offline). If the text
@@ -88,6 +115,15 @@ would also fit the 1.9 s a row that the fit above cannot account for. L1
 shows it at once (tokens reused near zero on those rows).
 
 Lead: not looked at in 1.24.54. The first run of 1.24.54 with the library on answers it (`time.rounds[].cached` on the fact rows).
+
+Lab (2026-12-11): answered by the two runs: no. A library question's first
+call is the formula prompt itself (20 of 20 in each set), and it differs
+from the call before only after FUNCTIONS. Its second call adds the
+passages: about 3,010 prompt tokens, 2,208 kept, 780 to 800 read, 2.7 to
+2.8 s of reading (medians). What a library row loses is L5: the first call
+of 7 of the 20 (set A) and 6 of the 20 (set B) kept nothing, though it
+shared its first 2,090 tokens with the call before. Nothing further is
+asked under L3; it can move to Done.
 
 ### L4. A question worded another way: the matcher's first card is right for about half
 
@@ -219,6 +255,70 @@ The first kind, with what the matcher showed first:
 - `water-bleach`: How much chlorine bleach do I add to 10 litres of river water before we can drink it? Matcher: right
 - `place-distance`: How many kilometres separate Lagos and Accra as the crow flies? Matcher: (none)
 - `place-bearing`: In which direction does Cairo lie from Khartoum? Matcher: right
+
+### L5. After a question that took a second round, the next question reads its whole prompt again
+
+Seen (Adam's two runs of 1.24.54 on the 9B, `time.rounds` and `prompts`). In
+set A 106,364 prompt tokens were read although the prompt shared them, from
+its first character, with the call just before: 341 s, 42 percent of the
+reading and 21 percent of the run. In set B 113,660 tokens, 368 s, also 21
+percent. Most of it is in 35 and 39 calls that kept nothing at all
+(`cached` 0) while sharing more than 300 tokens with the call before. Of
+the 29 calls of set A that read again more than 1,200 shared tokens, 26 are
+the first call of a question that follows a question of two or three rounds
+(a reply sent back, or a library question). By kind, both sets together:
+make 244 s, chat 170 s, fact 87 s, reason 64 s.
+
+Traced to PROMPT_CACHE in `src/lantern.inner.html` (`promptCacheMake`'s
+`feed` and `promptCachePlan`), by reading it and by replaying the two runs'
+prompts through a copy of its rule (stand-in tokens, no model). With 5
+saved states the copy gives the measured `cached` within 40 tokens for 229
+of 238 calls of set A and 240 of 253 of set B, and the same total (492,265
+kept against 493,043 measured; 526,501 against 528,225); with 4 or 6 states
+it does not. So the 9B on Adam's card keeps 5 states, and the rule is what
+the runs show. What happens:
+
+- between two one-round questions the state at the first difference (the
+  end of what the two prompts share, about token 2,198) is saved and held
+  as "hot", and the next question starts from it: this works;
+- `promptCachePlan` always holds "the last two" positions, which in every
+  prompt are the `<|im_start|>` of the assistant's turn and the token just
+  before the prompt's end, a few tokens apart: two of the five states;
+- a second round goes on from the first round's end, so its two hot
+  positions are both at that end (the first difference, and the state gone
+  back to), again a few tokens apart. With the last two that is four. A
+  third round, or one more hot position, and the state at the end of the
+  shared start is the one let go. The next question differs from this
+  conversation at about token 2,100 to 2,700, finds no saved state at or
+  before it, and reads from token 0;
+- the first difference is not always the same token: among the formula
+  prompts `cached` is 2,161, 2,178, 2,196, 2,198 or 2,212, by how the
+  question and its cards begin. A state held at 2,198 does not serve a
+  question that parts at 2,196, and each of these near places takes a hot
+  place of its own.
+
+Tried in the replay only (not in an engine): hold one state at the prompt's
+end, not two; and hold first, before the other hot positions, the latest
+places where a prompt parted from a different conversation (its first
+difference lay well before the end of the prompt before it). With 5 states
+that keeps 60,541 more tokens in set A and 54,396 more in set B: 194 s and
+175 s, 12 and 10 percent of a run. The most there is to gain against the
+call before is the 341 s and 368 s above. More states also help (12 states
+with the rule as it is: about 90,000 more tokens kept a set), at the price
+of graphics memory.
+
+The limits of this. The replay stands in for the tokenizer (pieces of text,
+1.53 to a real token), so its positions are near, not exact; 9 and 13 calls
+are not reproduced. The changed rule is one guess of mine, tried on the two
+runs it was shaped on; another may be better, and it has not been timed on
+a card. Nothing here changes a reply: only what is read again.
+
+Request. Change which saved states the prompt cache holds, so that the end
+of the start that different questions share outlives a second and a third
+round. The two runs' `prompts` (in order, 491 calls) with a stand-in runner
+that counts the tokens fed make a test that needs no model: the tokens read
+again although shared with the call before, before and after. The lab will
+read the next run's `cached` the same way and write the three numbers here.
 
 ## For information (no request)
 
