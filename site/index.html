@@ -16,7 +16,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.53 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.54 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -220,7 +220,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.53",
+  version: "1.24.54",
   apps: {},
   order: []
 };
@@ -26173,6 +26173,30 @@ Lantern.RFB = (function () {
   // ground (AI_CHECKS finds them), or -1 when that module is not there
   function heightsIn(q) { var K = window.Lantern.aiChecks; return K && K.heights ? K.heights(q).length : -1; }
   var DV = /delta[- ]?v|\bdv\b|velocity|\bspeed\b|\bburns?\b|m\/s/, TRANSFER = /hohmann|\btransfer\b/;
+  // (1.24.54) One orbit's speed has its card, orbit-speed, only where the WHOLE question (lower case, its last ?.!
+  // taken off) is one of a few plain sentences: how fast / what speed of a satellite, spacecraft, space station or
+  // the ISS, (in a circular orbit,) at one height in km above the Earth or the ground, or an altitude; no unit, or
+  // m/s. Anything else gets no card from it (a miss is no harm). The delta-v cards keep their old when, and stand
+  // aside only where this fits: "how fast does a satellite travel ... 400 km above the Earth, in m/s" was given
+  // the transfer card.
+  var AI_RECIPES_ORBIT = (function () {
+    var WHO = "(?:an? |the )?(?:satellite|spacecraft|space station|iss)";
+    var H = "\\d+(?:\\.\\d+)? ?(?:km|kilomet(?:re|er)s)";
+    var EARTH = "(?:the )?(?:earth|ground|earth\x27s surface|surface of the earth)";
+    var AT = "(?:" + H + " above " + EARTH + "|at (?:an altitude of " + H + "|" + H + " altitude|a height of " + H + " above " + EARTH + "))";
+    var ORB = "(?:in (?:a )?(?:circular )?orbit )?", GO = "(?:travel|go|move|orbit)";
+    var UNIT = "(?:,? in (?:m/s|met(?:re|er)s per second))?";
+    return [
+      "how (?:fast|quickly) (?:does|is) " + WHO + " " + GO + " " + ORB + AT,
+      "how (?:fast|quickly) (?:does|is) " + WHO + " " + ORB + AT + " " + GO,
+      "(?:what is |find )?(?:the )?(?:orbital |circular )?(?:speed|velocity) of " + WHO + " " + ORB + AT,
+      "what (?:speed|velocity) does " + WHO + " (?:need|have|travel at) " + ORB + AT
+    ].map(function (x) { return new RegExp("^" + x + UNIT + "$"); });
+  })();
+  function AI_RECIPES_orbitFits(q) {
+    var t = String(q || "").toLowerCase().replace(/\s+/g, " ").replace(/^\s+|[\s?.!]+$/g, "");
+    return AI_RECIPES_ORBIT.some(function (re) { return re.test(t); });
+  }
   [
     { id: "fill-time", ask: "How long does it take to fill (or empty) a tank at a given flow rate?",
       kw: ["tank", "fill", "flow", "litres", "liters", "drum", "empty", "pump", "tap"],
@@ -26221,6 +26245,12 @@ Lantern.RFB = (function () {
     // 35786 as it stood (bench run 3, and again on 1.24.5; the 2B and the
     // 0.8B the same). The card that is given now is the one whose blanks are
     // what the question has: no height, one, or two.
+    { id: "orbit-speed", ask: "How fast does a satellite go in a circular orbit at a given height above Earth?",
+      kw: ["orbit", "satellite", "speed", "fast", "velocity", "altitude", "iss", "spacecraft", "station"],
+      when: AI_RECIPES_orbitFits,
+      pre: "Circular orbit around Earth: the recipe adds Earth's radius, 6371 km, to the height.",
+      slots: [{ k: "alt_km", label: "Height above the surface", unit: "km" }],
+      compose: "=ORBITV(CONVERT({alt_km}+6371,\"km\",\"m\"))", out: "m/s" },
     { id: "hohmann-alt", ask: "How many hours does a Hohmann transfer take from an orbit at a given altitude to another radius?",
       kw: ["hohmann", "transfer", "altitude", "geostationary"],
       when: function (q) { var n = heightsIn(q); return TRANSFER.test(q) && (n < 0 || n === 1) && !(n === 1 && DV.test(q)); },
@@ -26235,13 +26265,13 @@ Lantern.RFB = (function () {
       compose: "=HOHMANNT(CONVERT({alt1_km}+6371,\"km\",\"m\"),CONVERT({alt2_km}+6371,\"km\",\"m\"))/3600", out: "hours" },
     { id: "hohmann-dv-alt", ask: "How much delta-v to move from an orbit at a given altitude to another radius?",
       kw: ["hohmann", "transfer", "delta", "dv", "raise", "orbit", "altitude", "geostationary"],
-      when: function (q) { return DV.test(q) && heightsIn(q) === 1; },
+      when: function (q) { return DV.test(q) && heightsIn(q) === 1 && !AI_RECIPES_orbitFits(q); },
       pre: "Start is an altitude above the surface; target is a radius from Earth's centre.",
       slots: [{ k: "alt_km", label: "Start altitude", unit: "km" }, { k: "r2_km", label: "Target radius from centre", unit: "km", hint: "42164 for geostationary" }],
       compose: "=HOHMANN(CONVERT({alt_km}+6371,\"km\",\"m\"),CONVERT({r2_km},\"km\",\"m\"))", out: "m/s total" },
     { id: "hohmann-dv-alts", ask: "How much delta-v to move between two orbits given by their heights?",
       kw: ["hohmann", "transfer", "delta", "dv", "raise", "orbit", "altitude"],
-      when: function (q) { return DV.test(q) && heightsIn(q) >= 2; },
+      when: function (q) { return DV.test(q) && heightsIn(q) >= 2 && !AI_RECIPES_orbitFits(q); },
       pre: "Both orbits are heights above the surface: the recipe adds Earth's radius, 6371 km, to each.",
       slots: [{ k: "alt1_km", label: "Start height above the surface", unit: "km" }, { k: "alt2_km", label: "Target height above the surface", unit: "km" }],
       compose: "=HOHMANN(CONVERT({alt1_km}+6371,\"km\",\"m\"),CONVERT({alt2_km}+6371,\"km\",\"m\"))", out: "m/s total" },
@@ -26336,7 +26366,7 @@ Lantern.RFB = (function () {
 // Depends: CORE, STORAGE
 // Exports: Lantern.ai (engines, register, choice, setChoice, resolve,
 //          describe, complete, detect, base, server, onChange, last, canSee,
-//          textOf),
+//          textOf, lastTimings, lastSent, timingsOf),
 //          Lantern.aiRoute (host hook used by ASSIST_CORE and ASSIST_CHAT)
 // ===========================================================================
 // One door for every model call (Lantern.aiRoute, used by Assist and Chat):
@@ -26356,6 +26386,14 @@ Lantern.RFB = (function () {
   // read), "down" (no answer), "none" (no model server here), "" (unchecked)
   AI.server = { checked: false, sameOrigin: false, endpoint: null, model: null, label: "", vision: false, state: "" };
   AI.last = null;
+  // (1.24.54) lastTimings {promptTokens, cached, promptMs, replyTokens, replyMs}: the last reply's figures, each null when
+  // the engine did not say; lastSent: the messages as the engine got them (the bench keeps each prompt once)
+  AI.lastTimings = null; AI.lastSent = null;
+  AI.timingsOf = function (d) {
+    var u = (d && d.usage) || {}, t = (d && d.timings) || {}, pd = u.prompt_tokens_details || {};
+    function n(a, b) { return typeof a === "number" && isFinite(a) ? a : typeof b === "number" && isFinite(b) ? b : null; }
+    return { promptTokens: n(u.prompt_tokens), cached: n(t.cache_n, pd.cached_tokens), promptMs: n(t.prompt_ms), replyTokens: n(t.predicted_n, u.completion_tokens), replyMs: n(t.predicted_ms) };
+  };
 
   function notify() {
     AI.listeners.forEach(function (fn) { try { fn(); } catch (e) {} });
@@ -26410,6 +26448,7 @@ Lantern.RFB = (function () {
     // llama.cpp server only (it answered /props); one it refuses is never sent again this session
     if (opts.grammar && AI.server.llama && AI.endpoint() === AI.server.endpoint && !AI.noGrammar) { body.grammar = opts.grammar; AI.lastGrammar = true; }
     else AI.lastGrammar = false;
+    AI.lastSent = messages;
     var init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: opts.signal }, res;
     // One quiet retry when a request got no answer at all (Firefox, once in
     // 100: a kept-alive connection just closed); never after a stop or an error.
@@ -26450,6 +26489,7 @@ Lantern.RFB = (function () {
     var data = await res.json();
     var u = data.usage || {};
     AI.lastUsage = { completion: u.completion_tokens || null, prompt: u.prompt_tokens || null };
+    AI.lastTimings = AI.timingsOf(data);
     AI.lastFinish = data.choices && data.choices[0] ? data.choices[0].finish_reason || null : null;
     // (1.24.33) the reply with its finish, so a block the model ended itself without END is read as ended (AI_ACTIONS)
     AI.lastReply = data.choices && data.choices[0] && data.choices[0].message ? data.choices[0].message.content || "" : null;
@@ -26505,7 +26545,7 @@ Lantern.RFB = (function () {
       return Promise.resolve(AI.detect()).then(function () { return AI.complete(messages, again); }, function () { return AI.complete(messages, again); });
     }
     var r = AI.resolve(), t0 = Date.now(), dev = AI.engines.device;
-    AI.lastUsage = null; AI.lastFinish = null; AI.lastReply = null; AI.lastGuard = null; AI.lastRead = [];
+    AI.lastUsage = null; AI.lastTimings = null; AI.lastSent = null; AI.lastFinish = null; AI.lastReply = null; AI.lastGuard = null; AI.lastRead = [];
     var g = opts.noGuard ? null : AI.guard(opts.question != null ? opts.question : AI.questionOf(messages));
     if (g) {
       AI.lastGuard = g.id;
@@ -26516,6 +26556,7 @@ Lantern.RFB = (function () {
     // (1.24.19) Lantern's starter still fetching the AI: its sentence, not the in-page AI's "no model" (LANTERN_SETUP)
     var wn = AI.server.state !== "ready" && typeof window.Lantern.aiWaitNote === "function" ? window.Lantern.aiWaitNote() : "";
     if (wn && !(r === "device" && dev && dev.ready && dev.ready())) return Promise.reject(new Error(wn));
+    AI.lastSent = messages;
     var p = r === "device" ? dev.complete(messages, opts) : AI.callServer(messages, opts);
     return Promise.resolve(p).then(function (text) {
       var out = clean(text), ms = Date.now() - t0, u = AI.lastUsage || {};
@@ -27601,6 +27642,7 @@ Lantern.RFB = (function () {
       });
       var u = (res && res.usage) || {};
       AI.lastUsage = { completion: u.completion_tokens || null, prompt: u.prompt_tokens || null };
+      AI.lastTimings = AI.timingsOf ? AI.timingsOf(res) : null;
       AI.lastFinish = res && res.choices && res.choices[0] ? res.choices[0].finish_reason || null : null;
       var c = res && res.choices && res.choices[0] && res.choices[0].message;
       AI.lastReply = c ? c.content || "" : null;
@@ -27936,6 +27978,7 @@ Lantern.RFB = (function () {
   // get a different set correct using the tools")
   B.run = async function (opts) {
     opts = opts || {};
+    var prompts = opts.prompts === false ? null : {};
     var setB = opts.set === "b" || opts.set === "B";
     if (!L.assist || !L.ai) throw new Error("The bench needs the Assist and AI modules.");
     var lib = !!(L.library && L.library.ready && L.library.ready());
@@ -27952,13 +27995,14 @@ Lantern.RFB = (function () {
     }
     for (i = 0; i < list.length; i++) {
       if (opts.signal && opts.signal.aborted) break;
-      var item = list[i], t0 = Date.now(), text = "", err = null, res = null, toks = 0, byRule = false, waits = [], lc0 = AI_BENCH_clock();
+      var item = list[i], t0 = Date.now(), text = "", err = null, res = null, toks = 0, byRule = false, waits = [], rnds = [], lc0 = AI_BENCH_clock();
       // a conversation about a document: the bench hands Chat the document
       // the way Text Reader would (TEXT_READER_BENCH_DATA, 1.10.0)
       var heldDoc = L.textReader ? L.textReader.attached : null;
       if (item.doc && L.textReader) L.textReader.attached = { id: "bench", title: item.doc.title, per: 10, pages: item.doc.pages.map(function (t, k) { return { n: k + 1, text: t, conf: 1, done: true, own: true }; }) };
       // (1.24.44) what else a question needs in place before it is asked (a film, a sheet or a PDF open in its tile:
       // AI_DOORS): Lantern.aiBenchSetup = [fn(item) -> a function that puts things back, or null]
+      var mark = function (s) { waits.push(Math.round(Date.now() - s)); rnds.push(AI_BENCH_round(prompts)); };
       var putBack = [];
       (window.Lantern.aiBenchSetup || []).forEach(function (fn) { try { var u = fn(item); if (typeof u === "function") putBack.push(u); } catch (e) { /* that setup only */ } });
       try {
@@ -27968,22 +28012,22 @@ Lantern.RFB = (function () {
         var callFn = function (m, o) {
           var s = Date.now();
           return L.ai.complete(m, { temperature: 0, max_tokens: item.cat === "make" ? (item.max_tokens || 700) : (opts.max_tokens || 256), signal: opts.signal, grammar: o && o.grammar }).then(function (t) {
-            waits.push(Math.round(Date.now() - s));
+            mark(s);
             if (o && o.grammar && o.onSent && L.ai.lastGrammar) o.onSent();
             var la = L.ai.last || {}; toks += la.tokens || 0; if (la.guard) byRule = true; return t;
-          }, function (e) { waits.push(Math.round(Date.now() - s)); throw e; });
+          }, function (e) { mark(s); throw e; });
         };
         // Things to make go the way Chat sends them (AI_ACTIONS); the rest
         // the way Assist does.
         res = item.cat === "make" ? await L.aiAct.solve(item.q, callFn) :
           item.cat === "chat" ? await L.CHAT.converse(item.turns, { call: function (m, o) {
-            var s = Date.now(), w = function () { waits.push(Math.round(Date.now() - s)); };
+            var s = Date.now(), w = function () { mark(s); };
             return L.CHAT.callChat(null, null, m, o).then(function (t) { w(); var la = L.ai.last || {}; toks += la.tokens || 0; return t; }, function (e) { w(); throw e; }); } }) :
           // a puzzle: with Lantern's puzzle tools, or ("alone") without them
           // and with room to reason at length
           item.cat === "reason" || item.cat === "alone" ? await L.CHAT.converse([item.q], { noPuzzle: item.cat === "alone",
             max_tokens: item.cat === "alone" ? 3000 : 1536, call: function (m, o) {
-            var s = Date.now(), w = function () { waits.push(Math.round(Date.now() - s)); };
+            var s = Date.now(), w = function () { mark(s); };
             return L.CHAT.callChat(null, null, m, o).then(function (t) { w(); var la = L.ai.last || {}; toks += la.tokens || 0; return t; }, function (e) { w(); throw e; }); } }) :
           await A.solve(item.q, { call: callFn });
         text = res.text;
@@ -28014,10 +28058,11 @@ Lantern.RFB = (function () {
           blocks: t.puzzles && t.puzzles.length ? t.puzzles.map(function (z) { return { kind: z.kind, ok: z.ok, lines: z.lines, final: z.final || undefined, problems: z.problems.length ? z.problems : undefined }; }) : undefined,
           needAnswered: t.needAnswered || undefined, commands: t.commands && t.commands.length ? t.commands : undefined, rounds: t.rounds, reply: String(t.final).slice(0, item.cat === "alone" ? 2500 : 500) }; }) : undefined,
         tools: g.tools || undefined, answer: item.cat === "reason" || item.cat === "alone" ? String(g.answer || "").slice(0, 400) : undefined,
-        ms: Date.now() - t0, time: { model: waits, library: AI_BENCH_libDiff(lc0, lc1) }, tokens: err ? null : toks, tps: err || !toks ? null : Math.round(toks / Math.max(0.001, secs) * 10) / 10,
+        ms: Date.now() - t0, time: { model: waits, rounds: rnds, library: AI_BENCH_libDiff(lc0, lc1) }, tokens: err ? null : toks, tps: err || !toks ? null : Math.round(toks / Math.max(0.001, secs) * 10) / 10,
         // a program is kept whole (up to 6000 characters): run 11's was cut at 1500, mid-line
-        reply: String(text).slice(0, item.kind === "CODE" ? 6000 : item.cat === "make" ? 1500 : 600),
-        first: res && res.rounds > 1 ? String(res.first).slice(0, item.kind === "CODE" ? 6000 : item.cat === "make" ? 1500 : 600) : undefined };
+        // (1.24.54) a fact row's too (1,500), so a passage's answer can be read whole
+        reply: String(text).slice(0, item.kind === "CODE" ? 6000 : item.cat === "make" || item.cat === "fact" ? 1500 : 600),
+        first: res && res.rounds > 1 ? String(res.first).slice(0, item.kind === "CODE" ? 6000 : item.cat === "make" || item.cat === "fact" ? 1500 : 600) : undefined };
       rows.push(row);
       if (opts.onItem) opts.onItem(i + 1, list.length, row);
       if (err && /No AI model|Open Lantern from/.test(err)) break;
@@ -28030,7 +28075,8 @@ Lantern.RFB = (function () {
       prompt: L.aiPrompt ? L.aiPrompt.active() : "full",
       device: { ua: navigator.userAgent, cores: navigator.hardwareConcurrency || null, memoryGB: navigator.deviceMemory || null,
         gpu: dev ? dev.caps.gpu : null, fastEngine: dev ? dev.caps.fast : null, threads: dev ? dev.threads : null },
-      loadSeconds: loadSeconds, seconds: Math.round((Date.now() - started) / 100) / 10, summary: B.summary(rows), rows: rows
+      loadSeconds: loadSeconds, seconds: Math.round((Date.now() - started) / 100) / 10, summary: B.summary(rows), rows: rows,
+      prompts: prompts || undefined
     };
   };
   // core = questions from before 1.8.2 (comparable with earlier runs); fresh =
@@ -28087,7 +28133,7 @@ Lantern.RFB = (function () {
       parsedPct: rows.length ? Math.round(parsed / rows.length * 100) : 0, byCat: by,
       avgSeconds: rows.length ? Math.round(ms / rows.length / 100) / 10 : 0,
       medianTps: tps.length ? tps[Math.floor(tps.length / 2)] : null, tokensPerPass: passAll ? Math.round(tokAll / passAll) : null,
-      libraryTime: AI_BENCH_libTime(rows) };
+      libraryTime: AI_BENCH_libTime(rows), promptTime: AI_BENCH_promptTime(rows) };
   };
   // (1.24.52) where a question's time goes: a row's time = {model: each wait for the model, library: the difference in
   // Lantern.library.clock (LIBRARY_ENGINE)}; libraryTime: medians over the fact rows that read the library, rest = ms -
@@ -28108,6 +28154,36 @@ Lantern.RFB = (function () {
       round1: md(function (l, m) { return m[0]; }), round2: md(function (l, m) { return m[1]; }), lookupMs: k("lookupMs"), suggestMs: k("suggestMs"), searchMs: k("searchMs"),
       pageMs: k("pageMs"), parseMs: k("parseMs"), cutMs: k("cutMs"), requests: md(function (l) { return l.suggests + l.searches + l.pages; }) };
     o.rest = o.ms === null || o.model === null || o.lookupMs === null ? null : o.ms - o.model - o.lookupMs;
+    return o;
+  }
+  // (1.24.54, the lab's L1) each call's figures as Lantern.ai.lastTimings had them (AI_ENGINE) and the key of its prompt
+  // as sent: report.prompts[key] = JSON of the messages, {role, content} each, a data: address cut to 40 characters
+  var AI_BENCH_KEYS = ["promptTokens", "cached", "promptMs", "replyTokens", "replyMs"];
+  function AI_BENCH_round(P) {
+    var t = (L.ai && L.ai.lastTimings) || {}, s = L.ai && L.ai.lastSent, o = {}, x;
+    AI_BENCH_KEYS.forEach(function (k) { o[k] = typeof t[k] === "number" && isFinite(t[k]) ? t[k] : null; });
+    o.prompt = null;
+    if (P && s && s.map) {
+      try {
+        x = JSON.stringify(s.map(function (m) { var c = (m || {}).content; return { role: (m || {}).role, content: c == null || typeof c === "string" ? c :
+          JSON.parse(JSON.stringify(c, function (k, v) { return typeof v === "string" && v.slice(0, 5) === "data:" ? v.slice(0, 40) : v; })) }; }));
+        o.prompt = AI_BENCH_hash(x); P[o.prompt] = x;
+      } catch (e) { o.prompt = null; }
+    }
+    return o;
+  }
+  function AI_BENCH_hash(x) {
+    var a = 0x811c9dc5, b = 0x9747b28c, i, c;
+    for (i = 0; i < x.length; i++) { c = x.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 0x5bd1e995); }
+    return ("0000000" + (a >>> 0).toString(16)).slice(-8) + ("0000000" + (b >>> 0).toString(16)).slice(-8);
+  }
+  function AI_BENCH_promptTime(rows) {
+    var o = { rounds: 0, reported: 0 };
+    AI_BENCH_KEYS.forEach(function (k) { o[k] = 0; });
+    rows.forEach(function (r) { ((r && r.time && r.time.rounds) || []).forEach(function (x) {
+      o.rounds++; if (typeof x.promptMs !== "number") return;
+      o.reported++; AI_BENCH_KEYS.forEach(function (k) { o[k] += x[k] || 0; });
+    }); });
     return o;
   }
   // (1.24.36) while the bench runs, B.running: the circuits the user kept as their own givens (GIVENS) are left out of what
@@ -81673,6 +81749,7 @@ Lantern.RFB = (function () {
     (L.assistCatalog || []).forEach(function (f) { String(f.d || "").replace(/\b[A-Z][A-Z0-9]{1,}\b/g, function (m) { described[m] = 1; return m; }); });
     S.undescribed = (L.formula && L.formula.names ? L.formula.names() : []).filter(function (n) { return !described[n]; });
     (L.assistCards || []).forEach(function (c) {
+      if (c.index === false) return;
       add({ kind: "recipe", id: c.id, title: c.ask, desc: (c.out ? c.out + " \u2014 " : "") + (c.compose || ""), app: "assist", open: go("assist") });
     });
     (L.cardDecks || []).forEach(function (d) {
@@ -83344,11 +83421,11 @@ Lantern.RFB = (function () {
     { id: "3.1", title: "reading and writing", apps: ["literacy", "compose"] },
     { id: "3.2", title: "documents, slides, flashcards and tables", acts: ["doc", "slides", "cards", "sheet"] },
     { id: "3.3", title: "letters, words and codes", funcs: ["REVERSE", "REMOVE", "LEN", "MID", "MORSE", "NATO", "BASE64", "CAESAR", "SHA256"], letters: true },
-    { id: "4.1", title: "arithmetic, fractions, percent, algebra, shapes", apps: ["mathlearn", ""], recipes: ["scale-recipe", "count-bags", "field-area", "fill-time", "trip-fuel"] },
-    { id: "4.2", title: "units and conversions", funcs: ["CONVERT"], recipes: ["unit-convert"] },
+    { id: "4.1", title: "arithmetic, fractions, percent, algebra, shapes", apps: ["mathlearn", ""], recipes: ["scale-recipe", "count-bags", "field-area", "fill-time", "trip-fuel", "travel-time-km-kmh-h", "travel-time-km-kmh-min", "travel-time-mi-mph-h", "travel-time-mi-mph-min", "travel-time-m-ms-s", "travel-time-m-ms-min", "travel-time-km-ms-s", "travel-time-km-ms-min"] },
+    { id: "4.2", title: "units and conversions", funcs: ["CONVERT"], recipes: ["unit-convert", "travel-time-mi-kmh-h", "travel-time-mi-kmh-min", "travel-time-km-mph-h", "travel-time-km-mph-min"] },
     { id: "5.1", title: "forces, energy and motion", apps: ["physics"], funcs: ["FORCE", "WEIGHT", "MOMENTUM", "WORK", "POWERW", "PRESSURE", "STRESS", "KE", "PE", "DENSITY", "CENTRIP"], recipes: ["kinetic", "weight-n"] },
     { id: "5.2", title: "the sky, planets and orbits", apps: ["astronomy"], funcs: ["ORBITV", "ESCV", "ORBITT", "GRAV", "VISVIVA", "SMAXIS", "KEPLERE", "TRUEANOM", "ORBR", "HOHMANN", "HOHMANNT", "PLANET", "SCHWARZ", "GRAVDIL", "VELDIL", "PERIPREC", "LORE", "EMC2", "RELKE"],
-      recipes: ["orbit-period", "geo-altitude", "escape-v", "hohmann-dv", "hohmann-time", "ellipse-speed", "speed-dilation", "grav-dilation", "schwarzschild", "mercury-precession", "planet-escape", "planet-weight", "planet-orbit", "hohmann-alt", "hohmann-alts", "hohmann-dv-alt", "hohmann-dv-alts"] },
+      recipes: ["orbit-period", "geo-altitude", "escape-v", "hohmann-dv", "hohmann-time", "ellipse-speed", "speed-dilation", "grav-dilation", "schwarzschild", "mercury-precession", "planet-escape", "planet-weight", "planet-orbit", "hohmann-alt", "hohmann-alts", "hohmann-dv-alt", "hohmann-dv-alts", "orbit-speed"] },
     { id: "5.3", title: "chemistry", apps: ["chem"], funcs: ["MOLARMASS", "MOLES", "GRAMS", "ATOMICMASS"], recipes: ["molar-mass", "grams-moles"] },
     { id: "5.4", title: "the earth and the weather", apps: ["geography", "weather"] },
     { id: "5.5", title: "living things", apps: ["biology"] },
@@ -83395,7 +83472,7 @@ Lantern.RFB = (function () {
   // change to route()). The review of 1.24.38: a recipe card was right 88 times in 100, but the place cards, picked on
   // "north", "west" or "how far ... from the well", far less often -- the shelf a kind of evidence names is counted too.
   // CALIBRATION - START
-  var SURETY = {"about": [7, 8], "about@0.1": [7, 8], "card-many": [9, 11], "card-many@4.2": [1, 1], "card-many@5.2": [2, 2], "card-many@5.3": [0, 2], "card-many@6.1": [6, 6], "card-one": [159, 178], "card-one@2.1": [17, 17], "card-one@4.1": [21, 23], "card-one@4.2": [15, 15], "card-one@5.1": [9, 9], "card-one@5.2": [21, 21], "card-one@5.3": [10, 10], "card-one@6.3": [5, 5], "card-one@6.4": [15, 18], "card-one@7.1": [24, 30], "card-one@7.3": [10, 10], "card-one@9.3": [12, 20], "func": [21, 56], "func@3.3": [4, 21], "func@5.1": [9, 11], "func@5.2": [0, 3], "func@5.3": [0, 1], "func@7.1": [1, 2], "func@7.3": [4, 7], "func@8.3": [3, 3], "func@9.3": [0, 8], "guard": [7, 8], "guard@6.1": [6, 7], "guard@7.1": [1, 1], "health": [35, 41], "health@6.1": [25, 29], "health@6.2": [4, 6], "health@6.3": [6, 6], "lantern-named": [9, 11], "lantern-named@0.1": [9, 11], "lesson-howto": [43, 49], "lesson-howto@0.1": [1, 3], "lesson-howto@0.3": [1, 1], "lesson-howto@1.2": [0, 1], "lesson-howto@2.3": [2, 2], "lesson-howto@3.1": [7, 7], "lesson-howto@4.1": [1, 1], "lesson-howto@5.2": [1, 1], "lesson-howto@5.4": [1, 2], "lesson-howto@6.2": [11, 12], "lesson-howto@6.4": [9, 10], "lesson-howto@8.3": [1, 1], "lesson-howto@8.4": [6, 6], "lesson-howto@9.3": [2, 2], "lesson-other": [75, 116], "lesson-other@0.1": [0, 11], "lesson-other@1.2": [1, 1], "lesson-other@2.3": [1, 2], "lesson-other@3.1": [3, 9], "lesson-other@4.1": [0, 1], "lesson-other@5.1": [2, 2], "lesson-other@5.2": [5, 11], "lesson-other@5.3": [9, 9], "lesson-other@5.4": [5, 10], "lesson-other@5.5": [5, 5], "lesson-other@5.6": [6, 6], "lesson-other@6.1": [8, 11], "lesson-other@6.2": [7, 7], "lesson-other@6.3": [3, 3], "lesson-other@6.4": [5, 10], "lesson-other@8.3": [2, 3], "lesson-other@8.4": [8, 10], "lesson-other@9.1": [2, 2], "lesson-other@9.3": [3, 3], "letters": [3, 4], "letters@3.3": [3, 4], "make-many": [8, 14], "make-many@3.2": [2, 6], "make-many@7.2": [2, 4], "make-many@8.1": [1, 1], "make-many@9.2": [3, 3], "make-one": [140, 158], "make-one@0.3": [23, 27], "make-one@2.2": [14, 15], "make-one@3.2": [29, 31], "make-one@7.2": [19, 21], "make-one@8.1": [15, 15], "make-one@8.2": [6, 6], "make-one@9.1": [12, 12], "make-one@9.2": [22, 31], "nothing": [105, 214], "numbers": [34, 97], "numbers@2.1": [3, 4], "numbers@4.1": [20, 82], "numbers@4.2": [2, 2], "numbers@7.1": [9, 9], "puzzle": [19, 19], "puzzle@1.1": [19, 19]};
+  var SURETY = {"about": [7, 8], "about@0.1": [7, 8], "card-many": [11, 13], "card-many@4.2": [3, 3], "card-many@5.2": [2, 2], "card-many@5.3": [0, 2], "card-many@6.1": [6, 6], "card-one": [159, 178], "card-one@2.1": [17, 17], "card-one@4.1": [23, 25], "card-one@4.2": [13, 13], "card-one@5.1": [9, 9], "card-one@5.2": [21, 21], "card-one@5.3": [10, 10], "card-one@6.3": [5, 5], "card-one@6.4": [15, 18], "card-one@7.1": [24, 30], "card-one@7.3": [10, 10], "card-one@9.3": [12, 20], "func": [21, 56], "func@3.3": [4, 21], "func@5.1": [9, 11], "func@5.2": [0, 3], "func@5.3": [0, 1], "func@7.1": [1, 2], "func@7.3": [4, 7], "func@8.3": [3, 3], "func@9.3": [0, 8], "guard": [7, 8], "guard@6.1": [6, 7], "guard@7.1": [1, 1], "health": [35, 41], "health@6.1": [25, 29], "health@6.2": [4, 6], "health@6.3": [6, 6], "lantern-named": [9, 11], "lantern-named@0.1": [9, 11], "lesson-howto": [43, 49], "lesson-howto@0.1": [1, 3], "lesson-howto@0.3": [1, 1], "lesson-howto@1.2": [0, 1], "lesson-howto@2.3": [2, 2], "lesson-howto@3.1": [7, 7], "lesson-howto@4.1": [1, 1], "lesson-howto@5.2": [1, 1], "lesson-howto@5.4": [1, 2], "lesson-howto@6.2": [11, 12], "lesson-howto@6.4": [9, 10], "lesson-howto@8.3": [1, 1], "lesson-howto@8.4": [6, 6], "lesson-howto@9.3": [2, 2], "lesson-other": [75, 116], "lesson-other@0.1": [0, 11], "lesson-other@1.2": [1, 1], "lesson-other@2.3": [1, 2], "lesson-other@3.1": [3, 9], "lesson-other@4.1": [0, 1], "lesson-other@5.1": [2, 2], "lesson-other@5.2": [5, 11], "lesson-other@5.3": [9, 9], "lesson-other@5.4": [5, 10], "lesson-other@5.5": [5, 5], "lesson-other@5.6": [6, 6], "lesson-other@6.1": [8, 11], "lesson-other@6.2": [7, 7], "lesson-other@6.3": [3, 3], "lesson-other@6.4": [5, 10], "lesson-other@8.3": [2, 3], "lesson-other@8.4": [8, 10], "lesson-other@9.1": [2, 2], "lesson-other@9.3": [3, 3], "letters": [3, 4], "letters@3.3": [3, 4], "make-many": [8, 14], "make-many@3.2": [2, 6], "make-many@7.2": [2, 4], "make-many@8.1": [1, 1], "make-many@9.2": [3, 3], "make-one": [140, 158], "make-one@0.3": [23, 27], "make-one@2.2": [14, 15], "make-one@3.2": [29, 31], "make-one@7.2": [19, 21], "make-one@8.1": [15, 15], "make-one@8.2": [6, 6], "make-one@9.1": [12, 12], "make-one@9.2": [22, 31], "nothing": [105, 214], "numbers": [32, 95], "numbers@2.1": [3, 4], "numbers@4.1": [18, 80], "numbers@4.2": [2, 2], "numbers@7.1": [9, 9], "puzzle": [19, 19], "puzzle@1.1": [19, 19]};
   // CALIBRATION - END
   // pct(ev, shelf): the kind's (right + 1) / (asked + 2); with a shelf, its own count, drawn toward the kind's by ten
   // questions' weight (a shelf seen twice is mostly the kind's; seen forty times, mostly its own -- the second review:
@@ -91793,12 +91870,80 @@ Lantern.RFB = (function () {
 // MODULE: AI_TRAVEL_CHECK - START
 // Depends: NONE
 // Exports: NONE
-// Boundary: Lantern.aiTravel = {parse(question), check(question, expr, run, ctx)}; adds a check (id travel) to Lantern.assistChecks: time, distance or speed worked out from a question that gives the other two and nothing else, and the line to write when the lines give something else.
+// Boundary: Lantern.aiTravel = {parse(question), check(question, expr, run, ctx)}; adds the cards travel-time-* to Lantern.assistCards: the time a trip takes, from one distance (km, miles, m) and one speed (km/h, mph, m/s), in the unit asked. No check of a reply: check always returns null.
+// ===========================================================================
+// The time a trip takes (9B row miles-minutes-b, 1.24.52). "How many minutes
+// does it take to cycle 10 miles at 20 km/h?" -- no card said time = distance
+// / speed, and the 9B wrote =20*60/ANS, upside down. A check of the reply was
+// tried (1.24.53, t4) and dropped: it questioned right answers. Now Lantern
+// supplies the line (design rule 4): a card, offered only when the WHOLE
+// question is one of three plain sentences with one distance, one speed and
+// nothing else, asking the time. Its line needs only the two numbers.
 (function () {
   "use strict";
   if (!window.Lantern) return;
-  window.Lantern.aiTravel = { parse: function (question) { return null; }, check: function (question, expr, run, ctx) { return null; } };
+  var NUM = "(\\d+(?:\\.\\d+)?)";
+  var D = NUM + " ?(km|kilomet(?:re|er)s?|miles?|mi|m|met(?:re|er)s?)";
+  var S = NUM + " ?(km/h|kph|km per hour|km an hour|kilomet(?:re|er)s (?:per|an) hour|mph|miles (?:per|an) hour|m/s|met(?:re|er)s (?:per|a) second)";
+  var AT = " at (?:an? (?:steady |constant |average )?speed of )?";
+  var TU = "(?:minutes|hours|seconds)", ASK = "how (?:many " + TU + "|long) (?:does|will) ";
+  var IN = "(?:,? in " + TU + ")?";
+  var THING = "(?:car|bus|train|truck|lorry|van|bike|bicycle|cyclist|runner|walker|hiker|motorbike|motorcycle|tractor|plane)";
+  var WHO = "(?:me |us |you |him |her |them |(?:an?|the) " + THING + " )?";
+  var VERB = "(?:walk|hike|cycle|bike|ride|run|jog|drive|travel|go|cover|fly)";
+  var VERBS = "(?:walks?|hikes?|cycles?|bikes?|rides?|runs?|jogs?|drives?|travels?|go|goes|covers?|fly|flies)";
+  var THEN = "[.,;]? " + ASK + "(?:it|the trip|the journey|that) take";
+  // the plain questions, each matched whole: [before the distance, after the speed]
+  var PLAIN = [
+    [ASK + "it take " + WHO + "to " + VERB + " ", IN],
+    ["(?:i|we|you|he|she|they) " + VERBS + " ", THEN + "(?: me| us| you| him| her| them)?" + IN],
+    ["(?:an?|the) " + THING + " " + VERBS + " ", THEN + IN]
+  ].map(function (x) { return new RegExp("^" + x[0] + D + AT + S + x[1] + "$"); });
+  function trim(q) { return String(q || "").toLowerCase().replace(/\s+/g, " ").replace(/^\s+|[\s?.!]+$/g, ""); }
+  function dunit(u) { return /^k/.test(u) ? "km" : /^mi/.test(u) ? "mile" : "m"; }
+  function sunit(u) { return /^(km|kph|kilo)/.test(u) ? "km/h" : /^(mph|miles)/.test(u) ? "mph" : "m/s"; }
+  // parse(question) -> {distance, dunit, speed, sunit, time} or null: only a whole plain question
+  function parse(q) {
+    var t = trim(q), m = null, i, tw, time, hourly;
+    for (i = 0; i < PLAIN.length && !(m = t.match(PLAIN[i])); i++) {}
+    if (!m || !(+m[1] > 0) || !(+m[3] > 0)) return null;
+    tw = t.match(/\b(minutes|hours|seconds)\b/g) || [];
+    if (tw.length > 1) return null;
+    var p = { distance: +m[1], dunit: dunit(m[2]), speed: +m[3], sunit: sunit(m[4]) };
+    hourly = p.sunit !== "m/s";
+    time = tw[0] || (hourly ? "hours" : "seconds");
+    // the shapes Lantern is sure of: by the hour, km or miles (a bare m beside a road speed may be miles: no card), in hours or minutes; by the second, m or km, in seconds or minutes
+    if (hourly ? (time === "seconds" || p.dunit === "m") : (time === "hours" || p.dunit === "mile")) return null;
+    p.time = time;
+    p.id = "travel-time-" + { km: "km", mile: "mi", m: "m" }[p.dunit] + "-" + { "km/h": "kmh", mph: "mph", "m/s": "ms" }[p.sunit] + "-" + { minutes: "min", hours: "h", seconds: "s" }[time];
+    return p;
+  }
+  function check() { return null; }
+  check.id = "travel-time";
+  var cards = window.Lantern.assistCards = window.Lantern.assistCards || [];
+  // one card for each shape of line: [distance unit, speed unit, time, the line]
+  var X = "CONVERT({distance},\x22mile\x22,\x22km\x22)", Y = "CONVERT({distance},\x22km\x22,\x22mile\x22)";
+  [["km", "km/h", "hours", "={distance}/{speed}"], ["km", "km/h", "minutes", "={distance}/{speed}*60"],
+   ["mile", "mph", "hours", "={distance}/{speed}"], ["mile", "mph", "minutes", "={distance}/{speed}*60"],
+   ["mile", "km/h", "hours", "=" + X + "/{speed}"], ["mile", "km/h", "minutes", "=" + X + "/{speed}*60"],
+   ["km", "mph", "hours", "=" + Y + "/{speed}"], ["km", "mph", "minutes", "=" + Y + "/{speed}*60"],
+   ["m", "m/s", "seconds", "={distance}/{speed}"], ["m", "m/s", "minutes", "={distance}/{speed}/60"],
+   ["km", "m/s", "seconds", "={distance}*1000/{speed}"], ["km", "m/s", "minutes", "={distance}*1000/{speed}/60"]
+  ].forEach(function (s) {
+    var id = "travel-time-" + { km: "km", mile: "mi", m: "m" }[s[0]] + "-" + { "km/h": "kmh", mph: "mph", "m/s": "ms" }[s[1]] + "-" + { minutes: "min", hours: "h", seconds: "s" }[s[2]];
+    if (cards.some(function (c) { return c.id === id; })) return;
+    cards.push({ id: id,
+      ask: id === "travel-time-km-kmh-h" ? "How long does a trip take, from its distance and its speed?" : "How many " + s[2] + " does a trip take, from its distance in " + (s[0] === "mile" ? "miles" : s[0]) + " and its speed in " + s[1] + "?",
+      index: id === "travel-time-km-kmh-h",
+      kw: ["take", "how"],
+      when: function (q) { var p = parse(q); return !!p && p.id === id; },
+      pre: "Time = distance / speed, the distance first in the speed\x27s own unit.",
+      slots: [{ k: "distance", label: "Distance", unit: s[0] === "mile" ? "miles" : s[0] }, { k: "speed", label: "Speed", unit: s[1] }],
+      compose: s[3], out: s[2] });
+  });
+  window.Lantern.aiTravel = { parse: parse, check: check };
 })();
+// ===========================================================================
 // MODULE: AI_TRAVEL_CHECK - END
 
 // MODULE: AI_POWER_AMPS - START
@@ -106223,7 +106368,7 @@ const LANTERN_IMAGE_TOKENS = 1024;
  * The workbench as an engine of Lantern Office Suite's ai registry (AI, its AI_ENGINE module; LLM_SPEC.md, Job 14), with
  * the shape of Lantern's own in-page engine (AI_DEVICE). complete(messages, opts) takes OpenAI-style messages (pictures as
  * image_url data URLs) and opts { temperature (0 when missing), max_tokens (512), signal, onText(chunk) } as Lantern's server
- * engine does, thinking off; it resolves to the reply text and sets the registry's lastUsage { completion, prompt, cached }, lastFinish
+ * engine does, thinking off; it resolves to the reply text and sets the registry's lastUsage { completion, prompt, cached }, lastTimings, lastFinish
  * and lastReply; stopped by the signal it rejects with an AbortError, as fetch does. Calls queue (chatComplete); a conversation
  * that repeats its start (Lantern's rules, the turns so far) is not read again. hooks: { engine() 'gpu' | 'cpu', say(text),
  * onRead(done, total), imageTokens }.
@@ -106250,6 +106395,7 @@ function lanternEngine(AI, hooks = {}) {
     const c = res.choices[0], u = res.usage;
     if (ai) {
       ai.lastUsage = { completion: u.completion_tokens, prompt: u.prompt_tokens, cached: u.prompt_tokens_details.cached_tokens };
+      ai.lastTimings = ai.timingsOf ? ai.timingsOf(res) : null;
       ai.lastFinish = c.finish_reason; ai.lastReply = c.message.content;
     }
     return c.message.content;

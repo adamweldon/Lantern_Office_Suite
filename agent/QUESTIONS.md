@@ -3,6 +3,17 @@
 Only what he alone can answer. Newest first. Remove a question when he has
 answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
 
+0e. **1.24.54 (2026-12-10, the scheduled run): one run, and how two cards read.** (1) Run set A and the whole of
+   set B on the 9B with 1.24.54 on the built-in engine and attach the files (this also answers 0d's first part).
+   Two more of the rows you sent should pass now: the cycling minutes (miles-minutes-b) and the satellite's
+   speed (orbit-speed-b). The files now hold, for every call to the model, the tokens read, the tokens reused and
+   the milliseconds reading and writing, and each prompt as sent: the model lab asked for these, and they decide
+   whether moving the prompt's lines about (its L2) is worth doing. (2) Two cards a person may see in Chat: "How
+   long does a trip take, from its distance and its speed?" and "How fast does a satellite go in a circular orbit
+   at a given height above Earth?": how they read is yours to judge. (3) The travel card is shown only for very
+   plain wordings (25 of a reviewer's 72 fair questions): that is on purpose, so that it is never shown wrongly.
+   Say if you would rather it reached more questions at the risk of a wrong card now and then.
+
 0d. **1.24.53 (2026-12-10): the 9B again, and one choice.** (1) Run set A and the whole of set B on the 9B with
    1.24.53 (and the 35B when you can) and attach the files. Five of the rows you sent should pass now (iron's
    symbol, the kettle's amps, the parallel circuit, the power wheel, Earth's escape velocity): no model has

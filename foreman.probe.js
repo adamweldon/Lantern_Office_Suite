@@ -7,6 +7,7 @@
 // resources (1.24.49: Lantern.resources, the card when Video is opened beside a loaded model, the AI app's section);
 // split (1.24.50: the modules cut into parts answer as before); video_decode (1.24.50: the decoder's time limit);
 // one (1.24.48: Lantern.engineOne, never the built-in engine beside the kit's server or after it was set aside).
+// cards (1.24.54: the cards for one orbit's speed, escape from the surface, a trip's time); bench_rounds (1.24.54: Lantern.ai.lastTimings).
 // Facts recorded are stable ones (names, counts, booleans); timings never.
 (async () => {
   const L = window.Lantern, out = { __fail: [] };
@@ -281,6 +282,23 @@
     check(r.aside.done && r.aside.held && r.aside.why && r.aside.cardGone && r.aside.bar && r.aside.conflict && r.aside.assess, `set aside: ${JSON.stringify(r.aside)}`);
     check(r.left.back && r.left.barGone && r.writer.noCard, `leaving Video brings the AI back; Writer shows no card: ${JSON.stringify(r.left)} ${JSON.stringify(r.writer)}`);
     check(r.section && r.chips.join('|') === 'The fast graphics card|The power-saving graphics chip', `the AI app's section: ${r.section}, ${JSON.stringify(r.chips)}`);
+    return r;
+  });
+  // (1.24.54) cards: the recipe cards Lantern.assist.match gives three plain questions (orders k1 and k2);
+  // bench_rounds: the engine's last timings beside its last usage (order k3). Names and booleans only.
+  const held = (ok, m) => { if (!ok && window.__foreman && last) out.__fail.push(m); return !!ok; };   // a fact of this job: recorded always, a failure only in an integration run's last wave
+  await section('cards', async () => {
+    const ids = (q) => L.assist.match(q).map((c) => c.id);
+    const r = { orbit: ids('How fast does a satellite travel in a circular orbit 400 km above the Earth, in m/s?'),
+      escape: ids('What is the escape velocity from the surface of the Earth?'),
+      travel: ids('How many minutes does it take to walk 3 km at 5 km/h?').filter((x) => /^travel-time/.test(x)).length };
+    held(r.orbit.join() === 'orbit-speed', `one orbit's speed is given the cards ${r.orbit.join()}`);
+    held(r.travel === 1, `a walk's minutes is given ${r.travel} travel-time cards`);
+    return r;
+  });
+  await section('bench_rounds', async () => {
+    const r = { lastTimings: 'lastTimings' in L.ai };
+    held(r.lastTimings, 'Lantern.ai has no lastTimings');
     return r;
   });
   return out;

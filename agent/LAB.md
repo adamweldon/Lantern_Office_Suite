@@ -42,6 +42,8 @@ Why. The row has `ms`, `tokens` and `time.model` by round, which cannot be
 split into reading and writing. With these four numbers L2 and L3 are
 measured instead of estimated, and the lab can replay the exact prompts.
 
+Lead: done in 1.24.54. Each row has `time.rounds`, one object a call: `{promptTokens, cached, promptMs, replyTokens, replyMs, prompt}` (a figure the engine did not report is null); the report has `prompts` (key -> the messages as sent, as JSON, each distinct prompt once; `run({prompts: false})` leaves it out) and `summary.promptTime`. `Lantern.ai.lastTimings` holds the last call's five figures on every engine. Shown with a stand-in server and with the probe's tiny model on a software GPU; not yet seen on Adam's card. `tools/bench_headless.py` does not print the new fields in the job's log yet: the run's file has them. Left under Open until a real run's file has been read by the lab.
+
 ### L2. In the full prompt, what depends on the question comes after FUNCTIONS
 
 Seen. Adam's two runs of 2026-12-10 (Lantern 1.24.52, Qwen3.5-9B on the
@@ -75,6 +77,8 @@ Not run. No model has answered a reordered prompt. The rebuilt prompts had
 no library attached, so the library's lines and whatever
 `Lantern.assistPromptWrap` adds are not in them.
 
+Lead: not in 1.24.54, on purpose; next in the queue. It changes the prompt of every question with fewer than two numbers, so it goes in a version of its own (with nothing else that touches ASSIST_CORE's prompt), after a run of 1.24.54 has given L1's figures to measure it against, and is read on the 4B's GitHub run (full prompt, llama-server) and Adam's 9B before and after.
+
 ### L3. Does the start the catalog puts on the prompt change with the question?
 
 Not verified (the library was not active offline). If the text
@@ -82,6 +86,8 @@ Not verified (the library was not active offline). If the text
 question to the next, nothing after it can be reused, whatever L2 does. That
 would also fit the 1.9 s a row that the fit above cannot account for. L1
 shows it at once (tokens reused near zero on those rows).
+
+Lead: not looked at in 1.24.54. The first run of 1.24.54 with the library on answers it (`time.rounds[].cached` on the fact rows).
 
 ### L4. A question worded another way: the matcher's first card is right for about half
 
@@ -158,6 +164,8 @@ right answers than the matcher's card is the next measurement, and whether
 to find cards this way at all is Adam's to decide. Nothing is asked of the
 lead.
 
+Lead: for the kept 44, 1.24.54 changes which cards exist, not how they are found: a new card `orbit-speed` (whole-sentence templates; where it fits, `hohmann-dv-alt` and `-alts` are not shown) and twelve `travel-time-...` cards (whole-sentence templates, shown first). Three reviewers' 613 wordings found the templates narrow: 20 of 69 one-orbit questions and 25 of 72 trip questions get the card, none wrongly (`tests/fixtures/review_cards_*.json`). If the lab runs its 44 again the three numbers are wanted here.
+
 The first kind, with what the matcher showed first:
 
 - `orbit-period`: A spacecraft circles the Earth 800 km up. How many minutes does one lap take? Matcher: (none)
@@ -221,7 +229,7 @@ The first kind, with what the matcher showed first:
 
 ## From the lead
 
-(nothing yet)
+- 2026-12-10 (1.24.54): when Adam next runs a set on the built-in engine, the file's `time.rounds` and `prompts` are yours to read first. Wanted: (1) L2's saving measured, not fitted: the sum of `promptMs` over the rows whose prompt first differs before FUNCTIONS, against the rest; (2) L3: `cached` on the library rows; (3) whether a card's templates being this narrow costs more right answers than it saves wrong ones: on your 88 wordings, the share of rows a model gets right with no card, with the matcher's card and with the right card (your state rule's card), if that can be generated on the laptop.
 
 ## Done
 

@@ -10,6 +10,45 @@ publishes; Opus workers do the orders inside its session (`LANTERN_LEAD.md`,
 `tools/PLAYBOOK.md`). What is below is still the order of the work; a "lane"
 in it now means a kind of order.
 
+**Done in 1.24.54: the cards owed from the 9B's rows, and the model lab's L1** (Adam's two focus lines of
+2026-12-10, which both stay open: each is a standing aim; `agent/reports/2026-12-10-1.24.54.md`; the plans
+`agent/orders/2026-12-10-cards-bench.json` and `-2.json`, each order's specification in
+`agent/orders/2026-12-10-cards-bench/`). Six orders landed (k1 to k6); the escape part of k1 was taken out after
+review 2. Owed from it, in order:
+- **Adam's rerun** (`agent/QUESTIONS.md`, 0e): the 9B on 1.24.54, sets A and B. Its file now holds each round's
+  figures and the prompts: the lab reads it first (`agent/LAB.md`, "From the lead").
+- **Read the small models' runs of 1.24.54 on GitHub against 1.24.53's** (`tools/compare_runs.py`; orbit-speed-b,
+  miles-minutes-b, walk-hours-b, bus-hours, miles-speed are the rows the new cards reach). 1.24.53 against 1.24.52
+  was read in this job: the 0.8B gained 10 and lost 7 (p = 0.63), the 2B gained 8 and lost 12 (p = 0.50), on
+  different processors each time: no finding either way. The 4B: 126 of 134 on both, no question moved (176
+  minutes on a Xeon 8573C against 110 on an EPYC 9V74).
+- **Eight rows the 4B fails with the same first reply on 1.24.52 and 1.24.53, on two processors** (that is
+  work, by CLAUDE.md's rule): door-pdf-find (no MAKE block), doors-host-guesses, health-fit (no sentence backed
+  by a lesson passage), make-house (no roof on its wall), make-music-original and make-music-waltz (the chords
+  go on four bars past the melody), make-road-horizon (the reply ran away), water-days (asked for a value). The
+  two music rows share one cause and are the first to trace.
+- **L2, in a version of its own**: ASSIST_CORE's full prompt, every line that depends on the question moved to
+  after FUNCTIONS (the NEED example shown when the question has fewer than two numbers is the measured case),
+  and with it the next item (what a card gives said above its line). Nothing else that touches the prompt in
+  that version, so the 4B's run and Adam's 9B run compare cleanly; measured with L1's figures.
+- **The travel card's templates are narrow by design**: 25 of a reviewer's 72 fitting questions get it. The 47
+  misses are in `tests/fixtures/review_cards_travel.json` ("How many hours to travel 300 km at 75 km/h?", a speed
+  said first, "journey", "boat", a comma in a number). Widen only with templates, each tried by a reviewer; never
+  with a loose pattern. The same for `orbit-speed` (20 of 69): "What is the orbital speed at 700 km" keeps its
+  old Hohmann card (`hohmann-dv-alt`), which was wrong before and is wrong still.
+- **Escape questions, not mended** (review 2 of k1, `tests/fixtures/review_cards_orbit.json`): a surface escape
+  question is still given `escape-v` (a height to fill) beside `planet-escape`; escape from a height is still
+  given the surface card. Two forms failed (a digit in the question; a number with km). Next form to try:
+  whole-sentence templates for the two plain questions, as `orbit-speed` has.
+- **Distance from speed and time, speed from distance and time**: no card yet (only the time is asked in the
+  rows seen).
+- `tools/bench_headless.py` should print `summary.promptTime` and each row's `time` in the job's log;
+  `tools/bench_pane.js` keeps the whole report in the page's storage, `prompts` included (about 1 MB a set: drop
+  it from the stored copy if a save fails); `train/log_to_runs.py` then carries the fields.
+- AI_BENCH is 30,600 characters (three times the ceiling) and grew again: its split is an order (item 2).
+  AI_ORBIT_UNITS is still an empty stub; AI_TRAVEL_CHECK's name says check and it is a card.
+- The next wave may start at eight orders; this one had three, one sent back twice (k1) and re-planned.
+
 **Done in 1.24.53: five of the 9B's failed rows of 1.24.52** (Adam's focus line of 2026-12-10, which stays open: it
 is a standing aim; `agent/reports/2026-12-10-1.24.53.md`; the plan `agent/orders/2026-12-10-9b-rows.json`, the
 sub-leads' findings and every order's specification in `agent/orders/2026-12-10-9b-rows/`). Eight orders planned,
@@ -24,10 +63,10 @@ five landed, three dropped after three reviews. Owed from it, in order:
   reviews showed that no rule can tell a name from a change (`kept-for-next/` has the candidate module, the
   lead's test and three reviewers' fixtures: 387 cases). It costs a round where the header was only a name:
   measure that on the door rows before it goes in.
-- **The orbit and escape cards that fit the question** (sub-lead s1's order O2, in `not-built.md`): the prompt's
+- **(orbit: done in 1.24.54; escape: tried and taken out, see above)** The orbit and escape cards that fit the question (sub-lead s1's order O2, in `not-built.md`): the prompt's
   only card for "how fast ... 400 km above the Earth" was a Hohmann delta-v card, and a surface escape question
   got the at-altitude card. Prompt side, so no reader to review: AI_RECIPES, ASSIST_CARDS, PLANET_DATA.
-- **A card for time, distance and speed** in place of the dropped check (the cycling minutes, twice in Adam's
+- **(done in 1.24.54, for the time asked)** A card for time, distance and speed in place of the dropped check (the cycling minutes, twice in Adam's
   screenshots): the card whose blanks are the question's (distance, speed, the unit asked), offered for a
   question that matches a plain template whole, as the amps card is. The dropped check, its test and three
   reviewers' fixtures are in `kept-for-next/` (t4).
@@ -38,8 +77,7 @@ five landed, three dropped after three reviews. Owed from it, in order:
   "Not in my library" and were rescued by Lantern's search (14 of 15). The decline rule and its example stand
   right after the LOOKUP rule in ASSIST_CORE's prompt.
 - Not built, each with its order written (`not-built.md`): the word the checker could not point at in the seasons
-  answer (LIBRARY_CHECKS `pointTo`, "being"); a fact row's reply kept whole in a run's file (AI_BENCH cuts at 600
-  characters: typhoid-cause-b and tb-cause are cut mid-word); the sunset sky ("change that line to", AI_DRAW); a
+  answer (LIBRARY_CHECKS `pointTo`, "being"); a fact row's reply kept whole in a run's file (done in 1.24.54); the sunset sky ("change that line to", AI_DRAW); a
   roof drawn on its point; the text a model typed as "the result" when the lines worked out another
   (letters-refrigerator, AI_RESULT_CHECKS); the amp-hours line as the reply to write (AI_CHECKS).
 - Found on the way: `heightAsRadius` in AI_CHECKS counts `CONVERT(h,"km","m")+6371` as already corrected, so
