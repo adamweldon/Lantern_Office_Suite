@@ -427,15 +427,52 @@ before they question it, and say NEED only when it came from nowhere:
   shows), AI_CHECKS's `questionNumbers`, and the prompt's "The question
   gives these numbers" line (ASSIST_CORE, AI_PROMPT). 2e30, 5.79e10,
   6.0E24, 1.5e-3, 6 x 10^24;
-- (b) what Lantern showed counts as given: the shown cards' `needs` and
-  note, as a sheet's cells do;
+- (b) what a shown card states as a fact counts as given ("sidereal day =
+  86164 s", "on Earth g = 9.80665"), and a default the function list
+  states. NOT an example: the feed card says "e.g. 800", FEEDKG's line in
+  the function list says it too, and the 4B's made-up `=FEEDKG(2,30,800)`
+  is that 800 (corrected 2026-12-11: as first written here, "what Lantern
+  showed counts as given" would have let it through);
 - (c) a number that is one of Lantern's own constants, or the value of an
   earlier line of the same reply, is explained;
-- (d) what is left, a constant neither holds, is Adam's to choose between
-  (in `agent/QUESTIONS.md` if the lead agrees it is one): let the answer
-  stand and say which number it took, or ask the model without offering
-  NEED. The lab can measure the second: the same replies, two or three
-  wordings of the message, five minutes on his laptop.
+- (d) what is left after that look is small, and mostly not right (below):
+  a wrong constant, a slip, a made-up number. What Lantern should say to
+  the model then is being measured (below); until it is, the message as it
+  stands is the one with evidence for the made-up numbers (3 of 3).
+
+A look of this kind, tried on the cases before any new answer (in the lab's
+harness, not in Lantern). The cases: each distinct exchange (Lantern's first
+message, the model's first reply) that got the message: 54 real ones (40
+right replies, 14 wrong) and 12 with a made-up number (the 4B's own three,
+and nine written by the lab in the same form, each sent back by 1.24.52's
+own `A.solve`). A number is taken as explained if it is in the question
+with 2e30 read as a number; or stated in a shown card and not after "e.g.";
+or a default the function list states; or the value of an earlier line of
+the same reply, to 0.1 percent; or a value of PLANET's table, to 0.5
+percent, in metres or kilometres. That explains every questioned number in
+49 of the 54 real cases, 39 of the 40 right replies among them, and in none
+of the 12 made-up ones. The 5 it leaves: four wrong replies (a wrong figure
+for Jupiter twice, a slip, a number worked out in the head) and one right
+one (16 for oxygen, which ATOMICMASS gives). A first, looser form (any
+number in a shown card or anywhere in the prompt) explained two of the
+made-up cases. It was shaped on these cases, so it is a description of
+them: by this repository's rule it is to be tried by someone who did not
+write it. Seen beside, not chased: 1.24.52 accepted a planted `=60*12` for
+"How many bricks do I need for my wall at 60 bricks a square metre?" (the
+12 is made up).
+
+Adam, 2026-12-11, of what Lantern should say when it cannot tell: "the ai
+strength is ability to reason so should Lantern ask How do we know this is
+the right answer? or some variation thereof? A prompt to work it out using
+lanterns tools perhaps even with the AI at the controls?" The lab built a
+test of it the same day (132 requests for the 9B, 176 for the 4B; measures
+and claim rule fixed before any answer): each of those cases asked again
+with the message as it is, with his question ("How do we know it is right?
+Work it out with Lantern's functions if you can") with and without the
+NEED line, and with "What is it? If only the person can know it, reply
+NEED. If it is a known constant, reply again, with Lantern's function in
+its place where there is one." It waits for his laptop; the result will be
+written here.
 
 None of these modules is the prompt cache's or a door's. The 880 and 344
 first replies are kept: the lab can put any build's `A.solve` over them and
