@@ -116,10 +116,47 @@ the lead may want to know before deciding how cards are found. If the lead
 changes how they are found, the lab will run the kept 44 on the new version
 and write the three numbers here.
 
-What the lab is measuring next, on Adam's laptop (4B and 9B): whether the
-model's own state after reading the bare question lies nearest the right
-card's `ask` line, and at which layer. The scoring and the matcher's numbers
-above were fixed before any model ran.
+Measured 2026-12-10 on Adam's laptop (Qwen3.5 4B and 9B, built-in GPU
+engine; nothing generated, only the state at the last token recorded after
+every half-layer). The question asked: is the model's state after reading a
+question nearest, by cosine, the state it has after reading the right card's
+`ask` line? Which card is right, the layer rule (chosen on one half of the
+wordings, scored on the other) and the numbers to beat were fixed before any
+model ran. Right card first, of the 88 new wordings:
+
+- matcher 42; word overlap 24; chance 2;
+- the question alone: 4B 55, 9B 57 (best near layer 9 of 32; it falls away
+  in the later layers). Against the matcher by a paired exact test: 4B
+  p = 0.06, 9B p = 0.02, so not shown on both;
+- the question followed by one line, "The quantity this question asks for is
+  the" (the card lines given the same line): 4B 67, 9B 77 (p = 0.00002 and
+  less against the matcher). The right card is among the nearest three for
+  84 (4B) and 88 (9B) of the 88. From attention layer 19 on, the state holds
+  it to the last layer.
+
+What the misses are. Ten of the 9B's eleven are the neighbouring card of the
+same kind: the three Hohmann delta-v cards for one another, the three
+Hohmann time cards, speed against gravity time dilation, `weight-n` against
+`planet-weight`. The 4B's 21 add `series-r` for `parallel-r` and
+`place-bearing` for `place-distance`, and six that are not neighbours
+(`water-bleach` for each ORS card among them). Counting a neighbour as
+right: 4B 82, 9B 87 of 88.
+
+Where the matcher and the state name the same card (38 of the 88) it was the
+right card 38 times of 38 on the 9B and 37 of 38 on the 4B. Of the 32
+wordings the matcher shows no card for, the state's first card is right for
+28 (9B) and 21 (4B).
+
+Not shown. On the bench's own wording the question-alone state is worse
+than the matcher (4B 48, 9B 44 of 70, matcher 67); the closing line was not
+run on the bench's questions. Whether the distance to the nearest card says
+"no card fits" is not settled: my scoring compared two groups that had been
+centred separately, and corrected it gives 0.84 to 0.88 (AUC) at layers 8
+to 12 on both models but 0.54 on the 4B at the layer the rule chose. No
+answer was generated: whether showing the card found this way gets more
+right answers than the matcher's card is the next measurement, and whether
+to find cards this way at all is Adam's to decide. Nothing is asked of the
+lead.
 
 The first kind, with what the matcher showed first:
 
