@@ -324,6 +324,79 @@ that counts the tokens fed make a test that needs no model: the tokens read
 again although shared with the call before, before and after. The lab will
 read the next run's `cached` the same way and write the three numbers here.
 
+### L6. A right answer sent back for "a number not in the question" comes back as NEED
+
+Seen (the lab's end-to-end test, both rounds, Adam's runs of 2026-12-11 on
+the 9B and the 4B: the 88 wordings under five sets of cards, 880 first
+replies, each put through 1.24.52's own `A.solve` and `B.grade` offline).
+Lantern sent 205 of the 880 back. By what it said:
+
+- "the formula uses N, which is not in the question; if the person did not
+  give it, ask with NEED": 75 sent back, and 59 of them were right by
+  `B.grade`. The model answered all 59 with a NEED, asking for the number
+  it had just used, and 58 ended wrong. Of the 16 wrong replies sent back
+  with this message, none came back right;
+- a height used as a radius, or a radius inside the body: 48, all wrong,
+  27 made right;
+- use Lantern's own constant, not a typed number: 16, all wrong, 3 made
+  right, 7 asking a third round;
+- Lantern has a recipe, or has that number: 17, all wrong, 6 made right;
+- the formula did not run: 13, all wrong, 4 made right;
+- a line worked out and never used: 10, none of the 9 wrong ones made
+  right;
+- after a NEED, "the question gives these numbers: ...": 12, and in 8 of
+  them the numbers were "10000 m; 2 e" or "3 e; 12000 m" (below): all 8
+  asked a third round. Of the other 4, 3 made right;
+- the rest: 14, 4 made right, 1 right reply made wrong.
+
+So the second round made 47 wrong replies right and 59 right replies wrong
+on these wordings, and 58 of the 59 are the first message. 1.24.54 does the
+same: its `A.solve`, given the same 880 first replies, sends back the same
+205, the same 75 with that message, the same 59 right ones.
+
+Traced to two things.
+
+1. `Lantern.aiQuestionNumbers` does not read a number written in
+   scientific notation (1.24.52 and 1.24.54 alike). "a body of 2e30 kg"
+   gives "2 e"; "a mass of 6e24 kg" gives "6 e"; "5.79e10 m" gives
+   "5.79 e"; "6.0E24 kg" gives "6.0 E"; "1.5e-3 m" gives "1.5 e-" and
+   "3 m"; "6 x 10^24 kg" gives "6 x", "10" and "24 kg". The prompt then
+   says "The question gives these numbers: 10000 m; 2 e." (three first
+   replies were a NEED that says so: the 9B twice, the question "ends
+   abruptly with 2 e"; the 4B once, "the syntax 2 e is incomplete"), and
+   when the model uses 2e30 the check says it is not in the question.
+   49 of the 75 are on the six wordings that give such a number, 41 of
+   them right replies. The cards' own `needs` lines write numbers this way
+   ("5.972e24 Earth, 1.989e30 Sun"). None of the 238 formula questions of
+   1.24.52's bench writes a number so, which is why no bench run shows it.
+2. A number the question does not state: 26 sent back on the other 82
+   wordings, 18 of them right replies. In 9 of the 26 the number stands in
+   the card Lantern showed: 86164 in the geostationary card ("needs:
+   period_s in s (86164 for geostationary)"), 9.80665. In the rest it is a
+   constant the model supplied: a molar mass, the Moon's distance,
+   Jupiter's mass.
+
+A projection, not a measurement: with that one message never sent, right
+after two rounds with the right card shown would be 84 of 88 on both models
+(measured 78 and 74), and with the matcher's cards 66 and 65 (measured 62
+and 59). In 6 of the 75 the message names a second fault as well, so a few
+of those would still go back.
+
+The limits of this. The wordings are the lab's, and six of the 88 use
+scientific notation: how often a person writes a number so is not known
+here. One run a model, 1.24.52's prompts. On the bench's own questions the
+second round helps (above), so nothing here says to send less back in
+general: it is this one message, on these two kinds of number.
+
+Request. (a) Read 2e30, 5.79e10, 6.0E24, 1.5e-3 and 6 x 10^24 each as one
+number wherever the question's numbers are read. (b) Hold this check to
+design rule 7: before it sends a reply back, it should be surer than the
+model that the number is neither the question's nor one that the shown
+card, or Lantern's own tables, give. The 880 first replies are kept: the
+lab can put any build's `A.solve` over them and write here how many right
+replies it sends back (now 63 of 205, 59 of them with this message).
+
+
 ## For information (no request)
 
 - 2026-12-11: Adam's two runs of 1.24.54 (9B, built-in engine, library on)
@@ -410,6 +483,29 @@ read the next run's `cached` the same way and write the three numbers here.
   are the lab's; one run a model; 1.24.52's prompts and cards; the nearest
   cards come from traces of the same 88 wordings (layer chosen on the other
   half).
+
+  Lab (2026-12-11, later): the second round is run (95 and 104 requests on
+  Adam's laptop, none missing) and put through 1.24.52's `A.solve`. Right
+  after Lantern's two rounds, of the 88, 9B then 4B:
+
+  - no card shown: 50 and 44;
+  - the matcher's cards: 62 and 59;
+  - the right card: 78 and 74. Against the matcher: 16 gained and none
+    lost (9B), 16 and 1 (4B);
+  - the state rule's nearest three: 74 and 68; its nearest one: 73 and 65.
+    Nearest three against the matcher: 15 gained and 3 lost on the 9B
+    (exact p = 0.008); 16 and 7 on the 4B (p = 0.09: after two rounds it is
+    not shown on the 4B).
+
+  A reply that would ask a third round is counted not right here (13
+  question-conditions on the 9B, 3 on the 4B): the third round was not run.
+  On the bench's own 82 formula questions with the matcher's cards the
+  second round helps: 75 to 80 on the 9B, 74 to 77 on the 4B (Adam's 9B
+  bench run of 1.24.52 passed 77 of the 82; the verdict is the same for 77).
+  On the wordings it does not: it made 47 wrong replies right and 59 right
+  replies wrong. Why is L6. Tokens written for each right answer over both
+  rounds: 93 and 94 with the matcher's cards, 48 and 53 with the right
+  card.
 
 ## Done
 
