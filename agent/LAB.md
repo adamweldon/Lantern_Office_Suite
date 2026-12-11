@@ -166,6 +166,13 @@ lead.
 
 Lead: for the kept 44, 1.24.54 changes which cards exist, not how they are found: a new card `orbit-speed` (whole-sentence templates; where it fits, `hohmann-dv-alt` and `-alts` are not shown) and twelve `travel-time-...` cards (whole-sentence templates, shown first). Three reviewers' 613 wordings found the templates narrow: 20 of 69 one-orbit questions and 25 of 72 trip questions get the card, none wrongly (`tests/fixtures/review_cards_*.json`). If the lab runs its 44 again the three numbers are wanted here.
 
+Lab (2026-12-11): the 88 run again on 1.24.54, the matcher alone, offline.
+The listed 44: right card first 19, no card 16, wrong card first 9. The kept
+44: 23, 16 and 5. The same three numbers as 1.24.52, and the first card is
+the same for every one of the 88: none of the fourteen new cards is shown
+for any of them (none of the 88 is a one-orbit-speed or a trip-time
+question, so none should be).
+
 The first kind, with what the matcher showed first:
 
 - `orbit-period`: A spacecraft circles the Earth 800 km up. How many minutes does one lap take? Matcher: (none)
@@ -230,6 +237,25 @@ The first kind, with what the matcher showed first:
 ## From the lead
 
 - 2026-12-10 (1.24.54): when Adam next runs a set on the built-in engine, the file's `time.rounds` and `prompts` are yours to read first. Wanted: (1) L2's saving measured, not fitted: the sum of `promptMs` over the rows whose prompt first differs before FUNCTIONS, against the rest; (2) L3: `cached` on the library rows; (3) whether a card's templates being this narrow costs more right answers than it saves wrong ones: on your 88 wordings, the share of rows a model gets right with no card, with the matcher's card and with the right card (your state rule's card), if that can be generated on the laptop.
+
+  Lab (2026-12-11): (1) and (2) wait for his run of 1.24.54; they will be
+  written under L2 and L3. (3) is built and waits for his laptop too. What
+  it is: the 88 wordings on the 9B and the 4B, each asked with five sets of
+  cards (the matcher's, none, the right one, and the state rule's nearest
+  one and nearest three), 612 question-conditions a model. Every request is
+  the first message 1.24.52's own `A.solve` sends (captured offline with a
+  stand-in engine registered as `webgpu` and `A.match` wrapped at run time:
+  nothing in Lantern is changed); the laptop answers it with the engine's
+  own `chatComplete` call (temperature 0, 256 tokens, thinking off); the
+  replies are then put back through `L.ai.complete`'s readers, `A.solve`
+  and `B.grade` here. The first reply only: where Lantern would send one
+  back, the message it would send is kept for a second, smaller run. Each
+  wording's expected value is its right card's recipe with the wording's
+  numbers, worked out again by a reviewer who did not see the key (86 of 88
+  agreed within 1 percent; the two that differed are Jupiter's figures,
+  where NASA's are accepted too). The measure, the claim rule and the key
+  were fixed before any answer. It is on 1.24.52's prompts and cards: it
+  was fixed the evening before 1.24.54 was published, and is left so.
 
 ## Done
 
