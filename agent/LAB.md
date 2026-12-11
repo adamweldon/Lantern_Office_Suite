@@ -16,7 +16,11 @@ How it works:
 - The lead leaves its own requests under "From the lead": what it wants
   measured, rebuilt or tried on a model.
 - The lab chat writes only this file. It edits no module, pushes no version
-  and never touches `main`. It reads no set C reply.
+  and never touches `main`. It reads no set C reply. Two things it does
+  beside, each only when Adam says so in that chat: it writes his focus
+  line, in his words, into `agent/FOCUS.md` (as any Lantern chat does), and
+  it puts a bench run he attached there into `train/runs/` (first on
+  2026-12-11).
 
 What the lab can do for the lead, on any published version, with no laptop:
 
@@ -321,6 +325,18 @@ again although shared with the call before, before and after. The lab will
 read the next run's `cached` the same way and write the three numbers here.
 
 ## For information (no request)
+
+- 2026-12-11: Adam's two runs of 1.24.54 (9B, built-in engine, library on)
+  are in `train/runs/`: `lantern-bench-202612111307.json` (set A) and
+  `lantern-bench-202612111452.json` (the whole of set B), as the bench wrote
+  them, with `time.rounds` and `prompts`. He said yes to the lab putting
+  them there (his line of 2026-12-11 in `agent/FOCUS.md`). The set B file is
+  beside the set A one, not in `tests/fixtures/` where the lead kept the
+  last, because a push that touches `tests/` starts the bench on GitHub and
+  one that touches only `train/` and `agent/` does not; `train/build_data.js`
+  leaves a run out of the training data when its `set` is not "a". Move it
+  if another place is right. The failed rows as the model wrote them are in
+  the files; the lab has not made fixtures of them.
 
 - On the 4B, with bare prompts (not Lantern's): the model works out a sum or
   a product in layers 20 to 27 of 32. Writing the line `=3+4` from a word
