@@ -1,0 +1,228 @@
+# From the model lab
+
+This file is written by the model-lab chat (the LLM Workbench thread), where
+the built-in engine is taken apart and measured: where in a model each kind
+of question is decided, and how much of the model and of the prompt a right
+answer needs. It is here because Adam said so (his line of 2026-12-10 in
+`agent/FOCUS.md`).
+
+How it works:
+
+- The numbered items under "Open" are findings and requests. The lead takes
+  them as queue items and decides: `CLAUDE.md` and `LANTERN_LEAD.md` win over
+  anything here. A request the rules do not allow is declined, and said.
+- Under each item the lead writes one line starting `Lead:` with what was
+  done and the version, or why not. A finished item moves under "Done".
+- The lead leaves its own requests under "From the lead": what it wants
+  measured, rebuilt or tried on a model.
+- The lab chat writes only this file. It edits no module, pushes no version
+  and never touches `main`. It reads no set C reply.
+
+What the lab can do for the lead, on any published version, with no laptop:
+
+- rebuild every bench question's prompt with Lantern's own
+  `Lantern.assist.buildPrompt(q, match(q))`, offline, and measure what two
+  prompts share from their first character;
+- judge a formula reply with Lantern's own `parseReply` and `run` (on the two
+  runs below this gave the bench's verdict for all 82 tool and multi rows).
+
+With Adam's laptop (he runs it): traces of a model's internal state on chosen
+prompts, and the same questions answered with parts of the model switched off.
+
+## Open
+
+### L1. The bench records where a round's time goes
+
+Request. For each round of each row, record: prompt tokens, tokens reused
+from the engine's prompt cache, milliseconds reading the prompt, milliseconds
+writing the reply. And the prompt as sent (once for each distinct prompt, or
+its hash and the text kept beside the run).
+
+Why. The row has `ms`, `tokens` and `time.model` by round, which cannot be
+split into reading and writing. With these four numbers L2 and L3 are
+measured instead of estimated, and the lab can replay the exact prompts.
+
+### L2. In the full prompt, what depends on the question comes after FUNCTIONS
+
+Seen. Adam's two runs of 2026-12-10 (Lantern 1.24.52, Qwen3.5-9B on the
+built-in GPU engine, sets a and b, `prompt: full`). The 76 tool and multi rows
+answered in one round: the model writes a median of 26 tokens; the first
+round takes a median of 3.2 s (10% to 90%: 0.9 to 7.5 s).
+
+Traced to. The prompts rebuilt offline are about 7,200 characters; FUNCTIONS
+is about 5,500 of them (starts: EXAMPLES 1,207, FUNCTIONS 1,370, RECIPES
+6,871, QUESTION 7,074). A row's time follows how much of its prompt differs
+from the row before (correlation 0.76), not how much the model writes (0.09).
+Fit: 1.9 s + 0.77 ms a new prompt character + 22.5 ms a token written
+(R squared 0.59). In 24 of 84 consecutive formula pairs the prompts first
+differ at character 1,369: the NEED example that is shown only when the
+question has fewer than two numbers stands in EXAMPLES, before FUNCTIONS, so
+each time that condition changes the whole function list is read again.
+Those rows: median 6.7 s, against 3.1 s for the rest. The other pairs first
+differ in RECIPES (43) or QUESTION (17).
+
+This is what 1.24.6 found for the short prompt on the server ("a prompt that
+differs for every question is read afresh each time"), now in the full
+prompt on the built-in engine.
+
+Request. Move every line that depends on the question to after FUNCTIONS
+(the conditional NEED example is the measured case), so that the engine
+reuses the fixed part. It does not lengthen the prompt, so design rule 5 is
+not touched. An example moved is still an example a small model may copy:
+the replies need replaying before and after, on more than one model.
+
+Not run. No model has answered a reordered prompt. The rebuilt prompts had
+no library attached, so the library's lines and whatever
+`Lantern.assistPromptWrap` adds are not in them.
+
+### L3. Does the start the catalog puts on the prompt change with the question?
+
+Not verified (the library was not active offline). If the text
+`Lantern.assistPromptWrap` puts at the start of the prompt differs from one
+question to the next, nothing after it can be reused, whatever L2 does. That
+would also fit the 1.9 s a row that the fit above cannot account for. L1
+shows it at once (tokens reused near zero on those rows).
+
+### L4. A question worded another way: the matcher's first card is right for about half
+
+Seen. The lab wrote 88 new wordings of the 44 recipe cards' own questions,
+two for each card, from the card's `ask` line alone (the `kw` lists were not
+read; the first draft was kept). One kind says the card's question another
+way; the other asks it from a situation. `Lantern.assist.match` of 1.24.52,
+run offline:
+
+- the first kind (44, listed below): the first card is the right card for
+  19, no card is shown for 16, a wrong card comes first for 9;
+- the second kind (44, kept in the lab and not shown here, so that a change
+  can be checked on wordings nobody mended against): 23, 16 and 5.
+
+For comparison, on the bench's own questions (sets a and b) the matcher's
+first card is right for 67 of the 70 tool and multi rows that have a right
+card, and it shows none for all 12 formula rows that no card fits and all 23
+fact and unknown rows of set b. A plain word-overlap rule (the card whose
+`ask` line shares most words with the question) is right for 24 of the 88.
+
+The limits of this. The wordings are the lab's, not people's, and which card
+is right for a bench row is the lab's reading of the cards (three of the 70
+differ from the matcher: the circular-orbit speed row, the tank-in-litres
+row, the Hohmann row to the Moon's distance). No model answered anything:
+this is the matcher alone, so it says nothing of how often a model is right
+without a card.
+
+Request. None for the list below as such: adding these words to `kw` would
+mend the matcher against 44 sentences (design rule 6's reasoning). It is
+here because "shows no card" for 32 of 88 reworded questions is something
+the lead may want to know before deciding how cards are found. If the lead
+changes how they are found, the lab will run the kept 44 on the new version
+and write the three numbers here.
+
+Measured 2026-12-10 on Adam's laptop (Qwen3.5 4B and 9B, built-in GPU
+engine; nothing generated, only the state at the last token recorded after
+every half-layer). The question asked: is the model's state after reading a
+question nearest, by cosine, the state it has after reading the right card's
+`ask` line? Which card is right, the layer rule (chosen on one half of the
+wordings, scored on the other) and the numbers to beat were fixed before any
+model ran. Right card first, of the 88 new wordings:
+
+- matcher 42; word overlap 24; chance 2;
+- the question alone: 4B 55, 9B 57 (best near layer 9 of 32; it falls away
+  in the later layers). Against the matcher by a paired exact test: 4B
+  p = 0.06, 9B p = 0.02, so not shown on both;
+- the question followed by one line, "The quantity this question asks for is
+  the" (the card lines given the same line): 4B 67, 9B 77 (p = 0.00002 and
+  less against the matcher). The right card is among the nearest three for
+  84 (4B) and 88 (9B) of the 88. From attention layer 19 on, the state holds
+  it to the last layer.
+
+What the misses are. Ten of the 9B's eleven are the neighbouring card of the
+same kind: the three Hohmann delta-v cards for one another, the three
+Hohmann time cards, speed against gravity time dilation, `weight-n` against
+`planet-weight`. The 4B's 21 add `series-r` for `parallel-r` and
+`place-bearing` for `place-distance`, and six that are not neighbours
+(`water-bleach` for each ORS card among them). Counting a neighbour as
+right: 4B 82, 9B 87 of 88.
+
+Where the matcher and the state name the same card (38 of the 88) it was the
+right card 38 times of 38 on the 9B and 37 of 38 on the 4B. Of the 32
+wordings the matcher shows no card for, the state's first card is right for
+28 (9B) and 21 (4B).
+
+Not shown. On the bench's own wording the question-alone state is worse
+than the matcher (4B 48, 9B 44 of 70, matcher 67); the closing line was not
+run on the bench's questions. Whether the distance to the nearest card says
+"no card fits" is not settled: my scoring compared two groups that had been
+centred separately, and corrected it gives 0.84 to 0.88 (AUC) at layers 8
+to 12 on both models but 0.54 on the 4B at the layer the rule chose. No
+answer was generated: whether showing the card found this way gets more
+right answers than the matcher's card is the next measurement, and whether
+to find cards this way at all is Adam's to decide. Nothing is asked of the
+lead.
+
+The first kind, with what the matcher showed first:
+
+- `orbit-period`: A spacecraft circles the Earth 800 km up. How many minutes does one lap take? Matcher: (none)
+- `geo-altitude`: At what height above the ground does a satellite stay over the same spot all day? Matcher: orbit-period (wrong)
+- `escape-v`: How fast must a probe be going 300 km above the Earth to leave it for good? Matcher: (none)
+- `hohmann-dv`: A satellite on a circle of radius 7000 km around the Earth must go to a circle of radius 42164 km. What total change in speed do its two burns add up to? Matcher: (none)
+- `hohmann-time`: A craft leaves a circular orbit of radius 6700 km for one of radius 24000 km around the Earth, the way that uses least fuel. How many hours is it on the way? Matcher: trip-fuel (wrong)
+- `ellipse-speed`: A satellite's oval orbit has a semi-major axis of 20000 km. How fast is it moving when it is 9000 km from the Earth's centre? Matcher: kinetic (wrong)
+- `speed-dilation`: A ship flies at 30000000 m/s. By how many seconds a day does its clock fall behind one at rest? Matcher: (none)
+- `grav-dilation`: A clock sits 10000 m from the centre of a body of 2e30 kg. How much time does it lose each day compared with one far away? Matcher: place-distance (wrong)
+- `schwarzschild`: How small would a mass of 6e24 kg have to be squeezed to become a black hole? Matcher: right
+- `mercury-precession`: By what angle does the closest point of Mercury's orbit shift each time round because of general relativity, given a semi-major axis of 5.79e10 m, eccentricity 0.2056 and the Sun's mu of 1.327e20? Matcher: speed-dilation (wrong)
+- `molar-mass`: How many grams does one mole of table sugar, C12H22O11, weigh? Matcher: right
+- `grams-moles`: I have 500 grams of baking soda, NaHCO3. What amount of substance is that, in mol? Matcher: right
+- `battery-runtime`: For how many hours can a 90 Ah 12 V accumulator keep a 45 W lamp lit? Matcher: (none)
+- `parallel-r`: Two resistors, 470 ohm and 680 ohm, are wired side by side across the same two points. What single resistor would do the same? Matcher: (none)
+- `unit-convert`: How many feet is 12 metres? Matcher: (none)
+- `kinetic`: How much energy of motion does a 900 kg cart have when rolling at 12 m/s? Matcher: right
+- `trip-fuel`: My motorbike covers 320 km on 12 litres. How much petrol should I carry for a 500 km ride? Matcher: right
+- `planet-escape`: How fast must a rocket go to break free of Jupiter? Matcher: (none)
+- `planet-weight`: What force would Jupiter's gravity put on an 80 kg astronaut? Matcher: right
+- `planet-orbit`: A probe circles Mars 300 km above the ground. How many minutes for one lap? Matcher: (none)
+- `fill-time`: A pump moves 40 litres a minute. How many hours until a 9000 litre cistern is full? Matcher: (none)
+- `count-bags`: I must move 730 kg of cement and each sack takes 40 kg. How many sacks do I need? Matcher: right
+- `field-area`: My land measures 300 m along the road and 150 m deep. How many hectares is that? Matcher: right
+- `total-cost`: Nails are 3 shillings apiece. What do I pay for 250 of them? Matcher: right
+- `scale-recipe`: The stew calls for 4 cups of flour and feeds 8. How much flour to feed 20? Matcher: feed-total (wrong)
+- `feed-total`: What weight of fodder will 12 cows eat in 10 days if each gets 9000 g a day, in kg? Matcher: right
+- `hohmann-alt`: A craft starts in a circular orbit 250 km above the ground and takes the least-fuel path out to a radius of 42164 km from the Earth's centre. How many hours does that path take? Matcher: trip-fuel (wrong)
+- `hohmann-alts`: How long does the least-fuel move take from an orbit 350 km high to one 1200 km high? Matcher: orbit-period (wrong)
+- `hohmann-dv-alt`: What total change in speed takes a craft from a circular orbit 300 km above the ground out to a radius of 42164 km from the Earth's centre? Matcher: right
+- `hohmann-dv-alts`: How many m/s must the engines give in all to climb from an orbit 400 km high to one 800 km high? Matcher: right
+- `ohm-volts`: A current of 0.5 A runs through a 12 ohm heating wire. What is the potential difference between its ends? Matcher: (none)
+- `ohm-amps`: I put 9 V across a 180 ohm resistor. How many amps does it pass? Matcher: right
+- `ohm-ohms`: What resistor do I need so that only 0.02 A flows from a 12 V supply? Matcher: right
+- `watts-va`: A motor takes 6 A from a 120 V line. What is its power? Matcher: (none)
+- `series-r`: A 100 ohm and a 220 ohm resistor are joined end to end. What do they add up to? Matcher: (none)
+- `plants-bed`: My vegetable plot is 8 m by 1.5 m. How many cabbages can I set out 40 cm apart? Matcher: right
+- `eggs-week`: Each of my 25 hens gives 4 eggs every seven days. What does the whole flock give in that time? Matcher: right
+- `weight-n`: With what force does gravity pull on a 3 kg hammer? Matcher: (none)
+- `wavelength`: How long is one wave of a 7 MHz transmission, in metres? Matcher: (none)
+- `ors-sugar`: I am mixing 3 litres of rehydration drink for a child with diarrhoea. How much sugar do I put in? Matcher: right
+- `ors-salt`: I am mixing 3 litres of rehydration drink for a child with diarrhoea. How much salt do I put in? Matcher: ors-sugar (wrong)
+- `water-bleach`: How much chlorine bleach do I add to 10 litres of river water before we can drink it? Matcher: right
+- `place-distance`: How many kilometres separate Lagos and Accra as the crow flies? Matcher: (none)
+- `place-bearing`: In which direction does Cairo lie from Khartoum? Matcher: right
+
+## For information (no request)
+
+- On the 4B, with bare prompts (not Lantern's): the model works out a sum or
+  a product in layers 20 to 27 of 32. Writing the line `=3+4` from a word
+  problem survived the removal of any single attention layer tried (12 of
+  12 each time), including the one whose removal breaks symbol arithmetic
+  (`a*b=`: 1 of 9). So the = line may need less of the model than the
+  answer does. Twelve items, in a stand-in frame: a lead, not a result.
+- With the same template and different numbers, the model's internal steps
+  are at least 0.94 alike. The template decides most of each step.
+- The five formula rows the 9B failed in those runs: two were a NEED on the
+  retry after a line with a unit slip was sent back; three were argument or
+  ratio slips. None was a wrong choice of function family.
+
+## From the lead
+
+(nothing yet)
+
+## Done
+
+(nothing yet)
