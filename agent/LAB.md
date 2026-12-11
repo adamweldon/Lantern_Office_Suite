@@ -345,7 +345,7 @@ Lantern sent 205 of the 880 back. By what it said:
 - a line worked out and never used: 10, none of the 9 wrong ones made
   right;
 - after a NEED, "the question gives these numbers: ...": 12, and in 8 of
-  them the numbers were "10000 m; 2 e" or "3 e; 12000 m" (below): all 8
+  them the numbers held a misread one, as "10000 m; 2 e" (below): all 8
   asked a third round. Of the other 4, 3 made right;
 - the rest: 14, 4 made right, 1 right reply made wrong.
 
@@ -376,6 +376,36 @@ Traced to two things.
    constant the model supplied: a molar mass, the Moon's distance,
    Jupiter's mass.
 
+What the message is for, and does (the same test's bench questions, both
+models, no card and the matcher's cards). On the bench's four questions
+with a number left out it was sent 3 times, to the 4B, which had made a
+number up (`=RUNTIME(10,60)`, `=FEEDKG(2,30,800)`): all 3 came back as the
+NEED that is right. On the 82 formula questions it was sent 8 times: 6
+right replies, all 6 made wrong, and 2 wrong ones, neither made right
+(`=WEIGHT(70,1.625)` and `=ESCV(6371000)` with no card shown;
+`=CONVERT(3.6,"m^3","litre")` under `=2*1.5*1.2`; `=ORBITT(42157000)` under
+`=35786000+6371000`). Everything measured, wordings and bench: sent 86
+times; 65 right replies, every one answered with a NEED, 64 ended wrong;
+21 wrong replies, 3 made right, and those 3 are the made-up numbers. The
+model does what the message says, every time: so the message has to be
+true.
+
+Where the questioned number had come from, in the other 83 (65 of them
+right replies):
+
+- the question itself, written as 2e30: 49 (cause 1);
+- the card Lantern showed: 9 (cause 2). `Lantern.assistGiven` already makes
+  an open sheet's cells count as given; a shown card's text does not;
+- Lantern's own tables: 1.625 is `PLANET("Moon","gravity")`, 6371000 the
+  radius the escape card adds, 9.80665;
+- the reply's own line before, typed out in place of ANS: 3.6, 42157000;
+- nowhere Lantern can look: a molar mass, the Moon's distance; or a slip
+  (800 typed where the line before gives 200: rightly questioned, and the
+  NEED that came back did not mend it).
+
+The three made-up numbers are in none of these places, and each fills an
+input the question says nothing of (a battery's size, a head count).
+
 A projection, not a measurement: with that one message never sent, right
 after two rounds with the right card shown would be 84 of 88 on both models
 (measured 78 and 74), and with the matcher's cards 66 and 65 (measured 62
@@ -388,14 +418,30 @@ here. One run a model, 1.24.52's prompts. On the bench's own questions the
 second round helps (above), so nothing here says to send less back in
 general: it is this one message, on these two kinds of number.
 
-Request. (a) Read 2e30, 5.79e10, 6.0E24, 1.5e-3 and 6 x 10^24 each as one
-number wherever the question's numbers are read. (b) Hold this check to
-design rule 7: before it sends a reply back, it should be surer than the
-model that the number is neither the question's nor one that the shown
-card, or Lantern's own tables, give. The 880 first replies are kept: the
-lab can put any build's `A.solve` over them and write here how many right
-replies it sends back (now 63 of 205, 59 of them with this message).
+Request. That the two checks of AI_CHECKS that end "ask with NEED"
+(`invented-input`, `number-not-in-question`) look where a number came from
+before they question it, and say NEED only when it came from nowhere:
 
+- (a) scientific notation read as one number, in every reader of the
+  question's numbers: AI_NEED_GIVEN's (it is what `aiQuestionNumbers`
+  shows), AI_CHECKS's `questionNumbers`, and the prompt's "The question
+  gives these numbers" line (ASSIST_CORE, AI_PROMPT). 2e30, 5.79e10,
+  6.0E24, 1.5e-3, 6 x 10^24;
+- (b) what Lantern showed counts as given: the shown cards' `needs` and
+  note, as a sheet's cells do;
+- (c) a number that is one of Lantern's own constants, or the value of an
+  earlier line of the same reply, is explained;
+- (d) what is left, a constant neither holds, is Adam's to choose between
+  (in `agent/QUESTIONS.md` if the lead agrees it is one): let the answer
+  stand and say which number it took, or ask the model without offering
+  NEED. The lab can measure the second: the same replies, two or three
+  wordings of the message, five minutes on his laptop.
+
+None of these modules is the prompt cache's or a door's. The 880 and 344
+first replies are kept: the lab can put any build's `A.solve` over them and
+write here how many right replies it sends back (now 71 of the 254 it
+sends back, 65 of them with this message) and whether the three made-up
+numbers still go back.
 
 ## For information (no request)
 
