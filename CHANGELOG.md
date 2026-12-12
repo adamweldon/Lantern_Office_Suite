@@ -26,7 +26,7 @@
 - *Known limits, said:* a whole-number form before a unit is read as a number even when it is a label ("Seat 4E12 m row": 29 of a reviewer’s cases, named in the test; 1.24.54 read "4 E" and "12 m" there); `2e30kg` with no space, `10^6` alone and a real minus sign are not read, nor a mantissa after a `/` ("1/2 x 10^3"); a number three noughts from a given one passes the old one-step rule as any given number does (`=SCHWARZ(2e33)` for a star of 2e30 kg).
 - *Tested:* `tests/given_numbers.js` (230 checks: the forms read and not read, the made-up numbers still sent back word for word, none of the 388 kept replies newly sent back); a third reviewer’s 6,000 generated ordinary texts and 203 everyday ones: none changed. The lab’s 880 replies are not in the repository: its own measure of this build is wanted.
 
-**Tested, the whole:** see the report (`agent/reports/2026-12-11-1.24.55.md`) for the run of `npm test`. **Not tested:** any model on this version; the built-in engine on a real card.
+**Tested, the whole:** `npm test` ends ALL CHECKS PASS, 257 suites (seven of them new), on a 2-processor cloud machine; the foreman’s four jobs each load the page in Chromium with no console error. **Not tested:** any model on this version; the built-in engine on a real card.
 
 ## 1.24.54 — Cards that fit the question (one orbit’s speed, a trip’s time), and the bench says where each round’s time goes (2026-12-10)
 
