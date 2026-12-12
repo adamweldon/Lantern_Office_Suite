@@ -15,6 +15,9 @@
 // on one line and not before a ^, a value of 0 dropped, no decimal e-form after a name word, no e-form after a dash
 // that follows a letter or digit; where a number came from has one look left, a card's fact typed alone in that
 // card's own function: the default, line and planet looks are out, and their rows are questioned as on 1.24.54.
+// Round 4 (agent/orders/2026-12-11-cache-edit-rows/round4-third-review.md, u1): Lantern.aiNumberFrom answers null,
+// always (a third review let 58 made-up numbers through the card look); every row that expected a card's fact to
+// be explained is questioned as on 1.24.54, word for word; a fraction before a times sign is not a mantissa.
 "use strict";
 var JSDOM = require("jsdom").JSDOM, VirtualConsole = require("jsdom").VirtualConsole;
 var fs = require("fs"), path = require("path");
@@ -85,7 +88,9 @@ setTimeout(async function () {
     ["1e-400 m", []], ["5 x 10^-999 m", []], ["release 2.5e1 beta", []], ["Section 2.3e1 of the code", []], ["firmware 3.1e2 update", []], ["A-2e3 kg", []],
     // round 3: still read (a name word before a whole-number e-form is rule 5's known limit; a dash after a space is a sign)
     ["a mass of 6 x 10^24 kg^2", [[10, 10, "6e24", 6e24]]], ["Seat 4E12 m row", [[5, 4, "4e12", 4e12]]], ["a mass of 5.97e24 kg", [[10, 7, "5.97e24", 5.97e24]]],
-    ["it falls by -2e3 m", [[12, 4, "-2e3", -2000]]]
+    ["it falls by -2e3 m", [[12, 4, "-2e3", -2000]]],
+    // round 4: a fraction before the times sign is not a mantissa (the third reviewer's two wrong values)
+    ["Half of it: 1/2 x 10^3 kg", []], ["Mix 3/4 x 10^2 litres", []]
   ];
   SPANS.forEach(function (c) {
     var got = null; try { got = L.aiSciNumbers ? L.aiSciNumbers(c[0]).map(function (s) { return [s.at, s.len, s.text, s.value]; }) : "NO HOOK"; } catch (e) { got = "THROW " + e.message; }
@@ -119,7 +124,9 @@ setTimeout(async function () {
     ["see Table 10\u00b2 for details", ["10"]], ["page 10^3", ["10", "3"]], ["10^2^3", ["10", "2", "3"]], ["6 x\n10^24 kg", ["6 x", "10", "24 kg"]],
     ["6 x 10^2^3 m", ["6 x", "10", "2", "3 m"]], ["1e-400 m", ["1 e-", "400 m"]], ["release 2.5e1 beta", ["2.5 e"]], ["A-2e3 kg", ["2 e"]],
     // round 3: the known limit (t1 rule 5): a label before a unit reads as a number
-    ["Seat 4E12 m row", ["4e12 m"]]
+    ["Seat 4E12 m row", ["4e12 m"]],
+    // round 4: a fraction before the times sign reads as 1.24.54 read it (a run of lantern-1.24.54's source)
+    ["Half of it: 1/2 x 10^3 kg", ["1", "2 x", "10", "3 kg"]], ["Mix 3/4 x 10^2 litres", ["3", "4 x", "10", "2 litres"]]
   ];
   QN.forEach(function (c) { var got = L.aiQuestionNumbers(c[0]); ok("aiQuestionNumbers(" + JSON.stringify(c[0]) + ") -> " + JSON.stringify(c[1]), same(got, c[1]), got); });
   // every question of sets a and b reads as it did (none writes a number so)
@@ -153,16 +160,19 @@ setTimeout(async function () {
     ["6.0E24 read as one number", "What is the escape velocity from a planet with a mass of 6.0E24 kg and a radius of 6400 km, in m/s?", "=ESCV(6400000,6.674e-11*6.0E24)\nANSWER: {result} m/s"],
     ["5.79e10 read as one number", "Mercury's orbit has a semi-major axis of 5.79e10 m. How long is its year, in days?", "=ORBITT(5.79e10,PLANET(\"Sun\",\"gm\"))/86400\nANSWER: {result} days"],
     ["1.5e-3 read as one number", "What does a coin of 1.5e-3 kg weigh on Earth, in newtons?", "=WEIGHT(1.5e-3)\nANSWER: {result} N"],
-    ["the card's fact: sidereal day = 86164 s", "How high above the Earth's surface is a geostationary orbit, in km?", "=CONVERT(SMAXIS(86164),\"m\",\"km\")-6371\nANSWER: {result} km"],
+    // round 4: the card look is out: the card's 86164 in SMAXIS is questioned as on 1.24.54 (moved to BACK)
+    // round 4: 9.80665 for Earth was not questioned on 1.24.54 either (a run of its source): kept here
     ["the card's fact: on Earth g = 9.80665", "How much does a 70 kg person weigh on Earth, in newtons?", "=WEIGHT(70,9.80665)\nANSWER: {result} N"],
     // round 3: PLANET's 1.623 for the Moon, PLANET's 6371000 and the earlier line's 3.6 are questioned as on 1.24.54 (moved to BACK)
-    ["the card's hint for the Sun's mass", "What is the Schwarzschild radius of the Sun, in metres?", "=SCHWARZ(1.989e30)\nANSWER: {result} m"]
+    // round 4: the card look is out: the card's hint for the Sun's mass is questioned as on 1.24.54 (moved to BACK)
   ];
   RIGHT.forEach(function (c) { var t = two(c[1], c[2]); ok("not questioned: " + c[0] + " (" + c[2].split("\n").slice(0, -1).join(" / ") + ")", same(t, {}), t); });
 
   // ---- where a number came from: Lantern.aiNumberFrom(x, question, expr, run) -> {kind, what} | null
+  // round 4: Lantern.aiNumberFrom answers null, always: every row expects null (the five that expected a card are marked)
   var FROM = [
-    [86164, "How high above the Earth's surface is a geostationary orbit, in km?", "=CONVERT(SMAXIS(86164),\"m\",\"km\")-6371", { kind: "card", what: "geo-altitude" }],
+    // round 4: the card look is out (was { kind: "card", what: "geo-altitude" })
+    [86164, "How high above the Earth's surface is a geostationary orbit, in km?", "=CONVERT(SMAXIS(86164),\"m\",\"km\")-6371", null],
     // round 2: PLANET's Moon is 1.623 to 4 figures, not 1.625 (m2 row 2)
     [1.625, "How much does a 70 kg person weigh on the Moon, in newtons?", "=WEIGHT(70,1.625)", null],
     // round 3: the planet look is out
@@ -173,7 +183,8 @@ setTimeout(async function () {
     [42157000, "How long does one orbit take for a satellite 35786 km above the Earth, in hours?", "=35786000+6371000\n=ORBITT(42157000)/3600", null],
     // round 2: no element look (m2 row 9)
     [16, "What is the molar mass of water, H2O?", "=2*1.008+16", null],
-    [1.989e30, "What is the Schwarzschild radius of the Sun, in metres?", "=SCHWARZ(1.989e30)", { kind: "card", what: "schwarzschild" }],
+    // round 4: the card look is out (was { kind: "card", what: "schwarzschild" })
+    [1.989e30, "What is the Schwarzschild radius of the Sun, in metres?", "=SCHWARZ(1.989e30)", null],
     [800, "How much feed do my goats need for 30 days?", "=FEEDKG(2,30,800)", null],
     [2, "How much feed do my goats need for 30 days?", "=FEEDKG(2,30,800)", null],
     [10, "How many hours will my battery run a 60 W light?", "=RUNTIME(10,60)", null],
@@ -207,20 +218,23 @@ setTimeout(async function () {
     // round 3: the default look is out
     [50, "What series reactance does an L-match need to match a 12.5 ohm resistive load to coax?", "=MATCHSER(12.5,0,50)", null],
     [0.2056, "How much does Mercury's perihelion advance per orbit if its orbit had e = 0.3?", "=PERIPREC(5.79e10,0.2056)*206265", null],
-    [5.79e10, "How much does Mercury's perihelion advance per orbit if its orbit had e = 0.3?", "=PERIPREC(5.79e10,0.2056)*206265", { kind: "card", what: "mercury-precession" }],
+    // round 4: the card look is out (was { kind: "card", what: "mercury-precession" })
+    [5.79e10, "How much does Mercury's perihelion advance per orbit if its orbit had e = 0.3?", "=PERIPREC(5.79e10,0.2056)*206265", null],
     [5.79e10, "Mercury's perihelion advances 43 arcseconds a century. How much does Venus's advance per orbit? Its eccentricity is 0.0068.", "=PERIPREC(5.79e10,0.0068)*206265", null],
     // round 3: rows added (t1): a card's fact only alone in a function the same card's line names
     [86164, "My geostationary satellite TV box draws 60 W. How many hours will its battery run it?", "=RUNTIME(86164,60)", null],
     [86164, "How high above the Earth's surface is a geostationary orbit, in km?", "=86164*2", null],
     [86164, "How high above the Earth's surface is a geostationary orbit, in km?", "=CONVERT(SMAXIS(86164+0),\"m\",\"km\")-6371", null],
     [86164, "How high above the Earth's surface is a geostationary orbit, in km?", "=CONVERT(86164,\"s\",\"hr\")", null],
-    [9.80665, "What does a 70 kg sack weigh, in newtons?", "=WEIGHT(70,9.80665)", { kind: "card", what: "weight-n" }],
+    // round 4: the card look is out (was { kind: "card", what: "weight-n" })
+    [9.80665, "What does a 70 kg sack weigh, in newtons?", "=WEIGHT(70,9.80665)", null],
     [9.80665, "What does a 70 kg sack weigh, in newtons?", "=70*9.80665", null],
     [3.142, "How many hours will my 60 W light run?", "=PI()\n=RUNTIME(3.142,60)", null],
     [1188, "My dog Pluto weighs 30 kg. How much feed does he need for one day?", "=FEEDKG(1,30,1188)", null],
     // round 3: a hint's word after not, a multiple of the thing, a Capitalised hint word in another case (the second reviewer's)
     [42164000, "How many hours does a Hohmann transfer take from a 300 km orbit to the GPS orbit, which is not geostationary?", "=HOHMANNT(6671000,42164000)/3600", null],
-    [42164000, "How many hours does a Hohmann transfer take from a 300 km orbit to geostationary orbit?", "=HOHMANNT(6671000,42164000)/3600", { kind: "card", what: "hohmann-alt" }],
+    // round 4: the card look is out (was { kind: "card", what: "hohmann-alt" })
+    [42164000, "How many hours does a Hohmann transfer take from a 300 km orbit to geostationary orbit?", "=HOHMANNT(6671000,42164000)/3600", null],
     [1.989e30, "What is the Schwarzschild radius of a star 10 times the Sun's mass?", "=SCHWARZ(1.989e30)", null],
     [1.989e30, "What is the Schwarzschild radius of a star twice the Sun's mass?", "=SCHWARZ(1.989e30)", null],
     [5.79e10, "My mercury thermometer: how far does the perihelion move?", "=PERIPREC(5.79e10,0.2056,1.32712e20)*206265", null]
@@ -261,8 +275,10 @@ setTimeout(async function () {
     ["an earlier line typed out: 42157000, made of numbers the question does not give", "How long does one orbit take for a satellite 35786 km above the Earth, in hours?", "=35786000+6371000\n=ORBITT(42157000)/3600\nANSWER: {result} hours",
       { "invented-input": "ORBITT is given 42157000 for r, which is not in the question; if the person did not give it, ask with NEED",
         "number-not-in-question": "the formula uses 42157000, which is not in the question; if the person did not give it, ask with NEED" }],
-    ["the card's hints for Mercury explained; the Sun's GM no longer added for a question that names Mercury only", "How far does the perihelion of Mercury advance per orbit, in arcseconds?", "=PERIPREC(5.79e10,0.2056,1.32712e20)*206265\nANSWER: {result} arcseconds",
-      { "number-not-in-question": "the formula uses 132712000000000000000, which is not in the question; if the person did not give it, ask with NEED" }],
+    // round 4: the card look is out: Mercury's hints are no longer explained; both messages as on 1.24.54, word for word
+    ["Mercury's figures for Mercury, as on 1.24.54", "How far does the perihelion of Mercury advance per orbit, in arcseconds?", "=PERIPREC(5.79e10,0.2056,1.32712e20)*206265\nANSWER: {result} arcseconds",
+      { "invented-input": "PERIPREC is given 0.2056 for e, which is not in the question; if the person did not give it, ask with NEED",
+        "number-not-in-question": "the formula uses 57900000000, 0.2056, 132712000000000000000, which are not in the question; if the person did not give them, ask with NEED" }],
     ["ATOMICMASS: 16 for O in H2O, as on 1.24.54", "What is the molar mass of water, H2O?", "=2*1.008+16\nANSWER: {result} g/mol",
       { "number-not-in-question": "the formula uses 1.008, 16, which are not in the question; if the person did not give them, ask with NEED" }],
     ["ATOMICMASS: 16 for O in O2, as on 1.24.54", "What is the molar mass of oxygen gas, O2, in g/mol?", "=2*16\nANSWER: {result} g/mol",
@@ -286,7 +302,13 @@ setTimeout(async function () {
     // round 3: the planet look is out: Jupiter's radius is named again, as on 1.24.54 (was in NARROW)
     ["a wrong figure for Jupiter's GM, and its radius", "What is the escape velocity from Jupiter, in m/s?", "=ESCV(69911000,1.2e17)\nANSWER: {result} m/s",
       { "invented-input": "ESCV is given 69911000 for r, which is not in the question; if the person did not give it, ask with NEED",
-        "number-not-in-question": "the formula uses 69911000, 120000000000000000, which are not in the question; if the person did not give them, ask with NEED" }]
+        "number-not-in-question": "the formula uses 69911000, 120000000000000000, which are not in the question; if the person did not give them, ask with NEED" }],
+    // round 4: the card look is out: these two were in RIGHT; the messages are a run of lantern-1.24.54's source
+    ["the geostationary card's 86164 in SMAXIS, as on 1.24.54", "How high above the Earth's surface is a geostationary orbit, in km?", "=CONVERT(SMAXIS(86164),\"m\",\"km\")-6371\nANSWER: {result} km",
+      { "invented-input": "SMAXIS is given 86164 for T, which is not in the question; if the person did not give it, ask with NEED",
+        "number-not-in-question": "the formula uses 86164, which is not in the question; if the person did not give it, ask with NEED" }],
+    ["the Schwarzschild card's hint for the Sun's mass, as on 1.24.54", "What is the Schwarzschild radius of the Sun, in metres?", "=SCHWARZ(1.989e30)\nANSWER: {result} m",
+      { "number-not-in-question": "the formula uses 1.989e+30, which is not in the question; if the person did not give it, ask with NEED" }]
   ];
   BACK.forEach(function (c) { var t = two(c[1], c[2]); ok("still sent back, same message: " + c[0], same(t, c[3]), t); });
   // still sent back, the message naming only what came from nowhere
@@ -310,8 +332,10 @@ setTimeout(async function () {
   // round 3: the planet look is out: =WEIGHT(70,1.623) on the Moon is sent back as on 1.24.54; the card's fact in its own function is taken
   var s2 = await solve("How much does a 70 kg person weigh on the Moon, in newtons?", ["=WEIGHT(70,1.623)\nANSWER: {result} N", "=WEIGHT(70,PLANET(\"Moon\",\"g\"))\nANSWER: {result} N"]);
   ok("solve: =WEIGHT(70,1.623) on the Moon is sent back as on 1.24.54", s2.asked.length === 2 && s2.asked[1].indexOf("the formula uses 1.623, which is not in the question; if the person did not give it, ask with NEED") >= 0, [s2.asked.length, s2.asked[1]]);
-  var s2b = await solve("How high above the Earth's surface is a geostationary orbit, in km?", ["=CONVERT(SMAXIS(86164),\"m\",\"km\")-6371\nANSWER: {result} km"]);
-  ok("solve: the geostationary card's 86164 in its own SMAXIS is taken in one round", s2b.asked.length === 1 && !(s2b.res.flags || []).length, [s2b.asked.length, s2b.res && s2b.res.flags]);
+  // round 4: the card look is out: the card's 86164 in its own SMAXIS is sent back as on 1.24.54
+  var s2b = await solve("How high above the Earth's surface is a geostationary orbit, in km?", ["=CONVERT(SMAXIS(86164),\"m\",\"km\")-6371\nANSWER: {result} km", "=CONVERT(SMAXIS(PLANET(\"Earth\",\"day\")),\"m\",\"km\")-6371\nANSWER: {result} km"]);
+  ok("solve: the geostationary card's 86164 in its own SMAXIS is sent back as on 1.24.54", s2b.asked.length === 2 && s2b.asked[1].indexOf("SMAXIS is given 86164 for T, which is not in the question; if the person did not give it, ask with NEED") >= 0 &&
+    s2b.asked[1].indexOf("the formula uses 86164, which is not in the question; if the person did not give it, ask with NEED") >= 0, [s2b.asked.length, s2b.asked[1]]);
   var s3 = await solve("How much feed do my goats need for 30 days?", ["=FEEDKG(2,30,800)\nANSWER: {result} kg", "NEED: How many goats do you have, and how many grams does each eat per day?"]);
   ok("solve: =FEEDKG(2,30,800) is sent back with the message as it stands (the 2 and the 800)", s3.asked.length === 2 && s3.asked[1].indexOf("FEEDKG is given 2 for animals, and FEEDKG is given 800 for grams_per_animal_per_day, which are not in the question; if the person did not give them, ask with NEED") >= 0 &&
     s3.asked[1].indexOf("the formula uses 800, which is not in the question; if the person did not give it, ask with NEED") >= 0, s3.asked[1]);

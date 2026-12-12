@@ -31,6 +31,16 @@
 //                                                 that card's own function); a right case kept or a miss
 // and in round 3 the first number fixture's WRONG cases are held the same way (pair 80: 5.79e10 is the Mercury card's
 // fact, typed in PERIPREC, which that card's line names).
+// Round 4 (agent/orders/2026-12-11-cache-edit-rows/round4-third-review.md, u1): a third reviewer (saw neither the
+// writing nor the first two reviewers' cases) tried the two rules round 3 left in; its cases are
+//   tests/fixtures/review3_numbers_1255.json      rule 1 (AI_SCI_NUMBERS): its texts; rule 2 (AI_NUMBER_FROM): its pairs
+// AI_NUMBER_FROM's look is taken out (Lantern.aiNumberFrom answers null, always), and a fraction before a times sign is
+// not a mantissa. So the three number-from fixtures are held so: EVERY pair, right or wrong, is questioned exactly as
+// its fixture says 1.24.54 questioned it, except where the only difference is that a number the QUESTION writes in
+// scientific notation is now given (with Lantern.aiSciNumbers made to read nothing, the pair is questioned exactly
+// as 1.24.54 questioned it): those are counted and printed by name. The third rule 1 texts: every WRONG case reads as
+// 1.24.54, but the two the reviewer called contrived (named below with that reason); its known-limit cases are named
+// and read as 1.24.54 or as the candidate; a right case or a miss is kept, or a miss.
 // A case that cannot be replayed from what its fixture holds is counted and printed as "not replayable".
 // Usage: node tests/review_12455.js [inner.html]
 "use strict";
@@ -244,69 +254,49 @@ function sciNumbers(X) {
 }
 
 // ---------------------------------------------------------------- where a number came from (the two checks that ask with NEED)
+// round 4: every pair, right or wrong, exactly as 1.24.54, or a number the question writes in scientific notation now given
 function numberFrom(X) {
-  var FX = fixture("review_number_from_1255.json"), L = X.L, A = L.assist, c = blank(), other = 0, formula = 0;
+  var FX = fixture("review_number_from_1255.json"), L = X.L, A = L.assist, c = blank(), other = 0, sciNow = [];
   function checks(q, text) {
     var p = A.parseReply(text), run = A.run(p.exprText), out = [];
     if (!(run.value != null && p.exprText)) return null;
     (L.assistChecks || []).forEach(function (f) { var r = null; try { r = f(q, p.exprText, run, { text: text, parsed: p, sources: null }); } catch (e) { r = "THROW " + e.message; } if (r) out.push([f.id, String(r)]); });
     return out;
   }
-  // every check now was there on 1.24.54, and every number it names now it named then
-  function nums(t) { return String(t).match(/\d[\d.]*(?:e[+-]?\d+)?/g) || []; }
-  function fewer(now, was) {
-    return now.length > 0 && now.every(function (x) {
-      var w = was.filter(function (y) { return y[0] === x[0]; })[0];
-      return w && nums(x[1]).every(function (n) { return nums(w[1]).indexOf(n) >= 0; });
-    });
-  }
   FX.pairs.forEach(function (k) {
     if (!k.untouched || !k.candidate || !Array.isArray(k.untouched.checks) || !Array.isArray(k.candidate.checks)) { c.notReplayable++; console.log("not replayable: number pair " + k.n); return; }
     var got = checks(k.question, k.reply) || [];
-    if (k.verdict === "WRONG-formula-let-through") { formula++; return; }
-    if (/^WRONG/.test(k.verdict)) {
-      c.wrong++;
-      // round 3: as 1.24.54, or naming fewer where the number left out is a card's fact in that card's own function
-      if (S(got) === S(k.untouched.checks) || byCard(L, k.question, k.reply, got, k.untouched.checks)) c.wrongMended++;
-      else fail("number from", "pair " + k.n + " (" + k.verdict + ") " + S(k.question) + " " + S(k.reply) + " gives " + S(got) + "; 1.24.54 gave " + S(k.untouched.checks) + (fewer(got, k.untouched.checks) ? " (still sent back, naming fewer)" : ""));
-    } else if (k.verdict === "right") {
-      c.right++;
-      if (S(got) === S(k.candidate.checks)) c.rightKept++; else if (S(got) === S(k.untouched.checks)) c.rightMiss++;
-      // a miss in part: still questioned as 1.24.54 questioned it, by fewer checks or naming fewer of its numbers
-      else if (fewer(got, k.untouched.checks)) { c.rightMiss++; c.rightPart++; }
-      else fail("number from", "pair " + k.n + " (right) " + S(k.question) + " " + S(k.reply) + " gives " + S(got) + "; the candidate gave " + S(k.candidate.checks) + ", 1.24.54 " + S(k.untouched.checks));
-    } else other++;
+    held(c, k.verdict, S(got) === S(k.untouched.checks), S(k.candidate.checks) === S(k.untouched.checks), sciGiven(L, k.question, k.untouched.checks, function () { return checks(k.question, k.reply) || []; }), function () {
+      sciNow.push(k.n);
+      console.log("the question's scientific number now given: number pair " + k.n + " (" + k.verdict + ") " + S(k.question) + " " + S(k.reply) + " gives " + S(got) + "; 1.24.54 gave " + S(k.untouched.checks));
+    },
+      function () { fail("number from", "pair " + k.n + " (" + k.verdict + ") " + S(k.question) + " " + S(k.reply) + " gives " + S(got) + "; 1.24.54 gave " + S(k.untouched.checks)); },
+      function () { other++; });
   });
-  c.other = formula + " WRONG-formula-let-through not held (the same on 1.24.54), " + other + " of other verdicts not held";
+  c.other = "every pair held as 1.24.54 (" + other + " of other verdicts among them); the question's scientific number now given in " + sciNow.length + (sciNow.length ? " (pairs " + sciNow.join(", ") + ": printed above)" : "");
   counts("number from", c);
 }
 
-// round 3: got is the same checks as was, but naming fewer numbers, and every number no longer named is a fact of a
-// matched card typed in a function that card's own line names (Lantern.aiNumberFrom answers "card" for it)
-function msgNums(t) { return (String(t).match(/\d[\d.]*(?:e[+-]?\d+)?/g) || []).map(parseFloat); }
-function byCard(L, q, reply, got, was) {
-  if (!got.length || typeof L.aiNumberFrom !== "function") return false;
-  var A = L.assist, p = A.parseReply(reply), run = A.run(p.exprText), dropped = [], okk = true;
-  var ids = function (l) { return l.map(function (x) { return x[0]; }); };
-  if (S(ids(got)) !== S(ids(was))) return false;
-  was.forEach(function (w, i) {
-    var gn = msgNums(got[i][1] || ""), wn = msgNums(w[1] || "");
-    if (!gn.every(function (n) { return wn.indexOf(n) >= 0; })) okk = false;
-    wn.forEach(function (n) { if (gn.indexOf(n) < 0) dropped.push(n); });
-  });
-  return okk && dropped.length > 0 && dropped.every(function (n) { var r = L.aiNumberFrom(n, q, p.exprText, run); return !!(r && r.kind === "card"); });
+// round 4: one pair held as 1.24.54. same: questioned now exactly as 1.24.54; candSame: the candidate fixture's
+// checks were 1.24.54's (a right case kept), else a right case is now a miss; sci: the only difference is the
+// question's own scientific number now given (counted, not a failure).
+function held(c, verdict, same, candSame, sci, onSci, onFail, onOther) {
+  var wrong = /^WRONG/.test(verdict), right = /^right/.test(verdict) || verdict === "miss" || /^same-as-before/.test(verdict);
+  if (wrong) c.wrong++; else if (right) c.right++;
+  if (same) { if (wrong) c.wrongMended++; else if (right) { if (candSame) c.rightKept++; else c.rightMiss++; } else onOther(); return; }
+  if (sci) { onSci(); if (!wrong && !right) onOther(); return; }
+  onFail();
 }
 
-// round 3: a let-through that AI_NUMBER_FROM did not make: the question holds a number in scientific notation (read
-// whole by AI_CHECKS since 1.24.55, where 1.24.54 read its pieces), and Lantern.aiNumberFrom answers nothing for any
-// number 1.24.54 named that is no longer named. Not this order's (round 3, t1): counted and printed word for word.
-function byChecks(L, q, reply, got, was) {
-  if (typeof L.aiSciNumbers !== "function" || !L.aiSciNumbers(q).length || typeof L.aiNumberFrom !== "function") return false;
-  var A = L.assist, p = A.parseReply(reply), run = A.run(p.exprText), gn = [], wn = [];
-  got.forEach(function (g) { gn = gn.concat(msgNums(g[1] || "")); });
-  was.forEach(function (w) { wn = wn.concat(msgNums(w[1] || "")); });
-  var dropped = wn.filter(function (n) { return gn.indexOf(n) < 0; });
-  return dropped.length > 0 && dropped.every(function (n) { return !L.aiNumberFrom(n, q, p.exprText, run); });
+// round 4: the only difference from 1.24.54 is that the question writes a number in scientific notation that is
+// now read whole (Lantern.aiSciNumbers): with that reader made to read nothing, the checks give exactly what 1.24.54
+// gave (was). again() runs the checks, in the shape was is held in.
+function sciGiven(L, q, was, again) {
+  if (typeof L.aiSciNumbers !== "function" || !L.aiSciNumbers(q).length) return false;
+  var keep = L.aiSciNumbers, got;
+  L.aiSciNumbers = function () { return []; };
+  try { got = again(); } finally { L.aiSciNumbers = keep; }
+  return S(got) === S(was);
 }
 
 // ---------------------------------------------------------------- round 3: the second reviewers' fixtures
@@ -434,35 +424,90 @@ function numberFrom2(X) {
       return m.length === 1 ? [id, m[0].slice(id.length + 2)] : null;
     });
   }
-  var whole = [];
+  var sciNow = [];
   FX.pairs.forEach(function (k0) {
     var u = pairsOf(k0.untouched), cd = pairsOf(k0.candidate);
     if (!u || !cd || u.concat(cd).some(function (x) { return !x; })) { c.notReplayable++; console.log("not replayable: number2 pair " + k0.n); return; }
-    var k = { n: k0.n, family: k0.family, verdict: k0.verdict, question: k0.question, reply: k0.reply, untouched: { checks: u }, candidate: { checks: cd } };
-    var got = proj(checks(k.question, k.reply) || []);
-    if (/^WRONG/.test(k.verdict)) {
-      c.wrong++;
-      if (S(got) === S(k.untouched.checks) || byCard(L, k.question, k.reply, got, k.untouched.checks)) c.wrongMended++;
-      else if (byChecks(L, k.question, k.reply, got, k.untouched.checks)) {
-        whole.push(k.n);
-        console.log("through AI_CHECKS (not this order's): number2 pair " + k.n + " (" + k.verdict + ") " + S(k.question) + " " + S(k.reply) + " gives " + S(got) + "; 1.24.54 gave " + S(k.untouched.checks));
-      }
-      else fail("number from 2", "pair " + k.n + " (" + k.verdict + ", " + k.family + ") " + S(k.question) + " " + S(k.reply) + " gives " + S(got) + "; 1.24.54 gave " + S(k.untouched.checks));
-    } else if (/^right/.test(k.verdict) || k.verdict === "miss" || /^same-as-before/.test(k.verdict)) {
-      c.right++;
-      if (S(got) === S(k.candidate.checks)) c.rightKept++; else if (S(got) === S(k.untouched.checks)) c.rightMiss++;
-      else if (byCard(L, k.question, k.reply, got, k.untouched.checks)) { c.rightMiss++; c.rightPart++; }
-      else fail("number from 2", "pair " + k.n + " (" + k.verdict + ") " + S(k.question) + " " + S(k.reply) + " gives " + S(got) + "; the candidate gave " + S(k.candidate.checks) + ", 1.24.54 " + S(k.untouched.checks));
-    } else other++;
+    var got = proj(checks(k0.question, k0.reply) || []);
+    held(c, k0.verdict, S(got) === S(u), S(cd) === S(u), sciGiven(L, k0.question, u, function () { return proj(checks(k0.question, k0.reply) || []); }), function () {
+      sciNow.push(k0.n);
+      console.log("the question's scientific number now given: number2 pair " + k0.n + " (" + k0.verdict + ") " + S(k0.question) + " " + S(k0.reply) + " gives " + S(got) + "; 1.24.54 gave " + S(u));
+    }, function () { fail("number from 2", "pair " + k0.n + " (" + k0.verdict + ", " + k0.family + ") " + S(k0.question) + " " + S(k0.reply) + " gives " + S(got) + "; 1.24.54 gave " + S(u)); },
+      function () { other++; });
   });
-  c.other = "of the wrong " + whole.length + " let through by AI_CHECKS reading the question's scientific number whole, not by AI_NUMBER_FROM (pairs " + whole.join(", ") +
-    ": printed above, not this order's), " + other + " of other verdicts not held";
+  c.other = "every pair held as 1.24.54 (" + other + " of other verdicts among them); the question's scientific number now given in " + sciNow.length + (sciNow.length ? " (pairs " + sciNow.join(", ") + ": printed above)" : "");
   counts("number from (second review)", c);
+}
+
+// ---------------------------------------------------------------- round 4: the third reviewer's fixture
+// rule 1: WRONG cases the reviewer itself called contrived, left as the candidate reads them (round 4 order, u1)
+var CONTRIVED = {
+  "7 x 10^3 x 10^2 kg": "contrived: two times signs in a row; x read as the unit of 7e3, as 1.24.54 reads x as a unit",
+  "Footnote: yields rose 3 x 10\u00b9 in 2020": "contrived: a footnote mark after 10, not an everyday form"
+};
+// rule 1: the reviewer's known-limit cases, named: each reads as 1.24.54 or as the candidate read it
+var KNOWN_LIMIT_3 = ["Item 4E12 m-size shirt.", "Seat 4E12 m row", "Gate 2E3 km away", "Room 12E4 kg limit", "Flat 3E2 m from the shop", "Exit 4E1 A road",
+  "Model 2e2 V supply", "6 x 10 ^ 24 kg", "6.0e24kg", "\u22126e24 kg", "10^6 kg", "The 2E2 A cable carries 3 A.", "Unit 4E1 h shift"];
+function sciNumbers3(X) {
+  var FX = fixture("review3_numbers_1255.json"), L = X.L, R = FX.rule1, c = blank(), contrived = 0, limit = 0, seen = {}, other = 0;
+  function spans(list) { return (list || []).map(function (x) { return S([x.at, x.len, x.text, x.value]); }); }
+  R.cases.forEach(function (k, i) {
+    if (typeof k.text !== "string" || !Array.isArray(k.old) || !Array.isArray(k.candidate)) { c.notReplayable++; console.log("not replayable: sci3 " + i); return; }
+    var got = L.aiQuestionNumbers(k.text), where = "case " + i + " (" + k.kind + ", " + k.verdict + ") " + S(k.text);
+    if (/^WRONG/.test(k.verdict)) {
+      if (CONTRIVED[k.text]) { contrived++; seen[k.text] = 1; if (S(got) !== S(k.old) && S(got) !== S(k.candidate)) fail("sci numbers 3", where + " reads " + S(got) + "; 1.24.54 read " + S(k.old) + ", the candidate " + S(k.candidate)); return; }
+      c.wrong++;
+      if (S(got) === S(k.old)) c.wrongMended++; else fail("sci numbers 3", where + " reads " + S(got) + "; 1.24.54 read " + S(k.old));
+      return;
+    }
+    if (k.verdict === "known-limit") {
+      limit++; seen[k.text] = 1;
+      if (KNOWN_LIMIT_3.indexOf(k.text) < 0) fail("sci numbers 3", where + " is a known limit not named in the test");
+      if (S(got) !== S(k.old) && S(got) !== S(k.candidate)) fail("sci numbers 3", where + " reads " + S(got) + "; 1.24.54 read " + S(k.old) + ", the candidate " + S(k.candidate));
+      return;
+    }
+    if (k.verdict !== "right" && k.verdict !== "miss") { other++; return; }
+    c.right++;
+    if (S(got) === S(k.candidate)) { c.rightKept++; return; }
+    if (S(got) === S(k.old)) { c.rightMiss++; return; }
+    var now = spans(L.aiSciNumbers ? L.aiSciNumbers(k.text) : []), cand = Array.isArray(k.spans) ? spans(k.spans) : null;
+    if (cand && now.length < cand.length && now.every(function (x) { return cand.indexOf(x) >= 0; }) && got.every(function (g) { return k.candidate.indexOf(g) >= 0 || k.old.indexOf(g) >= 0; })) { c.rightMiss++; c.rightPart++; return; }
+    fail("sci numbers 3", where + " reads " + S(got) + "; the candidate read " + S(k.candidate) + ", 1.24.54 " + S(k.old));
+  });
+  var missing = Object.keys(CONTRIVED).concat(KNOWN_LIMIT_3).filter(function (t) { return !seen[t]; });
+  if (missing.length) fail("sci numbers 3", "named but not met in the fixture: " + S(missing));
+  var g = R.generator || {};
+  c.other = contrived + " contrived WRONG cases left as named, " + limit + " known-limit cases read as 1.24.54 or the candidate (" + KNOWN_LIMIT_3.length + " named), " + other + " of other verdicts not held; generated " +
+    ((g.ordinary && g.ordinary.n) || 0) + " ordinary and " + ((g.sci && g.sci.n) || 0) + " sci texts not replayable (texts not kept)";
+  counts("sci numbers (third review)", c);
+}
+// rule 2: every pair held as 1.24.54 (its "old": the messages of the two checks that ask with NEED, by id; null where the formula did not run)
+function numberFrom3(X) {
+  var FX = fixture("review3_numbers_1255.json"), L = X.L, A = L.assist, c = blank(), other = 0, sciNow = [];
+  var TWO = { "invented-input": 1, "number-not-in-question": 1 };
+  function two(q, text) {
+    var p = A.parseReply(text), run = A.run(p.exprText), o = {};
+    if (!(run.value != null && p.exprText)) return null;
+    (L.assistChecks || []).forEach(function (f) { var r = null; try { r = f(q, p.exprText, run, { text: text, parsed: p, sources: null }); } catch (e) { r = "THROW " + e.message; } if (r && TWO[f.id]) o[f.id] = String(r); });
+    return o;
+  }
+  function list(o) { return o ? Object.keys(o).sort().map(function (id) { return [id, o[id]]; }) : null; }
+  FX.rule2.cases.forEach(function (k) {
+    if (typeof k.question !== "string" || typeof k.reply !== "string" || !("old" in k)) { c.notReplayable++; console.log("not replayable: number3 pair " + k.id); return; }
+    var got = two(k.question, k.reply), gl = list(got), wl = list(k.old);
+    held(c, k.verdict, S(gl) === S(wl), S(list(k.candidate)) === S(wl), sciGiven(L, k.question, wl, function () { return list(two(k.question, k.reply)); }), function () {
+      sciNow.push(k.id);
+      console.log("the question's scientific number now given: number3 pair " + k.id + " (" + k.verdict + ") " + S(k.question) + " " + S(k.reply) + " gives " + S(got) + "; 1.24.54 gave " + S(k.old));
+    }, function () { fail("number from 3", "pair " + k.id + " (" + k.verdict + ") " + S(k.question) + " " + S(k.reply) + " gives " + S(got) + "; 1.24.54 gave " + S(k.old)); },
+      function () { other++; });
+  });
+  c.other = "every pair held as 1.24.54 (" + other + " of other verdicts among them); the question's scientific number now given in " + sciNow.length + (sciNow.length ? " (pairs " + sciNow.join(", ") + ": printed above)" : "");
+  counts("number from (third review)", c);
 }
 
 var t0 = Date.now();
 B.boot(SRC).then(function (X) {
-  [video, sortWay, addRow, sciNumbers, numberFrom, video2, sortWay2, addRow2, sciNumbers2, numberFrom2].forEach(function (f) {
+  [video, sortWay, addRow, sciNumbers, numberFrom, video2, sortWay2, addRow2, sciNumbers2, numberFrom2, sciNumbers3, numberFrom3].forEach(function (f) {
     try { f(X); } catch (e) { fail(f.name, "threw " + (e && e.stack || e)); }
   });
   if (X.D.list().some(function (d) { return X.D.thing(d); })) fail("doors", "a door is left with a stand-in");

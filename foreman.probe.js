@@ -308,7 +308,7 @@
       shown: L.aiQuestionNumbers('A clock sits 10000 m from the centre of a body of 2e30 kg.').map((x) => String(x)),
       from: typeof L.aiNumberFrom === 'function' ? ((L.aiNumberFrom(86164, 'How high is a geostationary satellite above the Earth?', '=SMAXIS(86164)', null) || {}).kind || null) : null };
     held(r.shown.join('; ') === '10000 m; 2e30 kg', `the question's numbers are shown as ${r.shown.join('; ')}`);
-    held(r.from === 'card', `86164 in a geostationary question is said to come from ${r.from}`);
+    // (round 4) Lantern.aiNumberFrom explains nothing in 1.24.55: its one look was taken out after a third review; `from` records that (null)
     return r;
   });
   return out;

@@ -89461,6 +89461,8 @@ Lantern.RFB = (function () {
 // chapter, page, table, figure, note, v, ver, rev ("release 2.5e1 beta");
 // no e-form after a - that follows a letter or digit ("A-2e3 kg"). Known
 // limit: a label before a unit ("Seat 4E12 m row") is read as 4e12 m.
+// Round 4 (a third review): a form whose mantissa, or its sign, comes right
+// after a / is not read ("Half of it: 1/2 x 10^3 kg" was 1 and 2e3 kg).
 // text is the form the formula engine reads: "6 x 10^24" -> "6e24",
 // "2E+30" -> "2e30"; value is parseFloat(text).
 (function () {
@@ -89504,6 +89506,8 @@ Lantern.RFB = (function () {
         if (F.sign && t.charAt(at - 1) === "-" && (at < 2 || /[\s\x28]/.test(t.charAt(at - 2)))) { sg = "-"; at--; }
         var b = at > 0 ? t.charAt(at - 1) : "";
         if (b && (/[A-Za-z0-9_.#^]/.test(b) || (b === "," && /\d/.test(t.charAt(at - 2))))) continue;
+        // round 4: a fraction is not a mantissa (1/2 x 10^3, 3/4 x 10^2, 1/-2e3)
+        if (b === "/" || (b === "-" && t.charAt(at - 2) === "/")) continue;
         var pj = AI_SCI_NUMBERS_back(t, at), pc = t.charAt(pj - 1);
         // digit, space: a number in groups (1 000 x 10^3, 1 000e3)
         if ((F.ten || F.e) && /\d/.test(pc)) continue;
@@ -89533,110 +89537,28 @@ Lantern.RFB = (function () {
 // MODULE: AI_SCI_NUMBERS - END
 
 // MODULE: AI_NUMBER_FROM - START
-// Depends: ASSIST_CORE, PLANET_DATA, AI_NEED_GIVEN
+// Depends: none
 // Exports: NONE
-// Boundary: Lantern.aiNumberFrom(x, question, expr, run) -> {kind: card, what} | null: where a number of a model's formula came from. Reads Lantern.assist.match, Lantern.planetData, Lantern.aiQuestionNumbers (feature-detected, at call time). Changes nothing.
-// One look (round 3): a fact a matched card states (no example; a hint's
-// "N <word>" not for two bodies, a multiple, the word after not, a number
-// 0.1 to 10 times N given; a Capitalised word in its own case), typed alone
-// as an argument of a function the card's own line names (not CONVERT), or
-// alone first in a CONVERT( that is such an argument. The default, line,
-// planet and element looks are out (a second review: 106 made-up numbers
-// past them). Where unsure, null; a throw is null.
+// Boundary: Lantern.aiNumberFrom(x, question, expr, run) -> {kind: card, what} | null: where a number of a model's formula came from. Today it answers null, always. Reads nothing. Changes nothing.
+// What 1.24.55 tried: five looks (a default, an earlier line, a planet, an
+// element, a matched card's fact), then one (round 3: a card's fact typed
+// alone in a function the card's own line names). Three reviewers, none of
+// whom saw the writing, let through 61, 106 and 58 made-up or wrong numbers
+// (86164 for a low orbit or for Mars, the Sun's mass for a neutron star of
+// 1.4 Sun masses, 42164 for a 12-hour orbit): a card is matched by the
+// question's words, and whether its fact belongs to THIS question is what a
+// look at the card cannot tell. So the look is taken out (round 4), and a
+// number of a formula is questioned as on 1.24.54. Their cases are kept in
+// tests/fixtures/review_number_from_1255.json,
+// tests/fixtures/review2_number_from_1255.json and
+// tests/fixtures/review3_numbers_1255.json. AI_CHECKS still asks this hook,
+// so a look that passes those cases can be put here without touching
+// AI_CHECKS.
 (function () {
   "use strict";
   if (!window.Lantern) return;
-  var L = window.Lantern;
-  function has(q, w) { return new RegExp("\\b" + w + "\\b", "i").test(q); }
-  function named(q, w, cap) {
-    return new RegExp("\\b" + w + "\\b", cap ? "" : "i").test(q) && !new RegExp("(?:\\b(?:not|no|non|never)|n\\x27t)\\W+(?:\\w+\\W+){0,2}" + w + "\\b", "i").test(q);
-  }
-  function eq(a, b) { return Math.abs(a - b) <= Math.max(1e-9, Math.abs(b) * 1e-6); }
-  var MANY = /\b(?:times|twice|thrice|half|double|triple|quadruple|percent|fraction|quarter|third)\b|%/i;
-  // The question's own numbers (AI_NEED_GIVEN); null without the hook.
-  function qnums(q) {
-    if (typeof L.aiQuestionNumbers !== "function") return null;
-    return (L.aiQuestionNumbers(q) || []).map(function (t) { return parseFloat(t); }).filter(isFinite);
-  }
-  // The bodies of PLANET's table the question names (the Moon also as lunar).
-  function bodies(q) {
-    var B = L.planetData || {}, n = 0, k;
-    for (k in B) if (Object.prototype.hasOwnProperty.call(B, k) && (has(q, k) || (k === "moon" && has(q, "lunar")))) n++;
-    return n;
-  }
-  // examples out, to the end of the clause
-  function noEx(t) {
-    var re = /\b(e\.g\.|eg\.|for example|for instance|such as|like(?=\s*-?\d))/i, m, out = String(t || ""), rest, e;
-    while ((m = re.exec(out))) {
-      rest = out.slice(m.index + m[0].length);
-      e = /[;\x29]|\.(\s|$)/.exec(rest);
-      out = out.slice(0, m.index) + (e ? rest.slice(e.index) : "");
-    }
-    return out;
-  }
-  // facts: after "=" with words before; in a hint, N "for (the) <word>" or N <Word>
-  function facts(t, hint, q, qn) {
-    var re = /\d[\d,]*(\.\d+)?([eE][+-]?\d+)?/g, n, v, out = [], before, m, c;
-    while ((n = re.exec(t))) {
-      if (/[A-Za-z]/.test(t.charAt(n.index - 1))) continue;
-      v = parseFloat(n[0].replace(/,/g, ""));
-      if (!isFinite(v)) continue;
-      before = t.slice(0, n.index);
-      if ((m = /=\s*$/.exec(before))) {
-        c = before.slice(0, m.index).split(/[;:,\x28]|\.\s/).pop();
-        if (/[A-Za-z]/.test(c) && !/\d/.test(c)) { out.push(v); continue; }
-      }
-      if (hint && qn && (m = /^\s+(?:for\s+(?:the\s+)?([A-Za-z]+)|([A-Z][A-Za-z]*))/.exec(t.slice(n.index + n[0].length))) && named(q, m[1] || m[2], !m[1]) &&
-        !qn.some(function (g) { return Math.abs(g) >= Math.abs(v) / 10 && Math.abs(g) <= Math.abs(v) * 10 && !eq(g, v); })) out.push(v);
-    }
-    return out;
-  }
-  // Each call NAME(...) in expr: [NAME, [argument texts]].
-  function calls(expr) {
-    var re = /([A-Z][A-Z0-9_.]*)\s*\x28/g, m, out = [], i, d, a, as, ch;
-    while ((m = re.exec(expr))) {
-      for (i = re.lastIndex, d = 1, a = i, as = []; i < expr.length && d; i++) {
-        ch = expr.charAt(i);
-        if (ch === "\x22") { i = expr.indexOf("\x22", i + 1); if (i < 0) break; }
-        else if (ch === "\x28") d++;
-        else if ((ch === "\x29" && !--d) || (ch === "," && d === 1)) { as.push(expr.slice(a, i).trim()); a = i + 1; }
-      }
-      if (!d) out.push([m[1], as]);
-    }
-    return out;
-  }
-  function isX(t, x) { return /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(t) && eq(parseFloat(t), x); }
-  // x alone as an argument of a call of one of names, or alone first in a CONVERT( that is such an argument.
-  function used(x, e, names) {
-    return calls(e).some(function (c) {
-      return names.indexOf(c[0]) >= 0 && c[1].some(function (t) {
-        var k = /^CONVERT\s*\x28/.test(t) ? calls(t)[0] : null;
-        return isX(t, x) || !!(k && k[0] === "CONVERT" && t.charAt(t.length - 1) === "\x29" && k[1].length && isX(k[1][0], x));
-      });
-    });
-  }
-  function card(x, q, e) {
-    var cs = L.assist && typeof L.assist.match === "function" ? L.assist.match(q) || [] : [], qn = bodies(q) > 1 || MANY.test(q) ? null : qnums(q), i, j, s, f, names;
-    for (i = 0; i < cs.length; i++) {
-      names = calls(String(cs[i].compose || "")).map(function (c) { return c[0]; }).filter(function (n) { return n !== "CONVERT"; });
-      if (!names.length || !used(x, e, names)) continue;
-      f = facts(noEx(cs[i].pre), false, q, qn);
-      for (j = 0; j < (cs[i].slots || []).length; j++) {
-        s = cs[i].slots[j] || {};
-        facts(noEx(s.hint), true, q, qn).forEach(function (v) {
-          f.push(v);
-          if (s.unit === "km") f.push(v * 1000);
-          if (s.unit === "m") f.push(v / 1000);
-        });
-      }
-      for (j = 0; j < f.length; j++) if (Math.abs(x - f[j]) <= 1e-6 * Math.abs(f[j])) return { kind: "card", what: cs[i].id };
-    }
+  window.Lantern.aiNumberFrom = function (x, question, expr, run) {
     return null;
-  }
-  L.aiNumberFrom = function (x, question, expr, run) {
-    x = typeof x === "number" ? x : parseFloat(x);
-    if (!isFinite(x)) return null;
-    try { return card(x, String(question || ""), String(expr || "")); } catch (err) { return null; }
   };
 })();
 // MODULE: AI_NUMBER_FROM - END
