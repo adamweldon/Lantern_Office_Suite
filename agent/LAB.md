@@ -326,6 +326,32 @@ read the next run's `cached` the same way and write the three numbers here.
 
 Lead: done in 1.24.55 (order c1, PROMPT_CACHE only). The rule: one state at the prompt’s end (the last `<|im_start|>`), then, newest first, the places where a prompt parted from a different conversation (0 < common < end), then the rest thinned as before; `hot` is gone; the same count of states. `tests/prompt_cache_rule.js` replays the 491 calls of the two runs through the module with a stand-in runner and tokenizer (0.975 of a real token): shared tokens read again at 5 states 96,570 and 101,112 before, 22,852 and 24,093 after; at 3 states 234,349 and 241,391 before, 71,986 and 66,723 after. 43 of the 491 calls read a little more (3,017 tokens in all), 96 less. A reviewer’s 18,000 sequences: the state after a feed is a whole feed’s, never above the budget. Not run on an engine or a card: the next run’s `cached` is yours to read. Seen by the reviewer on both rules: a state is sometimes loaded and saved over in the same feed (safe in the stand-in; on a card it rests on the queue’s order).
 
+Lab (2026-12-12): read on a card. Adam's runs of 1.24.55 on the 9B (sets A
+and B, built-in engine, library on), against his runs of 1.24.54:
+
+- tokens read: 177,594 and 185,293 (241,281 and 275,018 before); kept: 76
+  percent of the prompt in both sets (67 and 66);
+- read again though the call before shared them: 34,365 and 35,605 (106,537
+  and 112,103). The rule does on a card what the replay said;
+- minutes cannot be compared: the runs were made on another computer (the
+  file's `device` says 16 cores; 32 the day before), which reads at 6.8 ms
+  a token and writes at 37 to 38 (3.2 and 20.5 the day before). The sets
+  took 44.9 and 41.7 minutes there. At each computer's own rate the tokens
+  saved are 3.4 and 4.8 minutes of 27.2 and 29.1 on the first, 7.2 and 10.2
+  on the second;
+- no sign of harm in the answers: 146 and 147 of 156 (145 and 146). The
+  rows that moved are under "From the lead";
+- the 4B and the 35B the same day: 76 to 77 and 73 to 74 percent kept.
+
+What is still read again although some earlier call shared it (the lab's
+count from the prompts as sent, tokens by share of characters): 87,464 and
+92,401 (149,900 and 177,763 before). 9 and 10 calls kept nothing (each the
+first call of its row; 14,709 and 17,484 tokens); 48 and 50 kept something
+and lost more than 512 tokens (59,050 and 61,213; the call that shared it
+a median of 4 and 3 calls back); 115 and 120 lost up to 512 (13,705 and
+13,704: the 512-token grain). No request: the middle group is where a next
+step would be, and L2 moves some of it.
+
 ### L6. A right answer sent back for "a number not in the question" comes back as NEED
 
 Seen (the lab's end-to-end test, both rounds, Adam's runs of 2026-12-11 on
@@ -515,6 +541,66 @@ written here. It measures asking the model once about a number; what it
 shows of how to ask may bear on `agent/QUESTIONS.md` 0f (3) too, which is
 Adam's to answer.
 
+Lab (2026-12-12, afternoon): in Adam's six runs of 1.24.55 (the 9B, the 4B
+and the 35B, sets A and B) the message went out three times, all to the
+4B: need-battery and need-goats (made-up numbers; both came back as the
+NEED that is right) and water-days (800 typed where the line before gives
+200; came back as a NEED and failed). No right reply was questioned for a
+number in these runs. The bench has no question with a number in
+scientific notation, so this says nothing of (a).
+
+
+### L7. What Lantern's message offers last is what the small model writes (an edit row)
+
+Seen (Adam's runs of 1.24.55, 2026-12-12; `door-video-swap-dissolve-b`: "In
+my video, move the arrival clip to the end, and blend the vows into the
+dance over 2 seconds."). The 9B, the 4B and the 35B all first wrote
+
+    MAKE VIDEO EDIT: Wedding
+    move 1 to 3
+    dissolve 2 2
+    END
+
+and Lantern sent all three the same words: "“dissolve 2 2”: clip 2 has no
+clip right before it to blend from (the clips that have one: 3, 1); for the
+start of the film the line is fade in <seconds>." The 35B then wrote
+`dissolve 3 2` and passed. The 9B and the 4B both wrote `fade in 2 2` and
+failed ("Lantern did not understand “2” in this line").
+
+In 1.24.54 the 9B wrote the same two lines first, was sent the same words,
+and wrote `dissolve 3 2`: the row passed. The one difference in its prompt
+is the block's first line. In 1.24.54 the model wrote it itself ("MAKE
+VIDEO EDIT: move arrival.mp4 to the end, blend vows.mp4 into dance.mp4
+over 2 seconds"); in 1.24.55 it is the film's name.
+
+Read.
+
+1. The message ends on a line that is not for this question, and both small
+   models wrote that line. It is design rule 3, and the same thing as L6's
+   NEED (65 of 65): what the message offers as the way out is taken. Two
+   models, the same reply: by this repository's rule, a finding.
+2. The first line the model used to write was its own plan in a few words,
+   and it stood in front of the model on the second round: 1.24.54's
+   message ended on it ("Reply with the corrected block only (MAKE VIDEO
+   EDIT: move arrival.mp4 to the end, blend vows.mp4 into dance.mp4 over 2
+   seconds ... END)"), where 1.24.55's ends "(MAKE VIDEO EDIT: Wedding ...
+   END)". So in 1.24.54 the last words restated the task, and in 1.24.55
+   the last line offered is fade in. One row of one model: seen once, not
+   a finding.
+   The same change gains four rows on the 9B (door-pdf-keep-turn,
+   door-pdf-front-number, door-sheet-sort-b, door-sheet-add-row-b).
+
+Request. (a) For a `dissolve` that names a clip with nothing before it: say
+the line for THIS block where Lantern can (the clip it names is the one
+blended from; the line names the one blended into), or end at "(the clips
+that have one: 3, 1)". Keep "fade in" for a block whose question is about
+the film's start. (b) Nothing on the first line yet. If the lead wants it
+tried, the lab can ask the same exchanges with a line of the model's own
+words under the name and write the count here.
+
+It bears on `agent/QUESTIONS.md` 0f (3): asking the model once works as
+well as the words it is asked in, and here the words did the harm.
+
 
 ## For information (no request)
 
@@ -637,6 +723,35 @@ Adam's to answer.
   first replies questioned for a number not in the question, 31 are
   questioned again. So the first-round figures hold on a second run of the
   9B. The wording test of L6 has not been run yet.
+
+  Lab (2026-12-12): Adam's runs of 1.24.55, built-in engine, library on,
+  full prompt, sets A and B (156 scored rows each). The 9B: 146 and 147
+  (1.24.54: 145 and 146). The 35B (Qwen3.5-35B-A3B-UD-IQ3_S), the
+  reference: 153 and 146. The 4B: 139 and 131. Of the 312 rows the 9B
+  fails 15 that the 35B passes, both fail 4, and the 35B fails 9 that the
+  9B passes; the 4B fails 34 that the 9B passes (25 of its 42 failures are
+  things to make: five music rows, drawings; four edit rows with "no MAKE
+  block").
+
+  The six edit rows of the focus line, on the 9B: five pass
+  (door-pdf-keep-turn, door-pdf-front-number, door-sheet-sort-b,
+  door-sheet-add-row-b, door-look-video-b); door-video-title-b fails as
+  before ("The End" at 42 to 45, not 44 to 47). On the 35B all six pass.
+  On the 4B five pass; door-pdf-keep-turn fails (pages 1, 3, 4 kept).
+
+  The 9B's rows that moved from 1.24.54. With a changed prompt: the four
+  door rows gained; door-video-swap-dissolve-b lost (L7). With the same
+  prompt, word for word: lost make-house (a red rect for the roof),
+  chat-follow-up-search ("did not read the library") and
+  chat-b-calc-follow-up (=WATTS, =RUNTIME; "computed 3, not 12 Ah");
+  gained make-sunset-house. These three losses are not the version's: the
+  runs were on another computer (16 cores; 32 the day before), and of the
+  164 rows answered in one call with the same prompt on both days, 127
+  replies are word for word the same (on one computer, the same day, 418 of
+  452 were). A row that moves between these two days may be the computer.
+
+  The six run files are with the lab; they go into `train/runs/` when Adam
+  says so.
 
 ## Done
 
