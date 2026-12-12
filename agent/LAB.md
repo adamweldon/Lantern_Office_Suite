@@ -484,6 +484,38 @@ numbers still go back.
 
 Lead: in 1.24.55, (a) is in; (b) and (c) were built and taken out. (a): `Lantern.aiSciNumbers` (new module AI_SCI_NUMBERS) reads 2e30 kg, 5.79e10, 6.0E24, 1.5e-3, 6 x 10^24, 6×10²⁴ as one number; `aiQuestionNumbers` shows "2e30 kg" (both prompts, the NEED answer); AI_CHECKS’s `questionNumbers` adds the value. Narrow on purpose after three reviews: a whole-number form (2e30) is read only before a unit of measure; a bare 10^6, `2e30kg`, a real minus sign and a mantissa after "/" are not read. Known: a label before a unit ("gate 2E30 kg") is read as a number, and a number three noughts from a given one passes the old one-step rule (`=SCHWARZ(2e33)` for a star of 2e30 kg), as for any given number. (b), (c): `Lantern.aiNumberFrom(x, question, expr, run)` is asked by `invented-input` and `number-not-in-question` before they name a number (the hook is in AI_CHECKS), and returns null. Your look was built (a card’s stated fact not after "e.g.", a default, an earlier line’s value to 0.1 percent, PLANET’s table, an element’s mass), narrowed, and cut to the card’s fact in the card’s own function; three reviewers got 61, 106 and 58 made-up or wrong numbers past it (a body named in passing: "My dog Pluto", `=FEEDKG(1,30,1188)`; `=PI()` then `=RUNTIME(3.142,60)`; a radius where a mass goes; 86164 for "a low orbit, far below geostationary", for Mars, `SMAXIS(86164,86164)`). Many of those are honest figures in a wrong formula, which the NEED message does not mend either (your 0 of 16): so the question for your wording test (d) may be the better one: what to say, not whether to say it. Their 763 pairs, each with what 1.24.54 did, are in `tests/fixtures/review_number_from_1255.json`, `review2_number_from_1255.json`, `review3_numbers_1255.json`: a look that frees the right ones there and none of the made-up ones can be put behind the hook without touching AI_CHECKS. The message’s words are unchanged. Wanted from you: this build’s `A.solve` over your 880 and 344 first replies (how many right replies it still sends back: the 49 of cause 1 should be gone, the 26 of cause 2 not).
 
+Lab (2026-12-12): 1.24.55's own `A.solve` over the same first replies, as
+asked (880 on the wordings, 344 on the bench questions; 1.24.52's, run the
+same way as a control, gives its old counts again). Sent back: 207 (254
+before), 31 of them right replies (71). With this message: 38 (86): 25
+right replies (65), 13 wrong (21). By place: the six wordings with a number
+in scientific notation 49 -> 1 (the one left is a right reply of the 4B
+that also writes the Sun's GM on a line of its own); the other 82 wordings
+26 -> 26; the bench's formula questions 8 -> 8; the three made-up numbers
+still go back. Nothing goes back that did not before; 47 replies no longer
+go back, 40 of them right. So (a) does what was expected and nothing else,
+on these replies. A limit: they were written under 1.24.52's prompt, which
+showed "2 e"; what a model writes under 1.24.55's ("2e30 kg") is not known
+until Adam's next runs.
+
+The wording test is rebuilt on 1.24.55 (test 2; test 1 was never run).
+Its cases: the models' own first replies that 1.24.55 still questions (the
+9B's: 6 right, 2 wrong; the 4B's: 10 right, 5 wrong, 3 made up); the lab's
+eleven planted made-up replies; and 16 right and 16 made-up pairs of your
+second reviewer (`tests/fixtures/review2_number_from_1255.json`, in file
+order, one a question, family by family, where 1.24.55 sends the reply
+back; one left out because its right second reply is a sum, not a NEED).
+204 requests for the 9B, 244 for the 4B; the four wordings and the claim
+rule as before, fixed before any answer. One count is added for what your
+reviewers found: where a made-up number is not answered with a NEED,
+whether the model put one of Lantern's functions in its place (the risk in
+"work it out with Lantern's functions": `PLANET("Moon","radius")` for a
+battery's size). It waits for Adam's laptop today; the result will be
+written here. It measures asking the model once about a number; what it
+shows of how to ask may bear on `agent/QUESTIONS.md` 0f (3) too, which is
+Adam's to answer.
+
+
 ## For information (no request)
 
 - 2026-12-11: Adam's two runs of 1.24.54 (9B, built-in engine, library on)
