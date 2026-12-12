@@ -3,7 +3,7 @@
 // in front of a new row ("add row A7 | Femi | 81 | 64") is TAKEN OUT: 27 values were wrongly taken off in the second
 // review. Such a line is typed as written, exactly as 1.24.54 did. So the bench row below STILL FAILS ("A7 would hold
 // A7, not Femi"); the only change from 1.24.54 is the two shown lines.
-// The row (tests/fixtures/bench_run_1.24.54_9b_doors.json, set B): "Add a new pupil to the bottom of my sheet: Femi,
+// The row (tests/fixtures/door_rows_1254_9b.json, set B): "Add a new pupil to the bottom of my sheet: Femi,
 // with 81 in Maths and 64 in English." Shown "add row <its cells, split by | >", the 9B wrote
 //     add row A7 | Femi | 81 | 64
 // and Lantern typed "A7" into A7 and Femi, 81, 64 one column over (64 under Total).
@@ -17,7 +17,7 @@
 "use strict";
 var path = require("path"), fs = require("fs");
 var B = require("./doors_boot.js");
-var FX = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "bench_run_1.24.54_9b_doors.json"), "utf8"));
+var FX = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "door_rows_1254_9b.json"), "utf8"));
 var fails = 0, passes = 0;
 function ok(name, cond, info) { if (cond) passes++; else { fails++; console.log("FAIL", name, info === undefined ? "" : JSON.stringify(info).slice(0, 1500)); } }
 

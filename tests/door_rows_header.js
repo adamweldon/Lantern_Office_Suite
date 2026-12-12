@@ -1,7 +1,7 @@
 // door_rows_header.js -- order d1 of the edit rows (2026-12-11, agent/orders/2026-12-11-cache-edit-rows/s2-edit-rows.md):
 // a door's block is shown with the open thing's own name on its first line, and a refusal that carries its own line
 // goes back without the door's list after it.
-// The rows (tests/fixtures/bench_run_1.24.54_9b_doors.json): the 9B, on 1.24.52 and again on 1.24.54, wrote the first
+// The rows (tests/fixtures/door_rows_1254_9b.json): the 9B, on 1.24.52 and again on 1.24.54, wrote the first
 // change where the guide showed "MAKE PDF EDIT: <what you are changing, in a few words>":
 //     MAKE PDF EDIT: keep pages 1 2 3 4        MAKE PDF EDIT: move page 12 to 1
 //     rotate pages 2 right                     number pages
@@ -14,7 +14,7 @@
 "use strict";
 var path = require("path"), fs = require("fs");
 var B = require("./doors_boot.js");
-var FX = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "bench_run_1.24.54_9b_doors.json"), "utf8"));
+var FX = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "door_rows_1254_9b.json"), "utf8"));
 var fails = 0, passes = 0;
 function ok(name, cond, info) { if (cond) passes++; else { fails++; console.log("FAIL", name, info === undefined ? "" : JSON.stringify(info).slice(0, 1500)); } }
 

@@ -9,7 +9,7 @@ untouched source in jsdom (`tests/doors_boot.js`). Nothing of set C was read.
 
 Kept for the workers:
 
-- `tests/fixtures/bench_run_1.24.54_9b_doors.json`: the six rows whole (both sets), the prompt of each round as sent,
+- `tests/fixtures/door_rows_1254_9b.json`: the six rows whole (both sets), the prompt of each round as sent,
   and the 60 door rows that PASSED in the two runs and in the 9B's 1.24.52 run (202612101326) and the 35B's 1.24.51
   run (202612092202). For each of the 45 make rows among them, `guardNow` holds how the untouched 1.24.54 reads it
   (pass, problems, said). It is the guard every order keeps.

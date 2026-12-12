@@ -3,6 +3,19 @@
 Only what he alone can answer. Newest first. Remove a question when he has
 answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
 
+0f. **1.24.55 (2026-12-11, the scheduled run): one run, two looks.** (1) Run set A and the whole of set B on the 9B
+   with 1.24.55 on the built-in engine and attach the files. Two things to see in them: whether a set takes fewer
+   minutes (the prompt cache now keeps the start every question shares: on your two runs of 1.24.54, replayed
+   without a model, about four minutes of 27 would not be spent; nothing has been timed on a card), and whether
+   the two PDF rows pass (the block's first line is now shown as the file's name, so the first change should come
+   on a line of its own). (2) When the AI changes a film, a sheet or a PDF, the card you tap Apply on may now read
+   "... to change the PDF: Pump manual.pdf" (the model copies the name as the block's title): how that reads is
+   yours to judge. (3) Three rules that would have read a small model's slip and put it right (a sort the wrong
+   way round, a cell's name typed in front of a new row, the last seconds of a film) each did harm to right
+   requests in two reviews and are not in. The other way is for Lantern to ask the model once instead of mending
+   by itself; it costs a round. Say if you would rather that were tried next, before the model lab's wording
+   test.
+
 0e. **1.24.54 (2026-12-10, the scheduled run): one run, and how two cards read.** (1) Run set A and the whole of
    set B on the 9B with 1.24.54 on the built-in engine and attach the files (this also answers 0d's first part).
    Two more of the rows you sent should pass now: the cycling minutes (miles-minutes-b) and the satellite's

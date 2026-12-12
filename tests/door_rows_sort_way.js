@@ -1,7 +1,7 @@
 // door_rows_sort_way.js -- order d3 of the edit rows (2026-12-11, agent/orders/2026-12-11-cache-edit-rows/s2-edit-rows.md),
 // as round 3 left it (agent/orders/2026-12-11-cache-edit-rows/round3-taken-out.md, t3): only what is SHOWN changed.
 // The sort line is shown with its way to fill (smallest first or largest first) and its meaning names both ways.
-// The row (tests/fixtures/bench_run_1.24.54_9b_doors.json, set B): "Sort the pupils in my sheet by their Maths mark,
+// The row (tests/fixtures/door_rows_1254_9b.json, set B): "Sort the pupils in my sheet by their Maths mark,
 // lowest first." The guide showed "sort <cells> by <column letter>" under "(add the word down for largest first)":
 // "down" was the only word of a way in front of the 9B, and it wrote it (its own name for the block said "ascending"):
 //     sort B2:B6 by B down
@@ -15,7 +15,7 @@
 "use strict";
 var path = require("path"), fs = require("fs");
 var B = require("./doors_boot.js");
-var FX = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "bench_run_1.24.54_9b_doors.json"), "utf8"));
+var FX = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "door_rows_1254_9b.json"), "utf8"));
 var fails = 0, passes = 0;
 function ok(name, cond, info) { if (cond) passes++; else { fails++; console.log("FAIL", name, info === undefined ? "" : JSON.stringify(info).slice(0, 1500)); } }
 

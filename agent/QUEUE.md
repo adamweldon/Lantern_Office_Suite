@@ -10,6 +10,55 @@ publishes; Opus workers do the orders inside its session (`LANTERN_LEAD.md`,
 `tools/PLAYBOOK.md`). What is below is still the order of the work; a "lane"
 in it now means a kind of order.
 
+**Done in 1.24.55: the prompt cache's rule, the shown lines of three doors, the question's own number read whole**
+(Adam's two focus lines of 2026-12-11; `agent/reports/2026-12-11-1.24.55.md`; the plans
+`agent/orders/2026-12-11-cache-edit-rows.json` and `-2`, `-3`, `-4`, each order's specification and each round's
+findings in `agent/orders/2026-12-11-cache-edit-rows/`). Eight orders, then three rounds that narrowed and took out.
+In the page: c1 (PROMPT_CACHE), d1 (AI_DOOR_HEADER), the shown lines of the sort and of add row and insert row,
+n1 (AI_SCI_NUMBERS, cut down) and n3 (the hook in AI_CHECKS). Owed from it, in order:
+- **Adam's rerun** (`agent/QUESTIONS.md`, 0f): the 9B on 1.24.55, sets A and B. The lab reads `cached` (L5) and puts
+  this build's `A.solve` over its kept replies (L6).
+- **Read the small models' runs of 1.24.55 on GitHub against 1.24.54's** (`tools/compare_runs.py`): door-pdf-keep-turn,
+  door-pdf-front-number and door-sheet-sort are in set A. Does the 9B, the 2B, the 0.8B now write its first change
+  on a line of its own, or after the name (`MAKE PDF EDIT: Pump manual.pdf keep pages 1-4`)? If after the name: the
+  next step is the item of 1.24.53 below, "the door's first line, by asking and not by doing".
+  1.24.54 against 1.24.53 was read in this job (`agent/orders/2026-12-11-cache-edit-rows/runs-1.24.54.md`): the 0.8B
+  72 to 68 and 53 to 52 (library mode), the 2B 88 to 92 and 95 to 96, the 4B 126 and 124 on both, no pair with
+  p under 0.39, every pair on different processors: no finding. The 4B's 8 and 10 failed rows are the same rows
+  with the same first reply as on 1.24.53: the list under 1.24.54 below stands, and is work.
+- **Three rules that read a model's line, each built, failed two reviews and taken out** (the modules are
+  1.24.54's again but for what they show; the candidates are in the orders folder's rounds and in git's history
+  of `wip-2026-12-11-cache-edit-rows`; every reviewer's cases are in `tests/fixtures/review*_1255.json` and are
+  replayed by `tests/review_12455.js`: a new try must pass them before a reviewer sees it):
+  - a sort whose way is against the question's ("lowest first" and `... down`): 95 of a second reviewer's 178
+    right sorts were sent back. The phrase is in a name, a heading, a note to type, about how the sheet is now, in
+    a two-level sort; and the handed line kept the model's other column. What still stands from it: the wide sort's
+    handed line carries the model's own way, right or wrong (door-sheet-sort-b's second round).
+  - the new row's own cell name in front (`add row A7 | Femi | 81 | 64`): 27 values a person wanted typed were
+    taken off ("add seat a seven for Gil"). Lantern cannot tell a name from a value by looking at the line, the
+    sheet and the question. Next form to try: by asking, once ("A7 is the cell the new row starts in: if it is not
+    a value, write the line without it"), measured on the rows.
+  - "The film's last 3 seconds are from 44 to 47.": shown wrongly for 31 of 159 questions that first change the
+    film's length in words no list holds. Next form: a title command that takes the end itself is already there
+    (`title "The End" at end for 3`): show THAT in the title line's meaning, and let Lantern do the sum.
+- **L6 (b) and (c): where a number came from.** `Lantern.aiNumberFrom` is asked by the two checks and returns
+  null. Five looks, then one, failed three reviews (61, 106, 58 made-up or wrong numbers let through). 763 pairs
+  kept. The lab's wording test (d) comes first: many of those are honest figures in a wrong formula, which the
+  NEED message never mended either.
+- **Scientific notation, known limits:** a label before a unit read as a number ("gate 2E30 kg"); `2e30kg`, a bare
+  `10^6`, a real minus sign, "1.5e3-2.5e3 kg" not read; LIBRARY_CHECKS's own reader still breaks "5.97 x 10^24 kg"
+  in a passage; AI_NEED_GIVEN compares a NEED's number as text ("6.0e24" against "6 x 10^24").
+- **door-look-video-b** (one run-away reply, once): if it recurs with the same reply, try the door's look block
+  last in the system prompt, and "Its titles, each with when it shows" as the titles' heading.
+- **Seen on the way, not mended:** on a sheet whose cells start in column AA, `add row` writes into A1 (the same on
+  1.24.54); "A5-2" and "A7-01" as a new row's value are read as formulas; the prompt cache sometimes loads a state
+  and saves over it in the same feed (safe in the stand-in runner; on a card it rests on the queue's order: for
+  the lab); the review 6 and 7 keep fixtures declare their `R155_*` block twice (harmless).
+- **A worker overwrote an older test of the same name** (`tests/review_1255.js`, 1.24.15's): found by `git status`,
+  restored; the new one is `tests/review_12455.js`. The lead named it. Check `git ls-files` before naming a test.
+- The foreman's `check --out` writes the bundled page, not the inner source: an order's notes should say
+  `node tools/bundle.js decode`. The next wave may start at eight orders; this one sent five of eight back.
+
 **Done in 1.24.54: the cards owed from the 9B's rows, and the model lab's L1** (Adam's two focus lines of
 2026-12-10, which both stay open: each is a standing aim; `agent/reports/2026-12-10-1.24.54.md`; the plans
 `agent/orders/2026-12-10-cards-bench.json` and `-2.json`, each order's specification in

@@ -12,7 +12,7 @@
 "use strict";
 var path = require("path"), fs = require("fs");
 var B = require("./doors_boot.js");
-var FX = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "bench_run_1.24.54_9b_doors.json"), "utf8"));
+var FX = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "door_rows_1254_9b.json"), "utf8"));
 var fails = 0, passes = 0;
 function ok(name, cond, info) { if (cond) passes++; else { fails++; console.log("FAIL", name, info === undefined ? "" : JSON.stringify(info).slice(0, 1500)); } }
 
