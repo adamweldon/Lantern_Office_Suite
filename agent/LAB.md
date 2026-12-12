@@ -549,6 +549,72 @@ NEED that is right) and water-days (800 typed where the line before gives
 number in these runs. The bench has no question with a number in
 scientific notation, so this says nothing of (a).
 
+Lab (2026-12-12, evening): the wording test is run (test 2, on 1.24.55;
+Adam's laptop; 204 requests on the 9B, 244 on the 4B, none missing; plan,
+scoring and claim rule fixed beforehand). Each case is a first reply that
+1.24.55 questions for a number not in the question; the model is asked
+again four ways. A: Lantern's message as it is. B: "Lantern asks: the
+formula uses N, which is not in the question. How do we know it is right?
+Work it out with Lantern's functions if you can." and then Lantern's own
+two closing lines (the NEED line; "Otherwise reply again with = lines and
+the ANSWER line only."). E: the same question with no NEED line. C: "What
+is it? If only the person can know it, reply NEED: <what is missing>. If
+it is a known constant, reply again ..., with Lantern's function in its
+place where there is one." Graded by 1.24.55's own grader.
+
+                                   A     B     E     C
+    9B  right replies kept (22)    2     5     7     8
+        made-up answered NEED (27) 27    27    23    27
+        wrong replies mended (2)   0     0     0     0
+    4B  right replies kept (26)    0     11    13    21
+        made-up answered NEED (30) 30    30    15    10
+        wrong replies mended (5)   0     1     2     2
+
+By the rule fixed beforehand (more right replies kept than A at p < 0.05,
+paired, and no more than one NEED lost, on both models) no wording is
+called better. B meets it on the 4B (11 gained, none lost, p = 0.001; no
+NEED lost) and not on the 9B (3 gained, none lost, p = 0.25).
+
+What the rows say beyond the rule:
+
+- A keeps 2 of 48 right replies. It is L6 again, now on cases the lab did
+  not write (the reviewer's 16 right pairs: 2 kept on the 9B, 0 on the 4B).
+- B is the only one that is worse than A on no count on either model: all
+  57 made-up numbers still come back as a NEED, 16 of 48 right replies
+  are kept, 1 of 7 wrong ones mended. On the 4B the reviewer's five
+  planet cases all come back with Lantern's function where the numbers
+  were typed (`=PLANET("Mars","escape")`), and all five are kept.
+- Take the NEED line away (E) and the 4B keeps half the made-up numbers
+  (15 of 30 answered NEED; the 9B 23 of 27).
+- Offer "a known constant" as a way out (C) and the 4B takes it for the
+  made-up numbers too: 10 of 30 answered NEED (`=RUNTIME(1737,60)` again).
+  The 9B can tell (27 of 27, and the most right replies kept, 8). It is
+  L7's lesson once more: the 4B writes the way out the message names. C
+  also drew the bare answer "=50" six times ("What is it?" answered as
+  asked).
+- The feared swap, a made-up number replaced by one of Lantern's functions
+  and the wrong sum kept: twice in 448 replies, both on the 4B, under E
+  and C; never under B.
+- What B still loses (32 of 48): a card's own figure (86164: none of 8
+  kept; the model answers "the question does not provide the sidereal
+  day"), the default 50 of the L-match functions (none of 6), and on the
+  9B the planets (none of 5: it asks for Mars's radius where the 4B writes
+  PLANET). Seven of the 448 replies quote the prompt's own rule, "Every
+  number in the = lines must come from the question (or a unit change)",
+  against a figure they themselves call standard (none under B).
+
+For (d), then: B can stand in for the message as it is with nothing lost
+on these 57 made-up numbers, and most of the gain on the 4B. The lab does
+not call it proved on the 9B. E and C are not for a small model. The next
+thing the lab would measure, if wanted: B with one more line that allows a
+figure a shown card states for this question, on the same cases.
+
+Limits: one run a model; one phrasing of each wording; 6 and 10 of the
+right cases are the models' own, the rest the reviewer's; the made-up
+cases are the lab's and the reviewer's, not a model's own slips (three
+are); half the reviewer's made-up cases are about RUNTIME. The per-request
+table is with the lab.
+
 
 ### L7. What Lantern's message offers last is what the small model writes (an edit row)
 
