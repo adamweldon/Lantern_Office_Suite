@@ -9,7 +9,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.54 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.55 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -213,7 +213,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.54",
+  version: "1.24.55",
   apps: {},
   order: []
 };
@@ -29160,7 +29160,8 @@ Lantern.RFB = (function () {
 // ===========================================================================
 // MODULE: AI_CHECKS - START
 // Depends: ASSIST_CORE (Lantern.assist.solve reads Lantern.assistChecks),
-//          ASSIST_CARDS (fixed numbers in recipe formulas) -- feature-detected
+//          ASSIST_CARDS (fixed numbers in recipe formulas),
+//          AI_SCI_NUMBERS (Lantern.aiSciNumbers), AI_NUMBER_FROM (Lantern.aiNumberFrom) -- feature-detected
 // Exports: Lantern.assistChecks (array of fn(question, exprText, run) -> reason
 //          or null); Lantern.aiChecks (numbersIn, unexplained, heights,
 //          heightAsRadius, unusedSteps, timeUnit, timesOne);
@@ -29206,6 +29207,7 @@ Lantern.RFB = (function () {
     var t = String(q || "").replace(/(\d),(\d{3})/g, "$1$2"), out = [], m, re = /\d+(?:\.\d+)?/g;
     while ((m = re.exec(t))) out.push(parseFloat(m[0]));
     String(q || "").toLowerCase().split(/[^a-z]+/).forEach(function (w) { if (WORDS[w] != null) out.push(WORDS[w]); });
+    try { if (typeof window.Lantern.aiSciNumbers === "function") window.Lantern.aiSciNumbers(String(q || "")).forEach(function (sp) { out.push(sp.value); }); } catch (e) { /* the plain numbers only */ }
     return out;
   }
   function cardNumbers() {
@@ -29542,9 +29544,10 @@ Lantern.RFB = (function () {
   // (1.24.44) what else Lantern itself put in front of the model with the question (the cells of the sheet a person has
   // open: AI_DOORS): Lantern.assistGiven = [fn(question) -> text]. Its numbers count as given, as a passage's do
   function alsoGiven(question) { var t = ""; (window.Lantern.assistGiven || []).forEach(function (fn) { try { var x = fn(question); if (x) t += " " + x; } catch (e) { /* that one only */ } }); return t; }
+  function fromSomewhere(x, question, expr, run) { try { return typeof window.Lantern.aiNumberFrom === "function" && !!window.Lantern.aiNumberFrom(x, question, expr, run); } catch (e) { return false; } }
   add("invented-input", function (question, expr, run, ctx) {
     var given = question + (ctx && ctx.sources ? " " + ctx.sources.map(function (s) { return s.text; }).join(" ") : "") + alsoGiven(question);
-    var u = inputs(question, expr, given);
+    var u = inputs(question, expr, given).filter(function (it) { return !fromSomewhere(parseFloat(it.arg), question, expr, run); });
     if (!u.length) return null;
     return u.slice(0, 2).map(function (x) { return x.fn + " is given " + x.arg + " for " + x.name; }).join(", and ") + ", which " + (u.length > 1 ? "are" : "is") +
       " not in the question; if the person did not give " + (u.length > 1 ? "them" : "it") + ", ask with NEED";
@@ -29847,7 +29850,7 @@ Lantern.RFB = (function () {
   add("number-not-in-question", function (question, expr, run, ctx) {
     // Numbers read from offline-library passages count as given (1.9.0).
     var given = question + (ctx && ctx.sources ? " " + ctx.sources.map(function (s) { return s.text; }).join(" ") : "") + alsoGiven(question);
-    var u = unexplained(given, expr);
+    var u = unexplained(given, expr).filter(function (x) { return !fromSomewhere(parseFloat(x), question, expr, run); });
     if (!u.length) return null;
     return "the formula uses " + u.join(", ") + ", which " + (u.length > 1 ? "are" : "is") +
       " not in the question" + (ctx && ctx.sources ? " or the passages" : "") + "; if the person did not give " + (u.length > 1 ? "them" : "it") + ", ask with NEED";
@@ -71799,6 +71802,84 @@ Lantern.RFB = (function () {
   window.Lantern.aiDoorAct = { guide: guide, build: build, look: look };
 })();
 // MODULE: AI_DOOR_ACT - END
+
+// MODULE: AI_DOOR_HEADER - START
+// Depends: AI_DOORS, AI_DOOR_READ, AI_DOOR_ACT
+// Exports: none
+// Boundary: The first line a door's guide shows is the open thing's own name (MAKE PDF EDIT: Pump manual.pdf), in the prompt and in the block asked for again; a handed line (the line is: ...) goes back without the door's list. Wraps the door actions' promptFor and fixHint and Lantern.chatNoBlock's entries; reads no block.
+(function () {
+  "use strict";
+  var L = window.Lantern;
+  if (!L || !L.aiDoors || typeof L.aiDoors.onAdd !== "function" || !L.aiActions) return;
+  var D = L.aiDoors;
+  var HOLD = "<what you are changing, in a few words>";
+  var LINE = /\bthe line is: /i;
+  var OLDLINE = /The line: |Its line is written: |the line is |put this line|write which one|write its number/;
+  // the name Lantern already shows of the open thing (the first quoted name of its description), or a plain fallback
+  function nameFor(d) {
+    var th = null, ds = null, m, name, r;
+    try { th = D.thing(d); } catch (e) { th = null; }
+    if (!th) return HOLD;
+    var fall = "changes to the " + d.thing;
+    try { ds = d.describe(th); } catch (e2) { ds = null; }
+    m = ds && ds[0] ? /\u201c([^\u201d\r\n]{1,80})\u201d/.exec(String(ds[0])) : null;
+    if (!m) return fall;
+    name = m[1];
+    if (/[<>]/.test(name)) return fall;
+    try {
+      if (L.aiDoorRead && typeof L.aiDoorRead.line === "function") {
+        r = L.aiDoorRead.line(d, name);
+        if (r && r.cmd && !r.problem) return fall;
+      }
+    } catch (e3) { /* the name stands */ }
+    return name;
+  }
+  function swap(text, d) {
+    var from = "MAKE " + d.kind + ": " + HOLD;
+    if (typeof text !== "string" || text.indexOf(from) < 0) return text;
+    return text.split(from).join("MAKE " + d.kind + ": " + nameFor(d));
+  }
+  function doorOfKind(kind) {
+    var hit = null;
+    try { D.list().forEach(function (d) { if (!hit && d.kind === kind) hit = d; }); } catch (e) { hit = null; }
+    return hit;
+  }
+  D.onAdd(function (d) {
+    var a = null;
+    L.aiActions.forEach(function (x) { if (!a && x && x.id === "door-" + d.id) a = x; });
+    if (!a || a.headerShown) return;
+    a.headerShown = true;
+    var pf = a.promptFor, fh = a.fixHint;
+    if (typeof pf === "function") {
+      a.promptFor = function (question) {
+        var ls = pf.apply(this, arguments);
+        if (Object.prototype.toString.call(ls) !== "[object Array]") return ls;
+        var want = "MAKE " + d.kind + ": " + HOLD, put = "MAKE " + d.kind + ": " + nameFor(d);
+        return ls.map(function (x) { return x === want ? put : x; });
+      };
+    }
+    if (typeof fh === "function") {
+      a.fixHint = function (b, made) {
+        var ps = (made && made.problems) || [];
+        if (ps.length && ps.every(function (p) { return LINE.test(p) || OLDLINE.test(p); })) return [];
+        return fh.apply(this, arguments);
+      };
+    }
+  });
+  var NB = L.chatNoBlock;
+  if (Object.prototype.toString.call(NB) === "[object Array]") {
+    NB.forEach(function (fn, i) {
+      if (typeof fn !== "function") return;
+      NB[i] = function () {
+        var r = fn.apply(this, arguments), d;
+        if (r && typeof r.prompt === "string" && r.kind && (d = doorOfKind(r.kind))) r.prompt = swap(r.prompt, d);
+        return r;
+      };
+    });
+  }
+})();
+// MODULE: AI_DOOR_HEADER - END
+
 // ===========================================================================
 // ===========================================================================
 // MODULE: AI_DOOR_VIDEO - START
@@ -72498,6 +72579,19 @@ Lantern.RFB = (function () {
 })();
 // MODULE: AI_DOOR_VIDEO_CMDS - END
 
+// MODULE: AI_DOOR_VIDEO_ABOUT - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Nothing. The Video door has no about() again; 1.24.55 tried saying when the film's last N seconds are and it is not here.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  /* 1.24.55 tried a line "The film's last N seconds are from A to B" for a question that puts words on the film's
+     last seconds. Two reviewers found it said where it should not be (31 of the second reviewer's 159 questions),
+     so it was taken out whole in round 3. Cases kept in tests/door_rows_video_end.js and the review fixtures. */
+})();
+// MODULE: AI_DOOR_VIDEO_ABOUT - END
+
 // MODULE: AI_DOOR_SHEET_CORE - START
 // Depends: AI_DOORS, SHEET
 // Exports: NONE
@@ -73058,7 +73152,7 @@ Lantern.RFB = (function () {
   if (!S || !S.col || !S.name || !S.values || !S.rows || !S.err || !S.rowsHave || !S.WAY || !S.C || !S.sortRefuse || !S.sortPre || !S.sortAim) return;
   var col = S.col, name = S.name, values = S.values, rows = S.rows, err = S.err, rowsHave = S.rowsHave, WAY = S.WAY,
       C = S.C;
-  C.push({ words: "sort", also: ["order"], line: "sort <cells> by <column letter>", means: "to put the rows of a range in order by one of its columns (add the word down for largest first)",
+  C.push({ words: "sort", also: ["order"], line: "sort <cells> by <column letter> <smallest first or largest first>", means: "to put the rows of a range in order by one of its columns, smallest first (A to Z for words) or largest first",
     fits: /\b(sort|order|alphabetical|largest|smallest|highest|lowest|dearest|cheapest|rank)\b/i, trail: /^(first|order)$/i,
     refuse: S.sortRefuse,
     pre: S.sortPre,
@@ -73142,7 +73236,7 @@ Lantern.RFB = (function () {
     parts.push(cur);
     if (bars && parts.length > 2 && !parts[0].replace(/\s/g, "") && !parts[parts.length - 1].replace(/\s/g, "")) parts = parts.slice(1, -1);
     return parts.map(function (x) { x = x.replace(/^\s+|\s+$/g, ""); return unq(L.aiDoorRead && L.aiDoorRead.typed ? L.aiDoorRead.typed(x) : x); }); }
-  C.push({ words: "insert row", again: true, pre: TOSHEET, also: ["add row before", "new row before", "insert a row", "insert new row", "insert a new row"], line: "insert row <row number> <its cells, split by | >", means: "to put a new row in before a row, with what its cells hold (the rows below move down and formulas follow)",
+  C.push({ words: "insert row", again: true, pre: TOSHEET, also: ["add row before", "new row before", "insert a row", "insert new row", "insert a new row"], line: "insert row <row number> <what each cell holds, split by | >", means: "to put a new row in before a row, with what its cells hold (the rows below move down and formulas follow)",
     fits: /\b(insert|above|before|between)\b.*\brow|\brow\b.*\b(insert|above|before|between)\b|\b(heading|title)\b.*\b(above|top)\b/i,
     args: [{ n: "row", t: "num", unitIsText: true, say: "the number of the row it goes before" }, { n: "value", t: "rest", opt: true, joins: /^(with|holding)$/i, say: "what the new row\u2019s cells hold, split by |" }],
     run: function (w, a) {
@@ -73163,7 +73257,7 @@ Lantern.RFB = (function () {
       if (miss.length) return "Put a new row in before the row shown as " + a.row + ", holding: " + rows(w.doc, { c0: c0, c1: c0 + vs.length - 1, r0: p, r1: p }, values(w.doc)).join("") + "; the rows from there moved down one. " + miss.join(" ");
       return "Put a new row in before the row shown as " + a.row + (list.length ? ", holding: " + rows(w.doc, { c0: c0, c1: c0 + vs.length - 1, r0: p, r1: p }, values(w.doc)).join("") + "; the rows from there moved down one." : ", empty; the rows from there moved down one. In the lines after this one, row " + a.row + " is the new row.");
     } });
-  C.push({ words: "add row", again: true, pre: TOSHEET, also: ["append row", "new row", "add a row", "add a new row"], line: "add row <its cells, split by | >", means: "to put a new row under the last one, with what its cells hold",
+  C.push({ words: "add row", again: true, pre: TOSHEET, also: ["append row", "new row", "add a row", "add a new row"], line: "add row <what each cell holds, split by | >", means: "to put a new row under the last one, with what its cells hold",
     fits: /\b(add|new|another|append|more)\b/i, args: [{ n: "value", t: "rest", joins: /^(with)$/i, say: "what the new row\u2019s cells hold, split by |" }],
     run: function (w, a) {
       var U = used(w.doc), r = U ? U.r1 + 1 : 0, c0 = U ? U.c0 : 0, vs = cellsOf(a.value), i;
@@ -89211,7 +89305,7 @@ Lantern.RFB = (function () {
 // ===========================================================================
 // ===========================================================================
 // MODULE: AI_NEED_GIVEN - START
-// Depends: AI_NEED_ANSWERS (wraps Lantern.aiNeedAnswer, or supplies it), ASSIST_CORE (reads Lantern.aiQuestionNumbers for its prompt) -- feature-detected
+// Depends: AI_NEED_ANSWERS (wraps Lantern.aiNeedAnswer, or supplies it), ASSIST_CORE (reads Lantern.aiQuestionNumbers for its prompt) -- feature-detected, AI_SCI_NUMBERS
 // Exports: Lantern.aiQuestionNumbers(question) -> ["470 ohm", "0.02 amps"]; Lantern.aiNeedGiven(need, question) -> text | null;
 //          Lantern.aiNeedAnswer answers such a NEED too
 // ===========================================================================
@@ -89240,18 +89334,38 @@ Lantern.RFB = (function () {
   // words that follow a number without being its unit
   var NOT_UNIT = /^(?:and|or|of|to|by|for|at|in|on|a|an|the|each|per|times|from|with|into|is|are|was|were|will|uses?|makes?|runs?|draws?|lays?|holds?|costs?|goes|works?|travels?|weighs?|needs?|has|have|had|more|less|than|if|when|how|what|which|that|then|but|so|it|they|we|you|my|your|his|her|their|our|can|do|does)$/i;
   // numbers(question) -> [{n, unit, text}]: each number with the word after it when that word can be its unit
+  var UNIT_AFTER = /^(?:[ \t]*(%|\u00b0[ \t]*[CFK]\b|[A-Za-z\u00b5\u03a9][A-Za-z\u00b5\u03a9\/-]*))?/;
+  function unitOf(w) { return w && (w === "A" || !NOT_UNIT.test(w)) ? w : ""; }
+  // a number written in scientific notation (2e30, 6 x 10^24) is one number, as AI_SCI_NUMBERS reads it (1.24.55):
+  // each such span is one item, and its characters are blanked so that no digit of it is read again
+  function spans(q) {
+    var f = window.Lantern && window.Lantern.aiSciNumbers, r = [];
+    if (typeof f !== "function") return r;
+    try { r = f(q) || []; } catch (e) { r = []; }
+    return r;
+  }
   function numbers(q) {
-    var out = [], re = /(\d[\d,]*(?:\.\d+)?)(?:[ \t]*(%|\u00b0[ \t]*[CFK]\b|[A-Za-z\u00b5\u03a9][A-Za-z\u00b5\u03a9\/-]*))?/g, m, seen = {};
+    var out = [], re = /(\d[\d,]*(?:\.\d+)?)(?:[ \t]*(%|\u00b0[ \t]*[CFK]\b|[A-Za-z\u00b5\u03a9][A-Za-z\u00b5\u03a9\/-]*))?/g, m, seen = {}, items = [], i;
     q = String(q || "");
+    var sp = spans(q);
+    for (i = 0; i < sp.length; i++) {
+      var w = UNIT_AFTER.exec(q.slice(sp[i].at + sp[i].len)), su = unitOf(w && w[1]);
+      items.push({ at: sp[i].at, n: sp[i].text, unit: su });
+      q = q.slice(0, sp[i].at) + new Array(sp[i].len + 1).join("#") + q.slice(sp[i].at + sp[i].len);
+    }
     while ((m = re.exec(q))) {
       if (m.index > 0 && /[A-Za-z_\x29]/.test(q.charAt(m.index - 1))) continue;   // part of a word: H2O, P1, Ca(OH)2
       // "5 A" is five amps; "5 a day" is not
-      var n = m[1].replace(/,(?=\d{3}\b)/g, "").replace(/,$/, ""), u = m[2] && (m[2] === "A" || !NOT_UNIT.test(m[2])) ? m[2] : "";
+      var n = m[1].replace(/,(?=\d{3}\b)/g, "").replace(/,$/, ""), u = unitOf(m[2]);
       if (q.charAt(m.index - 1) === "-" && (m.index < 2 || /[\s\x28]/.test(q.charAt(m.index - 2)))) n = "-" + n;
-      var text = n + (u ? (u === "%" ? "" : " ") + u : "");
+      items.push({ at: m.index, n: n, unit: u });
+    }
+    if (sp.length) items.sort(function (a, b) { return a.at - b.at; });
+    for (i = 0; i < items.length; i++) {
+      var x = items[i], text = x.n + (x.unit ? (x.unit === "%" ? "" : " ") + x.unit : "");
       if (seen[text]) continue;
       seen[text] = 1;
-      out.push({ n: n, unit: u, text: text });
+      out.push({ n: x.n, unit: x.unit, text: text });
     }
     return out;
   }
@@ -89315,6 +89429,218 @@ Lantern.RFB = (function () {
 })();
 // ===========================================================================
 // MODULE: AI_NEED_GIVEN - END
+
+// MODULE: AI_SCI_NUMBERS - START
+// Depends: none
+// Exports: NONE
+// Adds: Lantern.aiSciNumbers(text) -> [{at, len, text, value}]
+// Boundary: Lantern.aiSciNumbers(text) -> [{at, len, text, value}]: the spans of text that are one number in scientific notation (2e30 kg, 6.0E24, 1.5e-3, 6 x 10^24, 6\u00d710\u00b2\u2074), sorted, text normalised to the form the formula engine reads (6e24). Reads nothing.
+// ===========================================================================
+// One number, however it is written (1.24.55). A question that gives
+// "a body of 2e30 kg" or "6 x 10^24 kg" was read as "2 e" and "30", or
+// "6 x", "10" and "24 kg": the prompt's numbers line showed the pieces, and a
+// model that wrote 2e30 back was told the number was not in the question.
+// Two forms, tried in this order; a character one takes is not read again:
+//   times ten  6 x 10^24, 6\u00d710\u00b2\u2074, 1.6 x 10^-19 (x X * \u00d7 \u00b7 \u22c5)
+//   e          2e30 kg, 6.0E24, 2E+30 kg, -1.5e-3
+// What else each can be (rule 7): "a 2 x 4 board", "cut 3 x 10 m lengths"
+// have no ^ or superscript after the 10, and are not read; "#2e30ff",
+// "0x1e10", "B12e5", "2e30kg", "1,5e3" are glued to a letter, a digit, a #
+// or a decimal comma, and are not read either (2e30kg is a limit, said).
+// After review (round 2): ** is Markdown bold ("Buy **10** 25 kg"), never a
+// power. "Room 4E12", "Seat 12E4", "Apt 12E-3": an e-form with a whole
+// mantissa is read only with a unit after one space (2e30 kg). A form whose
+// times sign, or mantissa, was refused leaves the rest unread: no bare power
+// after x, times or "x (" ("2,5 x 10^3", "6 times 10^24", "6 x (10^24)"), no
+// e-form after x or times ("6 x 1e24") or after "digit space" ("1 000e3"), no
+// times ten after "digit space" ("1 000 x 10^3", "6.022 140 76 x 10^23").
+// Round 3 (a second review): a bare power of ten is not read ("see Table
+// 10\u00b2", "page 10^3", "10^10^10"); the times-ten form is on one line, and
+// not before a ^ (a tower); a value of 0 (1e-400) is dropped; a decimal
+// e-form is not read after release, version, firmware, build, section,
+// chapter, page, table, figure, note, v, ver, rev ("release 2.5e1 beta");
+// no e-form after a - that follows a letter or digit ("A-2e3 kg"). Known
+// limit: a label before a unit ("Seat 4E12 m row") is read as 4e12 m.
+// text is the form the formula engine reads: "6 x 10^24" -> "6e24",
+// "2E+30" -> "2e30"; value is parseFloat(text).
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var SUP = "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079";
+  var EXP = "10(?:\\^[ \\t]*\\(?[ \\t]*([+-]?\\d{1,3})[ \\t]*\\)?[ \\t]*|([\\u207a\\u207b]?[" + SUP + "]{1,3}))(?!\\d|\\.\\d)";
+  var FORMS = [
+    { re: new RegExp("(\\d+(?:\\.\\d+)?)[ \\t]*[xX\\u00d7*\\u00b7\\u22c5][ \\t]*" + EXP, "g"), sign: true, ten: true },
+    { re: /(\d+(?:\.\d+)?)[eE]([+-]?\d{1,3})(?![A-Za-z0-9_]|\.\d)/g, sign: true, e: true }
+  ];
+  var NAMEW = /(?:^|[^A-Za-z])(?:release|version|firmware|build|section|chapter|page|table|figure|note|v|ver|rev)$/i;
+  // a unit of measure after a whole-number e-form: symbols in their own case, words in any
+  var UNIT = /^ (?:(?:kg|g|mg|t|m|km|cm|mm|nm|s|ms|h|N|J|kJ|MJ|W|kW|MW|V|A|mA|C|F|H|Hz|kHz|MHz|GHz|K|Pa|kPa|mol|L|l|eV|T|ohms?)(?:[\/^\d]|(?![A-Za-z0-9_]))|(?:[Mm]et(?:er|re)s|[Kk]ilograms|[Gg]rams|[Ss]econds|[Jj]oules|[Ww]atts|[Nn]ewtons|[Cc]oulombs|[Ff]arads|[Hh]ertz|[Mm]oles|[Vv]olts|[Aa]mps|[Tt]onnes|[Ll]it(?:er|re)s|[Ll]ight-years|[Yy]ears)(?![A-Za-z0-9_-]))/;
+  function AI_SCI_NUMBERS_exp(sup) {
+    var neg = sup.charAt(0) === "\u207b", d = "", i;
+    for (i = 0; i < sup.length; i++) { var k = SUP.indexOf(sup.charAt(i)); if (k >= 0) d += k; }
+    return (neg ? "-" : "") + d;
+  }
+  // the index just after the last character before i that is not a space
+  function AI_SCI_NUMBERS_back(t, i) { while (i > 0 && /[ \t]/.test(t.charAt(i - 1))) i--; return i; }
+  // a times sign, or the word times, stands before i (spaces skipped)
+  function AI_SCI_NUMBERS_times(t, i) {
+    var j = AI_SCI_NUMBERS_back(t, i), c = t.charAt(j - 1);
+    if (!c) return false;
+    if ("*\u00d7\u00b7\u22c5".indexOf(c) >= 0) return true;
+    if ((c === "x" || c === "X") && !/[A-Za-z]/.test(t.charAt(j - 2))) return true;
+    return /(?:^|[^A-Za-z])times$/i.test(t.slice(Math.max(0, j - 6), j));
+  }
+  window.Lantern.aiSciNumbers = function (text) {
+    var t = String(text == null ? "" : text), taken = [], out = [], f, m, i;
+    for (f = 0; f < FORMS.length; f++) {
+      var F = FORMS[f];
+      F.re.lastIndex = 0;
+      while ((m = F.re.exec(t))) {
+        var at = m.index, end = at + m[0].length, mant = m[1];
+        var ex = F.e ? m[2] : (m[2] != null ? m[2] : AI_SCI_NUMBERS_exp(m[3] || ""));
+        F.re.lastIndex = at + 1;
+        // a - right before is the sign only at the start, or after a space or (
+        var sg = "";
+        if (F.sign && t.charAt(at - 1) === "-" && (at < 2 || /[\s\x28]/.test(t.charAt(at - 2)))) { sg = "-"; at--; }
+        var b = at > 0 ? t.charAt(at - 1) : "";
+        if (b && (/[A-Za-z0-9_.#^]/.test(b) || (b === "," && /\d/.test(t.charAt(at - 2))))) continue;
+        var pj = AI_SCI_NUMBERS_back(t, at), pc = t.charAt(pj - 1);
+        // digit, space: a number in groups (1 000 x 10^3, 1 000e3)
+        if ((F.ten || F.e) && /\d/.test(pc)) continue;
+        if (F.e && AI_SCI_NUMBERS_times(t, at)) continue;
+        if (F.e && mant.indexOf(".") < 0 && !UNIT.test(t.slice(end))) continue;
+        // round 3: a tower (6 x 10^2^3); a dash after a letter or digit (A-2e3); a decimal e-form after a name word (release 2.5e1)
+        if (F.ten && /^\s*\^/.test(t.slice(end))) continue;
+        if (F.e && b === "-" && /[A-Za-z0-9]/.test(t.charAt(at - 2))) continue;
+        if (F.e && mant.indexOf(".") >= 0 && NAMEW.test(t.slice(0, pj))) continue;
+        var clash = false;
+        for (i = at; i < end; i++) if (taken[i]) { clash = true; break; }
+        if (clash) continue;
+        var ed = /^([+-]?)0*(\d+)$/.exec(ex);
+        if (!ed) continue;
+        var s = sg + mant + "e" + (ed[1] === "-" ? "-" : "") + ed[2], v = parseFloat(s);
+        if (!isFinite(v) || v === 0) continue;
+        for (i = at; i < end; i++) taken[i] = 1;
+        F.re.lastIndex = end;
+        out.push({ at: at, len: end - at, text: s, value: v });
+      }
+    }
+    out.sort(function (a, b) { return a.at - b.at; });
+    return out;
+  };
+})();
+// ===========================================================================
+// MODULE: AI_SCI_NUMBERS - END
+
+// MODULE: AI_NUMBER_FROM - START
+// Depends: ASSIST_CORE, PLANET_DATA, AI_NEED_GIVEN
+// Exports: NONE
+// Boundary: Lantern.aiNumberFrom(x, question, expr, run) -> {kind: card, what} | null: where a number of a model's formula came from. Reads Lantern.assist.match, Lantern.planetData, Lantern.aiQuestionNumbers (feature-detected, at call time). Changes nothing.
+// One look (round 3): a fact a matched card states (no example; a hint's
+// "N <word>" not for two bodies, a multiple, the word after not, a number
+// 0.1 to 10 times N given; a Capitalised word in its own case), typed alone
+// as an argument of a function the card's own line names (not CONVERT), or
+// alone first in a CONVERT( that is such an argument. The default, line,
+// planet and element looks are out (a second review: 106 made-up numbers
+// past them). Where unsure, null; a throw is null.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var L = window.Lantern;
+  function has(q, w) { return new RegExp("\\b" + w + "\\b", "i").test(q); }
+  function named(q, w, cap) {
+    return new RegExp("\\b" + w + "\\b", cap ? "" : "i").test(q) && !new RegExp("(?:\\b(?:not|no|non|never)|n\\x27t)\\W+(?:\\w+\\W+){0,2}" + w + "\\b", "i").test(q);
+  }
+  function eq(a, b) { return Math.abs(a - b) <= Math.max(1e-9, Math.abs(b) * 1e-6); }
+  var MANY = /\b(?:times|twice|thrice|half|double|triple|quadruple|percent|fraction|quarter|third)\b|%/i;
+  // The question's own numbers (AI_NEED_GIVEN); null without the hook.
+  function qnums(q) {
+    if (typeof L.aiQuestionNumbers !== "function") return null;
+    return (L.aiQuestionNumbers(q) || []).map(function (t) { return parseFloat(t); }).filter(isFinite);
+  }
+  // The bodies of PLANET's table the question names (the Moon also as lunar).
+  function bodies(q) {
+    var B = L.planetData || {}, n = 0, k;
+    for (k in B) if (Object.prototype.hasOwnProperty.call(B, k) && (has(q, k) || (k === "moon" && has(q, "lunar")))) n++;
+    return n;
+  }
+  // examples out, to the end of the clause
+  function noEx(t) {
+    var re = /\b(e\.g\.|eg\.|for example|for instance|such as|like(?=\s*-?\d))/i, m, out = String(t || ""), rest, e;
+    while ((m = re.exec(out))) {
+      rest = out.slice(m.index + m[0].length);
+      e = /[;\x29]|\.(\s|$)/.exec(rest);
+      out = out.slice(0, m.index) + (e ? rest.slice(e.index) : "");
+    }
+    return out;
+  }
+  // facts: after "=" with words before; in a hint, N "for (the) <word>" or N <Word>
+  function facts(t, hint, q, qn) {
+    var re = /\d[\d,]*(\.\d+)?([eE][+-]?\d+)?/g, n, v, out = [], before, m, c;
+    while ((n = re.exec(t))) {
+      if (/[A-Za-z]/.test(t.charAt(n.index - 1))) continue;
+      v = parseFloat(n[0].replace(/,/g, ""));
+      if (!isFinite(v)) continue;
+      before = t.slice(0, n.index);
+      if ((m = /=\s*$/.exec(before))) {
+        c = before.slice(0, m.index).split(/[;:,\x28]|\.\s/).pop();
+        if (/[A-Za-z]/.test(c) && !/\d/.test(c)) { out.push(v); continue; }
+      }
+      if (hint && qn && (m = /^\s+(?:for\s+(?:the\s+)?([A-Za-z]+)|([A-Z][A-Za-z]*))/.exec(t.slice(n.index + n[0].length))) && named(q, m[1] || m[2], !m[1]) &&
+        !qn.some(function (g) { return Math.abs(g) >= Math.abs(v) / 10 && Math.abs(g) <= Math.abs(v) * 10 && !eq(g, v); })) out.push(v);
+    }
+    return out;
+  }
+  // Each call NAME(...) in expr: [NAME, [argument texts]].
+  function calls(expr) {
+    var re = /([A-Z][A-Z0-9_.]*)\s*\x28/g, m, out = [], i, d, a, as, ch;
+    while ((m = re.exec(expr))) {
+      for (i = re.lastIndex, d = 1, a = i, as = []; i < expr.length && d; i++) {
+        ch = expr.charAt(i);
+        if (ch === "\x22") { i = expr.indexOf("\x22", i + 1); if (i < 0) break; }
+        else if (ch === "\x28") d++;
+        else if ((ch === "\x29" && !--d) || (ch === "," && d === 1)) { as.push(expr.slice(a, i).trim()); a = i + 1; }
+      }
+      if (!d) out.push([m[1], as]);
+    }
+    return out;
+  }
+  function isX(t, x) { return /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(t) && eq(parseFloat(t), x); }
+  // x alone as an argument of a call of one of names, or alone first in a CONVERT( that is such an argument.
+  function used(x, e, names) {
+    return calls(e).some(function (c) {
+      return names.indexOf(c[0]) >= 0 && c[1].some(function (t) {
+        var k = /^CONVERT\s*\x28/.test(t) ? calls(t)[0] : null;
+        return isX(t, x) || !!(k && k[0] === "CONVERT" && t.charAt(t.length - 1) === "\x29" && k[1].length && isX(k[1][0], x));
+      });
+    });
+  }
+  function card(x, q, e) {
+    var cs = L.assist && typeof L.assist.match === "function" ? L.assist.match(q) || [] : [], qn = bodies(q) > 1 || MANY.test(q) ? null : qnums(q), i, j, s, f, names;
+    for (i = 0; i < cs.length; i++) {
+      names = calls(String(cs[i].compose || "")).map(function (c) { return c[0]; }).filter(function (n) { return n !== "CONVERT"; });
+      if (!names.length || !used(x, e, names)) continue;
+      f = facts(noEx(cs[i].pre), false, q, qn);
+      for (j = 0; j < (cs[i].slots || []).length; j++) {
+        s = cs[i].slots[j] || {};
+        facts(noEx(s.hint), true, q, qn).forEach(function (v) {
+          f.push(v);
+          if (s.unit === "km") f.push(v * 1000);
+          if (s.unit === "m") f.push(v / 1000);
+        });
+      }
+      for (j = 0; j < f.length; j++) if (Math.abs(x - f[j]) <= 1e-6 * Math.abs(f[j])) return { kind: "card", what: cs[i].id };
+    }
+    return null;
+  }
+  L.aiNumberFrom = function (x, question, expr, run) {
+    x = typeof x === "number" ? x : parseFloat(x);
+    if (!isFinite(x)) return null;
+    try { return card(x, String(question || ""), String(expr || "")); } catch (err) { return null; }
+  };
+})();
+// MODULE: AI_NUMBER_FROM - END
+
 // ===========================================================================
 // ===========================================================================
 // MODULE: AI_NEED_RECIPE - START
@@ -106045,9 +106371,11 @@ const PROMPT_CACHES = new WeakMap();
  * feed(tokens, keys, input, onProgress) reads a prompt and returns the scores after its last token, as prefill() does, reading
  * only what differs from the prompt it read before. keys: one per token, the id or an image token's key (visionPromptInput),
  * compared with the last prompt's; the runner goes back to its latest saved state at or before the first difference
- * (loadState; none: reset()) and reads on from there, saving states (saveState) on the way at the first difference itself
- * (where the part prompts share ends: Job 15b), at each mark, every PROMPT_CACHE_EVERY tokens and just before the last
- * token, as many as promptCachePlan keeps; the states it went back to and the first differences are kept first (hot).
+ * (loadState; none: reset()) and reads on from there, saving states (saveState) on the way at the first difference itself,
+ * at each mark, every PROMPT_CACHE_EVERY tokens and just before the last token, as many as promptCachePlan keeps: first the
+ * tail state (the opening of the prompt's last turn, where the next round of the conversation goes back to), then the parts
+ * (where a prompt parted from a different conversation, newest first). A state past the first difference is let go: the
+ * runner's K/V is by position and holds only the prompt read last.
  * input: visionPromptInput's
  * { rope, embeds, shift } or null; the rotary shift for the tokens written after is set. A runner without saveState is read from
  * the start each time; one reset by anything else since (its epoch() changed) keeps nothing. Throws, as llama-server words it,
@@ -106063,10 +106391,10 @@ function promptCacheFor(runner, opts = {}) {
 }
 function promptCacheMake(runner) {
   const can = !!(runner.saveState && runner.loadState);
-  let keys = [], cps = [], hot = [], epoch = -1;
+  let keys = [], cps = [], parts = [], end = -1, epoch = -1;
   const c = { mark: -1, max: 4, info: { reused: 0, fed: 0, saved: 0, kept: 0, max: 4 } };
   const free = (list) => { if (can) for (const s of list) runner.freeState(s); };
-  c.clear = () => { free(cps.map((x) => x.snap)); cps = []; keys = []; hot = []; };
+  c.clear = () => { free(cps.map((x) => x.snap)); cps = []; keys = []; parts = []; end = -1; };
   c.feed = async (tokens, tkeys, input = null, onProgress = null) => {
     const n = tokens.length;
     if (!n) throw new Error('The prompt is empty.');
@@ -106080,9 +106408,13 @@ function promptCacheMake(runner) {
     if (can) {
       for (let i = r + 1; i < n - 1; i++) if (i === common || tokens[i] === c.mark || i % PROMPT_CACHE_EVERY === 0) want.push(i);
       if (n - 1 > r) want.push(n - 1);
-      hot = [...new Set([common > r && common < n - 1 ? common : -1, r || -1, ...hot])].filter((p) => p > 0 && p <= common).slice(0, c.max);
+      if (common > 0 && common < end) parts.unshift(common);
+      parts = [...new Set(parts)].filter((p) => p > 0 && p <= common);
     }
-    const keep = new Set(promptCachePlan([...cps.map((x) => x.pos), ...want], c.max, hot));
+    let tail = n - 1;
+    for (let i = n - 2; i > 0; i--) if (tokens[i] === c.mark) { tail = i; break; }
+    const keep = new Set(promptCachePlan([...cps.map((x) => x.pos), ...want], c.max, parts, tail));
+    if (can) { parts = parts.filter((p) => keep.has(p)); end = tail; }
     if (from) runner.loadState(from.snap); else runner.reset();   // queued before any snapshot below is overwritten
     epoch = runner.epoch ? runner.epoch() : 0;
     cps = cps.filter((x) => drop(x, keep.has(x.pos)));
@@ -106114,13 +106446,13 @@ function promptCacheMake(runner) {
   return c;
 }
 /**
- * Which saved positions to keep, at most max (at least 2): always the last two (where the next turn starts again: the reply's
- * place and just before the prompt's end), then the hot ones in their order while there is room (Job 15b: where prompts
- * stopped matching and where the cache went back to, most recent first); of the rest, the one leaving the smallest stretch
+ * Which saved positions to keep, at most max (at least 2): with a tail given, the latest listed
+ * position at or before it (the tail state), else the last two; then the hot ones (the parts, newest first) while there is
+ * room; of the rest, the one leaving the smallest stretch
  * unsaved goes first, so the kept ones spread over the conversation. -> the kept positions, ascending.
  */
-function promptCachePlan(list, max, hot = []) {
-  const p = [...new Set(list)].sort((a, b) => a - b), m = Math.max(2, max), held = new Set(p.slice(-2));
+function promptCachePlan(list, max, hot = [], tail) {
+  const p = [...new Set(list)].sort((a, b) => a - b), m = Math.max(2, max), held = new Set(tail === undefined ? p.slice(-2) : p.filter((x) => x <= tail).slice(-1));
   for (const h of hot) if (held.size < m && p.includes(h)) held.add(h);
   while (p.length > m) {
     let best = -1, gap = Infinity;

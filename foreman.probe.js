@@ -8,6 +8,7 @@
 // split (1.24.50: the modules cut into parts answer as before); video_decode (1.24.50: the decoder's time limit);
 // one (1.24.48: Lantern.engineOne, never the built-in engine beside the kit's server or after it was set aside).
 // cards (1.24.54: the cards for one orbit's speed, escape from the surface, a trip's time); bench_rounds (1.24.54: Lantern.ai.lastTimings).
+// given (1.24.55: 2e30 read as one number; where a number of a formula came from).
 // Facts recorded are stable ones (names, counts, booleans); timings never.
 (async () => {
   const L = window.Lantern, out = { __fail: [] };
@@ -299,6 +300,15 @@
   await section('bench_rounds', async () => {
     const r = { lastTimings: 'lastTimings' in L.ai };
     held(r.lastTimings, 'Lantern.ai has no lastTimings');
+    return r;
+  });
+  // (1.24.55) given: scientific notation read as one number (order n1) and the look that says where a number came from (n2). Names and texts only.
+  await section('given', async () => {
+    const r = { sci: typeof L.aiSciNumbers === 'function' ? L.aiSciNumbers('a body of 2e30 kg').map((x) => x.text) : [],
+      shown: L.aiQuestionNumbers('A clock sits 10000 m from the centre of a body of 2e30 kg.').map((x) => String(x)),
+      from: typeof L.aiNumberFrom === 'function' ? ((L.aiNumberFrom(86164, 'How high is a geostationary satellite above the Earth?', '=SMAXIS(86164)', null) || {}).kind || null) : null };
+    held(r.shown.join('; ') === '10000 m; 2e30 kg', `the question's numbers are shown as ${r.shown.join('; ')}`);
+    held(r.from === 'card', `86164 in a geostationary question is said to come from ${r.from}`);
     return r;
   });
   return out;

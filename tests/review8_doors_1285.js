@@ -45,6 +45,22 @@ function norm(o) {
   });
   return JSON.stringify(x);
 }
+// 1.24.55: what the fixture says of an input is what its reviewer saw, in the words of 1.24.45. Two things were changed on purpose since,
+// and the expected reply is read through them, so the reviewers' own text stays as they wrote it:
+//   (2) the sort line is shown as "sort <cells> by <column letter> <smallest first or largest first>", so every send-back that quotes it ends so;
+//   (4) add row / insert row are shown as "<what each cell holds, split by | >" (was "<its cells, split by | >"), so send-backs quoting them end so.
+function since1255(w, c) {
+  if (!w || typeof w !== "object") return w;
+  var o = JSON.parse(JSON.stringify(w));
+  if (!o.problems) return w;
+  o.problems = o.problems.map(function (p) {
+    p = p.replace(/The line: sort <cells> by <column letter>$/, "The line: sort <cells> by <column letter> <smallest first or largest first>");
+    p = p.replace(/The line: add row <its cells, split by \| >$/, "The line: add row <what each cell holds, split by | >");
+    p = p.replace(/The line: insert row <row number> <its cells, split by \| >$/, "The line: insert row <row number> <what each cell holds, split by | >");
+    return p;
+  });
+  return o;
+}
 function key(o) { return JSON.stringify({ ok: o.ok, problems: o.problems, said: o.said, cells: o.cells || null, gap: o.gap || "", threw: o.threw }); }
 
 B.boot(process.argv[2]).then(function (X) {
@@ -71,7 +87,7 @@ B.boot(process.argv[2]).then(function (X) {
     var F = fixture(n + "_doors_1285.json"), by = { right: 0, wrong: 0, debatable: 0 }, off = [], wrongSame = [], rightChanged = [], handed = [], kept = 0, changed = 0;
     F.forEach(function (c) {
       by[c.verdict]++;
-      var want = c.now === "same" ? c.then : c.now, got = run(c);
+      var want = since1255(c.now === "same" ? c.then : c.now, c), got = run(c);
       if (key(got) !== key(want)) off.push([c.id, got, want]);
       var same = c.now === "same" || norm(c.then) === norm(c.now);
       if (c.verdict === "wrong") { if (KEEP[n][c.id]) kept++; else if (same) wrongSame.push(c.id); else changed++; }
@@ -80,7 +96,7 @@ B.boot(process.argv[2]).then(function (X) {
       if (c.verdict === "right" && same && CHANGED[n][c.id]) rightChanged.push("listed, but the same: " + c.id);
     });
     ok(n + ": " + COUNTS[n][0] + " inputs; the reviewer called " + COUNTS[n][1] + " right, " + COUNTS[n][2] + " wrong and " + COUNTS[n][3] + " debatable", F.length === COUNTS[n][0] && by.right === COUNTS[n][1] && by.wrong === COUNTS[n][2] && by.debatable === COUNTS[n][3], [F.length, by]);
-    ok(n + ": every input gives today what the fixture says of it", off.length === 0, off.slice(0, 3));
+    ok(n + ": every input gives today what the fixture says of it", off.length === 0, off.map(function (x) { return [x[0], x[1].problems, x[2].problems]; }));
     ok(n + ": every input called wrong is changed since, or kept with its reason (" + Object.keys(KEEP[n]).length + " kept)", wrongSame.length === 0 && kept === Object.keys(KEEP[n]).length && changed + kept === COUNTS[n][2], [wrongSame, kept, changed]);
     ok(n + ": no line is handed any more in a sort the reviewer called wrong, but for the kept ones", handed.length === 0, handed);
     ok(n + ": every input called right gives what it gave then, a change of words only, or what is listed with its reason (" + Object.keys(CHANGED[n]).length + ")", rightChanged.length === 0, rightChanged);

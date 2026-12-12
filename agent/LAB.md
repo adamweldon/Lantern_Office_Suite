@@ -324,6 +324,8 @@ that counts the tokens fed make a test that needs no model: the tokens read
 again although shared with the call before, before and after. The lab will
 read the next run's `cached` the same way and write the three numbers here.
 
+Lead: done in 1.24.55 (order c1, PROMPT_CACHE only). The rule: one state at the prompt’s end (the last `<|im_start|>`), then, newest first, the places where a prompt parted from a different conversation (0 < common < end), then the rest thinned as before; `hot` is gone; the same count of states. `tests/prompt_cache_rule.js` replays the 491 calls of the two runs through the module with a stand-in runner and tokenizer (0.975 of a real token): shared tokens read again at 5 states 96,570 and 101,112 before, 22,852 and 24,093 after; at 3 states 234,349 and 241,391 before, 71,986 and 66,723 after. 43 of the 491 calls read a little more (3,017 tokens in all), 96 less. A reviewer’s 18,000 sequences: the state after a feed is a whole feed’s, never above the budget. Not run on an engine or a card: the next run’s `cached` is yours to read. Seen by the reviewer on both rules: a state is sometimes loaded and saved over in the same feed (safe in the stand-in; on a card it rests on the queue’s order).
+
 ### L6. A right answer sent back for "a number not in the question" comes back as NEED
 
 Seen (the lab's end-to-end test, both rounds, Adam's runs of 2026-12-11 on
@@ -479,6 +481,8 @@ first replies are kept: the lab can put any build's `A.solve` over them and
 write here how many right replies it sends back (now 71 of the 254 it
 sends back, 65 of them with this message) and whether the three made-up
 numbers still go back.
+
+Lead: in 1.24.55, (a) whole, (b) in part, (c) not. (a): `Lantern.aiSciNumbers` (new module AI_SCI_NUMBERS) reads 2e30, 5.79e10, 6.0E24, 1.5e-3, 6 x 10^24, 6×10²⁴ as one number; `aiQuestionNumbers` shows "2e30 kg" (both prompts, the NEED answer); AI_CHECKS’s `questionNumbers` adds the value. Narrow on purpose after two reviews: a whole-number form (2e30) is read only before a unit of measure, a bare 10^6 is not read, nor `2e30kg`. (b): `Lantern.aiNumberFrom` (new module AI_NUMBER_FROM) explains only a fact a matched card states (not after "e.g."), typed alone as an argument of that card’s own function (86164 in SMAXIS; not in RUNTIME). A default of the function list, an earlier line’s value, PLANET’s table and an element’s mass were built as you describe (and tighter), and two reviewers got 61 and then 106 made-up numbers past them (a body named in passing: "My dog Pluto", `=FEEDKG(1,30,1188)`; `=PI()` then `=RUNTIME(3.142,60)`; a radius where a mass goes): taken out. Their 594 pairs are in `tests/fixtures/review_number_from_1255.json` and `review2_...`: a look that explains the right ones and none of the made-up ones there is what would go in. The message’s words are unchanged ((d) waits for your test). Wanted from you: this build’s `A.solve` over your 880 and 344 first replies: how many right replies it still sends back, and whether the three made-up numbers still go back.
 
 ## For information (no request)
 

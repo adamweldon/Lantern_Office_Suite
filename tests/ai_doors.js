@@ -106,8 +106,9 @@ B.boot(process.argv[2]).then(async function (X) {
   // ---- what the model is told ----------------------------------------------------------------------------------------
   var back = open("video"), qv = "Cut the first 3 seconds off my video and put the title Harvest Day on it";
   var pv = act.prompt(qv);
+  // 1.24.55 (change 1): with a thing open, the first line of the guide shows the open thing's own name (Harvest), not "<what you are changing, in a few words>"
   ok("Video: the model is told the clips with their numbers and seconds, that numbers stay, and the lines the question calls for",
-    /MAKE VIDEO EDIT: <what you are changing, in a few words>\n<one line for each change>\nEND/.test(pv) && /\n1 street\.mp4 0 to 8\n2 garden\.mp4 8 to 14\n3 market\.mp4 14 to 24\n/.test(pv) && /\ns1 song\.mp3 0 to 24\n/.test(pv) &&
+    /MAKE VIDEO EDIT: Harvest\n<one line for each change>\nEND/.test(pv) && /\n1 street\.mp4 0 to 8\n2 garden\.mp4 8 to 14\n3 market\.mp4 14 to 24\n/.test(pv) && /\ns1 song\.mp3 0 to 24\n/.test(pv) &&
     /Every clip number and every time in your lines means the film as it is in this list, whatever the lines before did: Lantern follows the changes\./.test(pv) && /\ntrim start <seconds>\n/.test(pv) && /\ntitle "<words>" at <time> for <seconds>\n/.test(pv) && /changes only when they tap Apply/.test(pv), pv);
   ok("Video: what stands above a line says what it does; nothing stands after a line to copy", pv.split("\n").filter(function (l) { return /^(cut|trim|keep|remove|move|split|speed|title|fade|dissolve|volume|mute) /.test(l); }).every(function (l) { return !/->|:|\(/.test(l.replace(/"<words>"/, "")); }), pv);
   ok("Video: the lines the question did not call for are there in one line, not as a list to copy", /Lantern can also carry out these here, if the change needs one: [^\n]*speed <clip> <per cent>[^\n]*mute <clip>/.test(pv) && !/\nspeed <clip> <per cent>\n/.test(pv));
@@ -292,7 +293,8 @@ B.boot(process.argv[2]).then(async function (X) {
   var qs = "Fill in the Cost column of my sheet as Qty times Price and put the total under it";
   function sb(lines, q) { return act.build(blk("SHEET EDIT", lines), q || qs); }
   var ps = act.prompt(qs);
-  ok("Sheets: the model is told each cell with its name, and is offered the change block and no new table", /A1 Item \| B1 Qty \| C1 Price \| D1 Cost\nA2 Bread \| B2 2 \| C2 1\.5\n/.test(ps) && /MAKE SHEET EDIT: </.test(ps) && !/MAKE SHEET: <title>/.test(ps) && /\nfill <cells> <formula for the first cell>\n/.test(ps) && /\ntotal <cells> in <cell>\n/.test(ps), ps);
+  // 1.24.55 (change 1): the first line of the guide shows the open sheet's own name (Shopping), not "<what you are changing, in a few words>"
+  ok("Sheets: the model is told each cell with its name, and is offered the change block and no new table", /A1 Item \| B1 Qty \| C1 Price \| D1 Cost\nA2 Bread \| B2 2 \| C2 1\.5\n/.test(ps) && /MAKE SHEET EDIT: Shopping\n/.test(ps) && !/MAKE SHEET: <title>/.test(ps) && /\nfill <cells> <formula for the first cell>\n/.test(ps) && /\ntotal <cells> in <cell>\n/.test(ps), ps);
   m = sb(["fill D2:D5 =B2*C2", "total D2:D5 in D6", "set A6 Total"]);
   ok("Sheets: a formula filled down has its cell names moved, and Sheets works every value out",
     m.ok && m.plan.cells.D3 === "=B3*C3" && m.plan.cells.D5 === "=B5*C5" && m.plan.cells.D6 === "=SUM(D2:D5)" && m.plan.values.D2 === 3 && Math.abs(m.plan.values.D4 - 3.6) < 1e-9 && Math.abs(m.plan.values.D6 - 14.6) < 1e-9 && m.plan.cells.A6 === "Total" &&

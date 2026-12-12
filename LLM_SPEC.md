@@ -700,6 +700,8 @@ calls; tool results; no generation prompt.
   last token, like prefill. keys are compared with the last fed prompt's; the runner restores its latest snapshot at or
   before the first difference (none: reset()), reads from there in chunks, and saves at each mark ('<|im_start|>'), every
   512 tokens and at n - 1 (just before the last token, so a repeat of the same prompt reads one token) the positions that
+  (From Lantern 1.24.55 the rule is: one state at the prompt's end, the last '<|im_start|>'; then, newest first, the places where a
+  prompt parted from a different conversation; then thinned as here. What follows is the rule as Job 15b built it.)
   promptCachePlan keeps: at most max (at least 2), always the last two; then the one whose removal leaves the smallest
   unsaved stretch goes first. Snapshots dropped are reused for new ones. The shift for written tokens is set at the end.
 - Only checkpoints are trusted: generation moves the recurrent state on (and run-ahead may compute past the stop), so the

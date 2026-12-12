@@ -34,6 +34,38 @@ KEEP["151:2:block:volume 3 clip 3.mp4 -6"] = R.NAMES;
 KEEP["380:4:block:stamp \"<words>\" on pages 1"] = R.HOLE;
 KEEP["456:3:block:delete page 3 and number pages"] = R.AND;
 KEEP["471:4:block:title \"<words>\" at 0 for 4"] = R.HOLE;
+// 1.24.55: four changes made on purpose to the Sheets door (see CHANGELOG 1.24.55); each moved only the words of a refusal, in the cases below.
+var R155_SORT = "the sort command is now shown as: sort <cells> by <column letter> <smallest first or largest first> (1.24.55, change 2), so a reply that quotes the line ends with the new text; nothing else in the reply moved";
+var R155_ROW = "add row and insert row are now shown as: add row <what each cell holds, split by | > (1.24.55, change 4); the reply that quotes the line ends with the new text";
+var R155_COPYSORT = "a block that copies the OLD shown line whole (sort <cells> by <column letter>) is no longer 'Lantern's own lines with the < > still there': it is refused at its first < > as put your own value where <cells> is, with the new shown line (1.24.55, change 2). Still a refusal, still the reviewer's want";
+var R155_COPYROW = "a block that copies the OLD placeholder (add row <its cells, split by | >) is no longer 'Lantern's own lines with the < > still there': it is refused at its first < > as put your own value where <its cells, split by | > is, with the new shown line (1.24.55, change 4). Still a refusal, still the reviewer's want";
+
+// 1.24.55: four changes made on purpose to the Sheets door (CHANGELOG 1.24.55); each moved only the words of a refusal, in the cases below.
+var R155_SORT = "the sort command is now shown as: sort <cells> by <column letter> <smallest first or largest first> (1.24.55, change 2), so a reply that quotes the line ends with the new text; nothing else in the reply moved";
+var R155_ROW = "add row and insert row are now shown as: add row <what each cell holds, split by | > (1.24.55, change 4); the reply that quotes the line ends with the new text";
+var R155_COPYSORT = "a block that copies the OLD shown line whole (sort <cells> by <column letter>) is no longer taken for Lantern's own lines with the < > still there: it is refused at its first < > as put your own value where <cells> is, with the new shown line (1.24.55, change 2). Still a refusal, still the reviewer's want";
+var R155_COPYROW = "a block that copies the OLD placeholder (add row <its cells, split by | >) is no longer taken for Lantern's own lines with the < > still there: it is refused at its first < > as put your own value where <its cells, split by | > is, with the new shown line (1.24.55, change 4). Still a refusal, still the reviewer's want";
+NOW["341:4:block:sort <cells> by <column letter>"] = ["refused: \u201csort <cells> by <column letter>\u201d: put your own value where <cells> is. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_COPYSORT];
+NOW["395:5:block:sort C"] = ["refused: \u201csort C\u201d: \u201cC\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["396:5:block:sort C"] = ["refused: \u201csort C\u201d: \u201cC\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["397:5:block:sort C"] = ["refused: \u201csort C\u201d: \u201cC\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["401:5:block:sort C"] = ["refused: \u201csort C\u201d: \u201cC\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["402:5:block:sort B"] = ["refused: \u201csort B\u201d: \u201cB\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["403:5:block:sort C"] = ["refused: \u201csort C\u201d: \u201cC\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["405:5:block:sort B down"] = ["refused: \u201csort B down\u201d: \u201cB\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["409:5:block:sort B"] = ["refused: \u201csort B\u201d: \u201cB\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["412:5:block:sort B"] = ["refused: \u201csort B\u201d: \u201cB\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["413:5:block:sort B"] = ["refused: \u201csort B\u201d: \u201cB\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["414:5:block:sort C"] = ["refused: \u201csort C\u201d: \u201cC\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["415:5:block:sort C"] = ["refused: \u201csort C\u201d: \u201cC\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["416:5:block:sort B"] = ["refused: \u201csort B\u201d: \u201cB\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["419:5:block:sort B"] = ["refused: \u201csort B\u201d: \u201cB\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["421:5:block:sort B"] = ["refused: \u201csort B\u201d: \u201cB\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["422:5:block:sort B"] = ["refused: \u201csort B\u201d: \u201cB\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["428:5:block:sort B"] = ["refused: \u201csort B\u201d: \u201cB\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["429:5:block:sort C"] = ["refused: \u201csort C\u201d: \u201cC\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["430:5:block:sort B"] = ["refused: \u201csort B\u201d: \u201cB\u201d is not the rows to sort, such as A2:D9. The line: sort <cells> by <column letter> <smallest first or largest first>", R155_SORT];
+NOW["472:4:block:add row <its cells, split by | >"] = ["refused: \u201cadd row <its cells, split by | >\u201d: put your own value where <its cells, split by | > is. The line: add row <what each cell holds, split by | >", R155_COPYROW];
 module.exports = { NOW: NOW, KEEP: KEEP, then: ["Lantern looked in the pages for the words of the question: \u201cwarranty\u201d is on page 12.",
 "Lantern looked in the pages for the words of the question: \u201cwiring\u201d is on page 5; \u201cdiagram\u201d is on page 5.",
 "Lantern looked in the pages for the words of the question: \u201ctimetable\u201d is on page 7.",
