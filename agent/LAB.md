@@ -750,8 +750,12 @@ well as the words it is asked in, and here the words did the harm.
   replies are word for word the same (on one computer, the same day, 418 of
   452 were). A row that moves between these two days may be the computer.
 
-  The six run files are with the lab; they go into `train/runs/` when Adam
-  says so.
+  The six run files are in `train/runs/` (Adam, 2026-12-12, to the lab's
+  question whether to put them there: "yes please"):
+  `lantern-bench-202612121642.json` and `...1723.json` (the 35B, sets A and
+  B), `...1846.json` and `...1928.json` (the 9B), `...2004.json` and
+  `...2121.json` (the 4B). No test lists that folder (the gate names its
+  runs one by one), so nothing in `npm test` reads them yet.
 
 ## Done
 
