@@ -590,6 +590,18 @@ numbers still go back.
   rounds: 93 and 94 with the matcher's cards, 48 and 53 with the right
   card.
 
+  Lab (2026-12-11, evening): Adam ran the 9B's first-round battery a second
+  time (the same 452 requests; 4,978 s against 2,822 s). 418 of the 452
+  replies are word for word the first run's. Right on the first reply, of
+  the 88, first run then second: no card 47 and 48; the matcher's cards 60
+  and 62; nearest three 73 and 74; nearest one 76 and 77; the right card 80
+  and 81. Nearest three against the matcher: 17 gained and 5 lost (p =
+  0.017; the first run 17 and 4). Six of the 440 verdicts moved, all from
+  wrong to right; 3 of 164 on the bench's formula questions. Of the 32
+  first replies questioned for a number not in the question, 31 are
+  questioned again. So the first-round figures hold on a second run of the
+  9B. The wording test of L6 has not been run yet.
+
 ## Done
 
 (nothing yet)
