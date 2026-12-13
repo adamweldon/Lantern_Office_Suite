@@ -9,6 +9,7 @@
 // one (1.24.48: Lantern.engineOne, never the built-in engine beside the kit's server or after it was set aside).
 // cards (1.24.54: the cards for one orbit's speed, escape from the surface, a trip's time); bench_rounds (1.24.54: Lantern.ai.lastTimings).
 // given (1.24.55: 2e30 read as one number; where a number of a formula came from).
+// messages (1.24.56: the words sent back for a number that is not in the question).
 // Facts recorded are stable ones (names, counts, booleans); timings never.
 (async () => {
   const L = window.Lantern, out = { __fail: [] };
@@ -309,6 +310,15 @@
       from: typeof L.aiNumberFrom === 'function' ? ((L.aiNumberFrom(86164, 'How high is a geostationary satellite above the Earth?', '=SMAXIS(86164)', null) || {}).kind || null) : null };
     held(r.shown.join('; ') === '10000 m; 2e30 kg', `the question's numbers are shown as ${r.shown.join('; ')}`);
     // (round 4) Lantern.aiNumberFrom explains nothing in 1.24.55: its one look was taken out after a third review; `from` records that (null)
+    return r;
+  });
+  // (1.24.56) messages: what Lantern sends back when it questions a formula only for a number that is not in the question (order q1): the lab's wording B. Texts only.
+  await section('messages', async () => {
+    const one = 'the formula uses 800, which is not in the question; if the person did not give it, ask with NEED';
+    const say = typeof L.aiQuestionSay === 'function' ? L.aiQuestionSay : () => undefined;
+    const r = { number: say([one]) || null, other: say(['=5*40 (200) is worked out but never used afterwards', one]) || null, passages: say([one], { sources: true }) || null };
+    held(r.number === "Lantern asks: the formula uses 800, which is not in the question. How do we know it is right? Work it out with Lantern's functions if you can.\nIf the question does not give a number you need, reply NEED: <what is missing>.\nOtherwise reply again with = lines and the ANSWER line only.", `a number not in the question is asked about as ${r.number}`);
+    held(r.other === null && r.passages === null, 'another doubt beside the number, or passages in front of the model, is given the new words');
     return r;
   });
   return out;

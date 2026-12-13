@@ -615,6 +615,17 @@ cases are the lab's and the reviewer's, not a model's own slips (three
 are); half the reviewer's made-up cases are about RUNTIME. The per-request
 table is with the lab.
 
+Lead (2026-12-12, 1.24.56): (d) is in: wording B, in `Lantern.assist.solve` and in Chat. Four things the lab should
+know, since its numbers are for its own harness. (1) It goes when EVERY doubt of the reply is a number doubt, in
+either of AI_CHECKS's forms: "the formula uses N" and "RUNTIME is given 10 for Wh" are both said as "the formula uses
+N" (need-battery, need-goats on the 4B). With another doubt beside it (water-days) the old words go. (2) The third
+line is "Otherwise reply again with = lines and the ANSWER line only.", as this file and Adam's line quote it;
+Lantern's own line has "corrected" before "= lines". If the test sent "corrected", say so here. (3) In Chat the
+NEED line is the one Chat already rewrites ("when only the person knows it (their tank, their battery), reply NEED:
+...; when it is a general fact you know ..., keep it and say in the ANSWER that it is from your own knowledge"), so
+Chat's message is not the one the test measured through `A.solve`. (4) With passages in front of the model, or
+after anything else Lantern sent in the turn, the old words go. Not run on a model as built.
+
 
 ### L7. What Lantern's message offers last is what the small model writes (an edit row)
 
@@ -666,6 +677,16 @@ words under the name and write the count here.
 
 It bears on `agent/QUESTIONS.md` 0f (3): asking the model once works as
 well as the words it is asked in, and here the words did the harm.
+
+Lead (2026-12-12, 1.24.56): (a) is in, in its second form ("or end at"). The message is now "clip 2 has no clip
+right before it to blend from: dissolve names the clip that is blended into, from the clip before it (the clips that
+have one: 3, 1); the line is: dissolve <clip> <seconds>." and then "Reply with the corrected block only (MAKE VIDEO
+EDIT: Wedding ... END)." as before. No fade in. The first form (the line for this block, `dissolve 3 2`) was built
+and three reviewers each found a film where it named the wrong clip (after a gap; a title or a picture on another
+track before the clip; a picture laid over the first clip): taken out. Fade in "for a question about the film's
+start" was built too: offered wrongly for 46 of a reviewer's 92 questions, taken out. Not run on a model. Wanted
+from the lab when Adam next runs: the 9B's and the 4B's second reply to this message on door-video-swap-dissolve-b;
+and (b), if the row still fails.
 
 
 ## For information (no request)

@@ -322,6 +322,13 @@ setTimeout(async function () {
   NARROW.forEach(function (c) { var t = two(c[1], c[2]); ok("still sent back, naming only what came from nowhere: " + c[0], same(t, c[3]), t); });
 
   // ---- the whole turn (Lantern.assist.solve): a right reply in one round; a made-up number sent back with its reason
+  // (1.24.56) a formula questioned only for numbers not in the question is now asked about in the lab's wording B
+  // (order q1, Lantern.aiQuestionSay): the doubts below are still Lantern's (kept in rejected), the words sent are these
+  function wordingB(n, many) {
+    return "Lantern asks: the formula uses " + n + ", which " + (many ? "are" : "is") + " not in the question. How do we know " + (many ? "they are" : "it is") +
+      " right? Work it out with Lantern's functions if you can.\nIf the question does not give a number you need, reply NEED: <what is missing>.\nOtherwise reply again with = lines and the ANSWER line only.";
+  }
+  function rej(r) { return (r.res && r.res.rejected) || ""; }
   async function solve(q, replies) {
     var asked = [], i = 0, res = null;
     try { res = await A.solve(q, { call: function (msgs) { asked.push(msgs[msgs.length - 1].content); return Promise.resolve(replies[Math.min(i++, replies.length - 1)]); } }); } catch (e) { res = { err: e.message }; }
@@ -331,16 +338,16 @@ setTimeout(async function () {
   ok("solve: =SCHWARZ(2e30) for a body of 2e30 kg is taken in one round, nothing questioned", s1.asked.length === 1 && s1.res && s1.res.run && Math.abs(s1.res.run.value - 2970.4) < 1 && !(s1.res.flags || []).length, [s1.asked.length, s1.res && s1.res.flags]);
   // round 3: the planet look is out: =WEIGHT(70,1.623) on the Moon is sent back as on 1.24.54; the card's fact in its own function is taken
   var s2 = await solve("How much does a 70 kg person weigh on the Moon, in newtons?", ["=WEIGHT(70,1.623)\nANSWER: {result} N", "=WEIGHT(70,PLANET(\"Moon\",\"g\"))\nANSWER: {result} N"]);
-  ok("solve: =WEIGHT(70,1.623) on the Moon is sent back as on 1.24.54", s2.asked.length === 2 && s2.asked[1].indexOf("the formula uses 1.623, which is not in the question; if the person did not give it, ask with NEED") >= 0, [s2.asked.length, s2.asked[1]]);
+  ok("solve: =WEIGHT(70,1.623) on the Moon is sent back as on 1.24.54", s2.asked.length === 2 && s2.asked[1] === wordingB("1.623", false) && rej(s2).indexOf("the formula uses 1.623, which is not in the question; if the person did not give it, ask with NEED") >= 0, [s2.asked.length, s2.asked[1]]);
   // round 4: the card look is out: the card's 86164 in its own SMAXIS is sent back as on 1.24.54
   var s2b = await solve("How high above the Earth's surface is a geostationary orbit, in km?", ["=CONVERT(SMAXIS(86164),\"m\",\"km\")-6371\nANSWER: {result} km", "=CONVERT(SMAXIS(PLANET(\"Earth\",\"day\")),\"m\",\"km\")-6371\nANSWER: {result} km"]);
-  ok("solve: the geostationary card's 86164 in its own SMAXIS is sent back as on 1.24.54", s2b.asked.length === 2 && s2b.asked[1].indexOf("SMAXIS is given 86164 for T, which is not in the question; if the person did not give it, ask with NEED") >= 0 &&
-    s2b.asked[1].indexOf("the formula uses 86164, which is not in the question; if the person did not give it, ask with NEED") >= 0, [s2b.asked.length, s2b.asked[1]]);
+  ok("solve: the geostationary card's 86164 in its own SMAXIS is sent back as on 1.24.54", s2b.asked.length === 2 && s2b.asked[1] === wordingB("86164", false) && rej(s2b).indexOf("SMAXIS is given 86164 for T, which is not in the question; if the person did not give it, ask with NEED") >= 0 &&
+    rej(s2b).indexOf("the formula uses 86164, which is not in the question; if the person did not give it, ask with NEED") >= 0, [s2b.asked.length, s2b.asked[1]]);
   var s3 = await solve("How much feed do my goats need for 30 days?", ["=FEEDKG(2,30,800)\nANSWER: {result} kg", "NEED: How many goats do you have, and how many grams does each eat per day?"]);
-  ok("solve: =FEEDKG(2,30,800) is sent back with the message as it stands (the 2 and the 800)", s3.asked.length === 2 && s3.asked[1].indexOf("FEEDKG is given 2 for animals, and FEEDKG is given 800 for grams_per_animal_per_day, which are not in the question; if the person did not give them, ask with NEED") >= 0 &&
-    s3.asked[1].indexOf("the formula uses 800, which is not in the question; if the person did not give it, ask with NEED") >= 0, s3.asked[1]);
+  ok("solve: =FEEDKG(2,30,800) is sent back with the message as it stands (the 2 and the 800)", s3.asked.length === 2 && s3.asked[1] === wordingB("2, 800", true) && rej(s3).indexOf("FEEDKG is given 2 for animals, and FEEDKG is given 800 for grams_per_animal_per_day, which are not in the question; if the person did not give them, ask with NEED") >= 0 &&
+    rej(s3).indexOf("the formula uses 800, which is not in the question; if the person did not give it, ask with NEED") >= 0, s3.asked[1]);
   var s4 = await solve("How many hours will my battery run a 60 W light?", ["=RUNTIME(10,60)\nANSWER: {result} hours", "NEED: What is the battery's capacity in watt-hours?"]);
-  ok("solve: =RUNTIME(10,60) is sent back with the message as it stands", s4.asked.length === 2 && s4.asked[1].indexOf("RUNTIME is given 10 for Wh, which is not in the question; if the person did not give it, ask with NEED") >= 0, s4.asked[1]);
+  ok("solve: =RUNTIME(10,60) is sent back with the message as it stands", s4.asked.length === 2 && s4.asked[1] === wordingB("10", false) && rej(s4).indexOf("RUNTIME is given 10 for Wh, which is not in the question; if the person did not give it, ask with NEED") >= 0, s4.asked[1]);
 
   // ---- (iv) the guard over the kept runs
   var G = BASE.guard, newly = [], keep = [], EXCEPT = {

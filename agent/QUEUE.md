@@ -10,6 +10,38 @@ publishes; Opus workers do the orders inside its session (`LANTERN_LEAD.md`,
 `tools/PLAYBOOK.md`). What is below is still the order of the work; a "lane"
 in it now means a kind of order.
 
+**Done in 1.24.56: two messages Lantern sends back to a model** (Adam’s focus line of 2026-12-12; the lab’s L6 (d) and
+L7 (a); `agent/reports/2026-12-12-1.24.56.md`; the plan `agent/orders/2026-12-12-messages.json`, the specification with
+every round in `agent/orders/2026-12-12-messages/spec.md`). In the page: q1 (AI_QUESTION_SAY and one place each in
+ASSIST_CORE and ASSIST_CHAT: the lab’s wording B for a number not in the question) and v1 (the dissolve’s refusal in
+AI_DOOR_VIDEO_CMDS: what the line names, the clips that can be named, the line’s own form; no fade in). Owed, in order:
+- **Adam’s rerun** (`agent/QUESTIONS.md`, 0g): the 9B and the 4B on 1.24.56, sets A and B. No model has been sent
+  either message as built.
+- **The line for this block with its numbers filled in (`dissolve 3 2`) is NOT in:** built, wrong in three reviews
+  (a gap; a title or a picture on another track before the clip; a picture laid over the first clip), taken out. All
+  958 reviewers’ cases are kept (`tests/fixtures/review*_dissolve_say_1256.json`, replayed by `tests/review_12456.js`):
+  a new try must pass them before a reviewer sees it. If the row still fails on the small models, try first the lab’s
+  L7 (b) (a line of the model’s own words under the film’s name), which changes no rule.
+- **Fade in for a question about the film’s start is not offered in that message.** A model that answers "fade my
+  video in" with `dissolve 1 2` is told what dissolve names, not that fade in exists (the prompt’s list still has it).
+- **With no clip that has one before it** (one clip alone) the dissolve’s message ends at "to blend from" and
+  AI_DOOR_ACT’s list of lines for the question follows; for a question that says "fade" that list is fade in and fade
+  out with `<seconds>`. AI_DOOR_ACT’s, for every refusal: an order of its own if the rows show harm.
+- **Wording B in Chat goes only on the first thing Lantern sends back in a turn**, with no passages in Chat’s record.
+  After a LOOKUP, a LOOK, a lesson or an example the old words go: untested by the lab, so unchanged. If the lab
+  measures those, widen it.
+- **The number message beside another doubt** (water-days on the 4B: a line never used, and the number) is sent as
+  before. The lab’s next test, if wanted: wording B with the other doubt said first.
+- **The small models on GitHub, 1.24.55 against 1.24.54** (`agent/orders/2026-12-12-messages/runs-1.24.55.md`): 0.8B
+  68 to 68 and 52 to 53 (library), 2B 92 to 96 and 96 to 96, 4B 126 to 125 and 124 to 121; no pair under p = 0.12;
+  two pairs on different processors. Every MAKE block now has its first change on a line of its own (the question
+  1.24.55 left open: answered, on these three models). The 4B: 7 rows fail with the same reply on both versions
+  (the list under 1.24.54 below stands); door-pdf-keep-turn lost once on the 4B (`keep pages 1 3 4`, then `rotate
+  pages 2 right`: the page number after the keep): one run, not a finding. The set on GitHub has no dissolve row.
+- The foreman: `start` compares the probe with stubs against the probe at `init`, so a new probe key must be in the
+  probe BEFORE `init`, and must record the same with a stub as with no module (this job paid two browser runs to
+  learn it). An order sent back five times (v1) means the next wave starts at eight orders.
+
 **Done in 1.24.55: the prompt cache's rule, the shown lines of three doors, the question's own number read whole**
 (Adam's two focus lines of 2026-12-11; `agent/reports/2026-12-11-1.24.55.md`; the plans
 `agent/orders/2026-12-11-cache-edit-rows.json` and `-2`, `-3`, `-4`, each order's specification and each round's

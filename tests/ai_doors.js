@@ -198,7 +198,9 @@ B.boot(process.argv[2]).then(async function (X) {
   m = vb(["dissolve 2 1", "fade in 1.5", "volume s1 -12", "volume 2 6", "mute 3"]);
   ok("Video: dissolve, fade in, volume and mute", m.ok && m.plan.clips[1].dissolve === 1 && m.plan.clips[0].fadeIn === 1.5 && m.plan.sounds[0].vol === -12 && m.plan.clips[1].sound[0].vol === 6 && m.plan.clips[2].sound[0].on === false && m.plan.clips[0].sound[0].on === true, m.plan);
   m = vb(["dissolve 1 1"]);
-  ok("Video: a blend into the first clip is refused with the clips that have one before them and the line for the start", !m.ok && /clip 1 has no clip right before it to blend from \(the clips that have one: 2, 3\); for the start of the film the line is fade in <seconds>/.test(m.problems[0]), m.problems);
+  // (1.24.56, the lab's L7: the refusal now says what dissolve names and ends on the line's own form after "the line is: ",
+  // in place of "fade in <seconds>", which the 9B and the 4B wrote as "fade in 2 2"; no clip is chosen for the model)
+  ok("Video: a blend into the first clip is refused with what dissolve names, the clips that have one before them and the line's own form, and no fade in", !m.ok && /clip 1 has no clip right before it to blend from: dissolve names the clip that is blended into, from the clip before it \(the clips that have one: 2, 3\); the line is: dissolve <clip> <seconds>$/.test(m.problems[0]) && !/fade in/.test(m.problems[0]), m.problems);
   var bads = [[["cut 20 30"], /the film is 24 seconds long, so 30 is past its end/], [["remove 7"], /there is no clip 7 in the film: it has 1 street\.mp4, 2 garden\.mp4, 3 market\.mp4, s1 song\.mp3/],
     [["speed 2 5"], /a speed is 10 to 1000 per cent/], [["move 2 to 9"], /there are 3 picture clips on its track, so a place is 1 to 3/], [["move 2 to 2"], /clip 2 is in place 2 already/], [["trim start 24"], /that would take the whole film out/], [["cut 0 24"], /that would take the whole film out/],
     [["trim end 30"], /take off fewer seconds/], [["volume s1 40"], /a volume is -60 to 12 decibels/],

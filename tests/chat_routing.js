@@ -301,17 +301,20 @@ function good(last) {
   var asked9 = [];
   script = function (last) {
     asked9.push(last);
-    if (/Lantern questioned that/.test(last)) return "NEED: How many amp-hours is your battery?";
+    // (1.24.56) a number not in the question is now asked about in the lab's wording B ("Lantern asks: ..."): the stand-in answers to either
+    if (/Lantern questioned that|Lantern asks:/.test(last)) return "NEED: How many amp-hours is your battery?";
     if (/steel plate/.test(last)) return "=2*1.5*0.01*7850\nANSWER: The plate weighs about {result} kg. From my own knowledge: steel is about 7850 kg per cubic metre.";
     if (/my battery/.test(last)) return "=75*12.8/60\nANSWER: About {result} hours. From my own knowledge: a typical battery is 75 Ah at 12.8 V.";
     return "ANSWER: ok";
   };
+  // (1.24.56) "not questioned" now also means not asked in the lab's wording B ("Lantern asks: ...")
   var r9e = await C.turn([], "How much does a steel plate 2 m by 1.5 m by 10 mm weigh?", {}, {});
-  ok("a general fact it knows (steel's density), said: computed, not questioned, labelled", Math.abs(r9e.value - 235.5) < 1e-9 && !asked9.some(function (x) { return /Lantern questioned that/.test(x); }) &&
+  ok("a general fact it knows (steel's density), said: computed, not questioned, labelled", Math.abs(r9e.value - 235.5) < 1e-9 && !asked9.some(function (x) { return /Lantern questioned that|Lantern asks:/.test(x); }) &&
     r9e.notes.some(function (n) { return /From the AI’s own knowledge/.test(n); }) && !r9e.notes.some(function (n) { return /computed nothing/.test(n); }), { v: r9e.value, notes: r9e.notes });
   asked9 = [];
   var r9f = await C.turn([], "How long will my battery last running a 60 W lamp?", {}, {});
-  var q9 = asked9.filter(function (x) { return /Lantern questioned that/.test(x); })[0] || "";
+  // (1.24.56) the doubt here is only the number not in the question, so it is sent in the lab's wording B ("Lantern asks: ...")
+  var q9 = asked9.filter(function (x) { return /Lantern questioned that|Lantern asks:/.test(x); })[0] || "";
   ok("a value only the person knows (their battery) is still questioned, with the person/general choice spelled out", /the formula uses 75, 12\.8/.test(q9) &&
     /when only the person knows it \x28their tank, their battery\x29, reply NEED/.test(q9) && /NEED/.test(r9f.final), q9);
   ok("the library check: an answer from the AI's own knowledge claims nothing from the passages", L.libraryVerify("ANSWER: From my own knowledge: it is 42.", [{ n: 1, text: "x" }], "q").declined &&

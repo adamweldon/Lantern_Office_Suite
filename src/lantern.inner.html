@@ -9,7 +9,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.55 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.56 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -213,7 +213,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.55",
+  version: "1.24.56",
   apps: {},
   order: []
 };
@@ -21043,7 +21043,8 @@ Lantern.RFB = (function () {
         "\nOtherwise reply again with corrected = lines and the ANSWER line only.";
     out.prev = text;
     msgs.push({ role: "assistant", content: text });
-    msgs.push({ role: "user", content: why + how });
+    var qsay = null; if (out.kind === "questioned" && typeof window.Lantern.aiQuestionSay === "function") { try { qsay = window.Lantern.aiQuestionSay(flags.slice(), { sources: !!out.sources }); } catch (e) { qsay = null; } }   // (1.24.56) the lab's wording B for a number not in the question
+    msgs.push({ role: "user", content: typeof qsay === "string" && qsay ? qsay : why + how });
     var text2 = relabel(await turn()), p2 = A.parseReply(text2), run2 = A.run(p2.exprText);
     out.second = text2;
     var keep = run2.value != null || (p2.need && !p2.exprText) || (out.sources && p2.answer && !p2.exprText);
@@ -22590,7 +22591,13 @@ Lantern.RFB = (function () {
         if (doubts.length && !questioned) {   // one more turn with Lantern's reason (as Assist does)
           questioned = true;
           note("Lantern questioned this: " + doubts.join("; ") + ". Asking the AI again\u2026");
-          msgs.push({ role: "user", content: "Lantern questioned that: " + doubts.join("; ") +
+          // (1.24.56) the lab's wording B for a number not in the question, measured only on the question and the model's reply: the old words once
+          // passages or the catalog were given (Chat's record), once Lantern has sent anything after this turn's question (msgs.asked marks the
+          // person's), or where an earlier message not marked as the person's holds passages trimHistory keeps (P.PASSRE; history with no msgs.seen)
+          var qsa = msgs.asked || [], qsi = msgs.lastIndexOf(qsa[qsa.length - 1]), qsay = null;
+          if (typeof window.Lantern.aiQuestionSay === "function") { try { qsay = window.Lantern.aiQuestionSay(doubts.slice(), { sources: !!sources || seen.length > 0 || !!rec.catalog || qsi < 0 ||
+            msgs.some(function (m, k) { return m.role === "user" && (k > qsi || (k < qsi && qsa.indexOf(m) < 0 && (!P.PASSRE || P.PASSRE.test(P.textOf(m.content))))); }) }); } catch (e) { qsay = null; } }
+          msgs.push({ role: "user", content: typeof qsay === "string" && qsay ? qsay : "Lantern questioned that: " + doubts.join("; ") +
             ".\nIf the question does not give a number you need, reply NEED: <what is missing>.\nOtherwise reply again with corrected = lines and the ANSWER line only." });
           continue;
         }
@@ -72530,8 +72537,10 @@ Lantern.RFB = (function () {
       var S = V().seq, hit = one(DV.find(w, a.clip), "blend into"), c = hit.c, d = F(w, a.secs);
       var prev = hit.t.clips.filter(function (x) { return x.start + x.dur === c.start; })[0];
       if (hit.kind !== "clip" || !prev) {
-        var can = DV.items(w).pics.filter(function (x) { return x.c.lab && x.t.clips.some(function (y) { return y.start + y.dur === x.c.start; }); }).map(function (x) { return x.c.lab; });
-        throw new Error(ref(hit) + " has no clip right before it to blend from" + (can.length ? " (the clips that have one: " + can.join(", ") + ")" : "") + "; for the start of the film the line is fade in <seconds>");
+        // (1.24.56; agent/LAB.md, L7: what the message offers last is what a small model writes, and "fade in <seconds>"
+        // came back as "fade in 2 2". No clip is chosen for the model: three reviews found a film where it was the wrong one)
+        var can = DV.items(w).pics.filter(function (x) { return x.c.lab && x.t.clips.some(function (y) { return y.start + y.dur === x.c.start; }); }).map(function (x) { return x.c.lab; }).filter(function (lb, k, all) { return all.indexOf(lb) === k; });
+        throw new Error(ref(hit) + " has no clip right before it to blend from" + (can.length ? ": dissolve names the clip that is blended into, from the clip before it (the clips that have one: " + can.join(", ") + "); the line is: dissolve <clip> <seconds>" : ""));
       }
       if (!(d >= 1) || d > 2 * Math.min(prev.dur, c.dur)) throw new Error("the blend can take at most " + ss(DV.secs(w.seq, 2 * Math.min(prev.dur, c.dur))) + " here (twice the shorter clip)");
       c.tin = { type: "crossDissolve", dur: d, align: "center" };
@@ -89562,6 +89571,63 @@ Lantern.RFB = (function () {
   };
 })();
 // MODULE: AI_NUMBER_FROM - END
+
+// MODULE: AI_QUESTION_SAY - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.aiQuestionSay(doubts, opts) -> the whole message to send back to the model when every doubt of a formula is a number that is not in the question (the lab's wording B), or null for the caller's own message. opts.sources: passages are in front of the model (then null). Reads the doubts' text only; changes nothing; never throws.
+// (1.24.56) In the lab's test on 1.24.55 (the 9B and the 4B, 448 requests) the old words ("Lantern questioned that:
+// ... ask with NEED") kept 2 of 48 right replies: the model asked with NEED for the number it had just used. The lab's
+// wording B kept 16 of 48, and every made-up number still came back as a NEED (agent/LAB.md, L6 (d); Adam,
+// 2026-12-12). A doubt is read whole, as AI_CHECKS writes it, or the caller sends what it always sent.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var NUM = "-?\\d+(?:\\.\\d+)?(?:e[+-]?\\d+)?";
+  var TAIL = /^([\s\S]+), which (is|are) not in the question; if the person did not give (it|them), ask with NEED$/;
+  var USES = new RegExp("^the formula uses (" + NUM + "(?:, " + NUM + ")*)$");
+  var GIVEN = new RegExp("^[A-Za-z_][A-Za-z0-9_.]* is given (" + NUM + ") for [^,;]+$");
+  // one doubt -> its numbers in order, or null when it is not one of the two reasons, read whole
+  function aiQuestionSayNumbers(d) {
+    if (typeof d !== "string") return null;
+    var m = TAIL.exec(d), body, many, out = [], parts, i, g, u;
+    if (!m) return null;
+    body = m[1]; many = m[2] === "are";
+    if ((m[3] === "them") !== many) return null;
+    u = USES.exec(body);
+    if (u) out = u[1].split(", ");
+    else {
+      parts = body.split(", and ");
+      for (i = 0; i < parts.length; i++) {
+        g = GIVEN.exec(parts[i]);
+        if (!g) return null;
+        out.push(g[1]);
+      }
+    }
+    if ((out.length > 1) !== many) return null;
+    return out;
+  }
+  window.Lantern.aiQuestionSay = function (doubts, opts) {
+    try {
+      if (opts && opts.sources) return null;
+      if (Object.prototype.toString.call(doubts) !== "[object Array]" || !doubts.length) return null;
+      var nums = [], i, j, n;
+      for (i = 0; i < doubts.length; i++) {
+        n = aiQuestionSayNumbers(doubts[i]);
+        if (!n) return null;
+        for (j = 0; j < n.length; j++) if (nums.indexOf(n[j]) < 0) nums.push(n[j]);
+      }
+      if (!nums.length) return null;
+      var many = nums.length > 1;
+      return "Lantern asks: the formula uses " + nums.join(", ") + ", which " + (many ? "are" : "is") +
+        " not in the question. How do we know " + (many ? "they are" : "it is") + " right? Work it out with Lantern's functions if you can." +
+        "\nIf the question does not give a number you need, reply NEED: <what is missing>." +
+        "\nOtherwise reply again with = lines and the ANSWER line only.";
+    } catch (e) { return null; }
+  };
+})();
+// MODULE: AI_QUESTION_SAY - END
+
 
 // ===========================================================================
 // ===========================================================================

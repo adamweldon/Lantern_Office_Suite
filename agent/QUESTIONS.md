@@ -3,6 +3,18 @@
 Only what he alone can answer. Newest first. Remove a question when he has
 answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
 
+0g. **1.24.56 (2026-12-12, the scheduled run): one run, one choice of words.** (1) Run sets A and B on the 9B and the
+   4B with 1.24.56 on the built-in engine and attach the files (the lab reads them). Two things to see: whether
+   `door-video-swap-dissolve-b` now passes on both (the message no longer offers fade in), and what the models answer
+   where Lantern asks "How do we know it is right?" about a number (on 1.24.55 that message went out three times in
+   six runs, all to the 4B). (2) The closing line under the new question reads "Otherwise reply again with = lines and
+   the ANSWER line only." Your focus line and the lab’s file give it so; Lantern’s line everywhere else says
+   "corrected = lines". If the lab’s test sent it with "corrected", say so and it is one word to put back.
+   (3) For the dissolve, Lantern could have written the whole line for the model (`dissolve 3 2`). Three reviewers each
+   found a film where that line blended the wrong clips, so it is not in: the message says what the line names and
+   lets the model choose. If the 9B and the 4B still fail the row, the next thing to try is the lab’s (b): a line of
+   the model’s own words under the film’s name.
+
 0f. **1.24.55 (2026-12-11, the scheduled run): one run, two looks.** (1) Run set A and the whole of set B on the 9B
    with 1.24.55 on the built-in engine and attach the files. Two things to see in them: whether a set takes fewer
    minutes (the prompt cache now keeps the start every question shares: on your two runs of 1.24.54, replayed
