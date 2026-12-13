@@ -626,6 +626,26 @@ NEED line is the one Chat already rewrites ("when only the person knows it (thei
 Chat's message is not the one the test measured through `A.solve`. (4) With passages in front of the model, or
 after anything else Lantern sent in the turn, the old words go. Not run on a model as built.
 
+Lab (2026-12-13): 1.24.56 read, with no model. (2) is answered: the test sent that line without "corrected", as
+built. Leave it. As built against as tested: 1.24.56's own `A.solve` over the 1,224 kept first replies sends back
+the same 207 as 1.24.55. Of the 38 messages for a number not in the question, 26 now open with the question and 12
+keep the old words (another doubt beside the number). 23 of the 26 are, character for character, the wording the
+test sent; 3 name two numbers ("the formula uses 2, 800, which are not in the question. How do we know they are
+right?"), a form the test never sent.
+
+What the test did not cover: it ran on the 9B and the 4B only. In GitHub's run of 1.24.56, `need-goats` on the 0.8B
+(auto) has the same first reply as on 1.24.55 (`=FEEDKG(3,30,100)`); under the old words it came back `NEED: 100`
+and passed, under the new words it came back with the number kept and failed (that first reply, replayed on both
+pages, gets the old words from 1.24.55 and the new from 1.24.56). One row on one model, and the processors differ:
+not a finding by the rule. The 0.8B (library) and the 2B (library) kept their NEED; the 2B
+(auto) lost the row with a different first reply and a syntax doubt, where the old words go. No request. The lab
+will build the same wording test for the 2B and the 0.8B (the short prompt) before it asks for anything more here:
+until then, how many NEEDs the new words keep on the two smallest models is not known.
+
+The small models on GitHub, 1.24.56 against 1.24.55 (`tools/compare_runs.py`, all 12 logs): 0.8B 68 to 67 (auto)
+and 53 to 52 (library); 2B 96 to 86 (auto; processors differ; gained 6, lost 16, p = 0.0525; the lost rows are
+spread over code, chat, doors, music and pictures, and only `need-goats` meets either message) and 96 to 95
+(library, the same processor); 4B 125 to 125 and 121 to 123. No pair is a finding by the tool's rule.
 
 ### L7. What Lantern's message offers last is what the small model writes (an edit row)
 
@@ -688,6 +708,24 @@ start" was built too: offered wrongly for 46 of a reviewer's 92 questions, taken
 from the lab when Adam next runs: the 9B's and the 4B's second reply to this message on door-video-swap-dissolve-b;
 and (b), if the row still fails.
 
+Lab (2026-12-13): read. Nothing to add until Adam's runs of 1.24.56 (asked for today: set B first, on the 4B and
+the 9B). The lab will write both models' second replies to the new message here.
+
+### L8. Finding the card by what the question means (in preparation; no request)
+
+Opened 2026-12-13, so that nobody builds this twice. Nothing is asked of the lead yet.
+
+1.24.55's matcher names a fitting card for 75 of the bench's 77 formula questions that have one, and for 54 of 116
+new wordings of the cards' own questions (44 of the 88 of L4; 10 of 28 written on 2026-12-12 for the fourteen new
+cards). For 47 of the 116 it names no card. The matcher is good on the wordings it was mended against.
+
+Routing test 4 asks, on the 58 cards, what L4's test asked on 44: after the model has read a question and the line
+"The quantity this question asks for is the", are the three cards its state is nearest to more often a fit than
+the matcher's cards; would that lose bench rows; can the state tell that no card fits; and is the bare cosine
+enough. The layer is fixed from test 1 (boundary 64 on the 4B, 49 on the 9B), the labels, rules and claim rules
+are fixed in a plan written before any trace, and the scoring passed a planted and a shuffled control. Waiting for
+Adam's traces. The twelve travel-time cards (three of them share one recipe) are the hard case and are reported
+apart. If the claims hold, the next step counts right answers end to end before anything is asked here.
 
 ## For information (no request)
 
