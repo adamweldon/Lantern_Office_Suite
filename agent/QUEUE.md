@@ -28,7 +28,7 @@ l1 (LIBRARY_PREFETCH and one hook in LIBRARY_ENGINE's `get()`), m1 (AI_MUSIC_BAR
   563, 377 to 328, 395 to 338). The library on the 9B's set A: 2.2 s a question to 0.88 s (suggestions 1.42 to
   0.57 s), but whether the second run was as cold as the first is not known: not yet a figure for l1. The dissolve
   row of 1.24.56 passes on both models (`dissolve 3 2`). Not read yet: what the models answered to "How do we
-  know it is right?" (the lab's). The eight files are not in `train/runs/` until Adam says.
+  know it is right?" (the lab's). The eight files are in `train/runs/` (Adam, 2026-12-14, to the question whether to keep them there: "yes"): `lantern-bench-202612141302.json` to `...1512.json` are 1.24.56 (the 9B A and B, the 4B A and B), `...1710.json` to `...1816.json` are 1.24.57 (the 9B A, the 9B B, the 4B A, the 4B B).
 - **Read the 4B's run of 1.24.57 on GitHub against 1.24.56's FIRST** (`tools/compare_runs.py`; the 4B gets the full
   prompt): any formula question with fewer than two numbers that now comes back as a NEED, or with the tank's words,
   is p1's doing: the example stands nearer the question. Two such rows, or the same row on two models, and p1 is
