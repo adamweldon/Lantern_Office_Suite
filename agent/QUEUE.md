@@ -10,6 +10,14 @@ publishes; Opus workers do the orders inside its session (`LANTERN_LEAD.md`,
 `tools/PLAYBOOK.md`). What is below is still the order of the work; a "lane"
 in it now means a kind of order.
 
+**TONIGHT (the scheduled run of 2026-12-14), by Adam's word: one strong computer serves Lantern's AI to the others on
+its network.** His focus line of 2026-12-14 ("Formalize a plan to run tonight at 8:47 for all the workers and
+yourself"). The plan is written: `agent/orders/2026-12-14-remote/PLAN.md` (three orders, R1 the waiting line a
+person sees, R2 the start scripts' share mode, R3 the host's card with its address as a QR code; then, planning
+only, the library's own reader). The findings: `s1-remote.md` beside it. His file `Lantern-Remote.html` is not a
+tile and nothing of it goes in (it installs SSH and VNC with no password); why is in the plan. His answers, if
+any, are under `agent/QUESTIONS.md` 0i and win over the plan's defaults. The night after: the library's own reader.
+
 **Done in 1.24.57: the full prompt's fixed start, the library asking ahead, a music example as long as the question asks**
 (one order for each of Adam's open focus lines; `agent/reports/2026-12-13-1.24.57.md`; the plan
 `agent/orders/2026-12-13-prompt-library-music.json`, the three sub-leads' findings and the specification in

@@ -3,6 +3,18 @@
 Only what he alone can answer. Newest first. Remove a question when he has
 answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
 
+0i. **One strong computer serving the others (2026-12-14; the plan for tonight is `agent/orders/2026-12-14-remote/PLAN.md`).**
+   (1) Open sharing or a join code? Tonight's default: as today, anyone on the same Wi-Fi who opens the address can
+   ask the AI; a code each device enters once can follow, and keeps out passers-by only (it crosses the Wi-Fi
+   unencrypted). For a hospital, say if the code must come first. (2) Sharing stays OFF unless the person chooses
+   it at start: yes? (3) Which limits does a teacher or a ward need (how many at once, how long an answer, hours)?
+   (4) A small program of Lantern's own as the front door (a real queue for each device, limits, each asker's own
+   context): it would be a new program listening on the network. Yes or no, and a try on your Mac first. (5) Which
+   model above the 35B for the Mac Studio? (6) Who wrote `Lantern-Remote.html`? It says CC0 and names no author.
+   Nothing of it is used; say if you want it kept as a tool of its own outside Lantern (it would need its
+   passwordless VNC service and its unprompted screen link mended first). (7) After tonight: on the Mac, start
+   Lantern with `share`, open the address on a phone, and say what the waiting line and the card show.
+
 0h. **1.24.57 (2026-12-13, the scheduled run): two runs** (Adam, 2026-12-14: "I am running them right now will paste the json results to you when they finish"). (1) If 1.24.56 has not been run yet, run
    it first (sets A and B on the 9B and the 4B: the lab is waiting on it), then the same on 1.24.57, so the two can be
    told apart. In 1.24.57 one example in the AI's instructions stands lower, nearer the question: if the 9B or the 4B
