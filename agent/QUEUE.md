@@ -15,6 +15,20 @@ in it now means a kind of order.
 `agent/orders/2026-12-13-prompt-library-music.json`, the three sub-leads' findings and the specification in
 `agent/orders/2026-12-13-prompt-library-music/`). In the page: p1 (ASSIST_CORE: the NEED pair moved to after FUNCTIONS),
 l1 (LIBRARY_PREFETCH and one hook in LIBRARY_ENGINE's `get()`), m1 (AI_MUSIC_BARS: the prompt only). Owed, in order:
+- **Read, 2026-12-14** (Adam's eight runs that day, built-in engine, full prompt, library on: 1.24.56 then 1.24.57;
+  and GitHub's two 4B runs of 1.24.57). Passed of 156, 1.24.56 to 1.24.57: the 9B 150 to 151 (A) and 149 to 149
+  (B); the 4B 141 to 142 (A) and 132 to 134 (B). **The three music rows now pass on the 4B** (make-music-original,
+  -waltz, -minor-b; on GitHub make-music-original passes in both 4B runs, and the waltz in one: in the other it now
+  fails for its last note, not for a short melody). **p1, one row:** `kg-lb` on the 4B, "Convert 5 kg to pounds.",
+  first reply "NEED: What is the conversion factor or function available to convert kilograms to pounds?" where
+  1.24.55 and 1.24.56 wrote `=CONVERT(5,"kg","lb")`. It is the kind foreseen (one number, the NEED pair now right
+  above the question); it is one row on one model on one engine (GitHub's 4B passed it twice; the 9B lost nothing),
+  so by the rule below p1 stays, and the row is watched: a second such row moves it back. A set's seconds: the 9B
+  1,411 to 1,238 and 1,398 to 1,241; the 4B 889 to 710 and 787 to 717 (reading the prompt: 587 to 505 s, 665 to
+  563, 377 to 328, 395 to 338). The library on the 9B's set A: 2.2 s a question to 0.88 s (suggestions 1.42 to
+  0.57 s), but whether the second run was as cold as the first is not known: not yet a figure for l1. The dissolve
+  row of 1.24.56 passes on both models (`dissolve 3 2`). Not read yet: what the models answered to "How do we
+  know it is right?" (the lab's). The eight files are not in `train/runs/` until Adam says.
 - **Read the 4B's run of 1.24.57 on GitHub against 1.24.56's FIRST** (`tools/compare_runs.py`; the 4B gets the full
   prompt): any formula question with fewer than two numbers that now comes back as a NEED, or with the tank's words,
   is p1's doing: the example stands nearer the question. Two such rows, or the same row on two models, and p1 is
