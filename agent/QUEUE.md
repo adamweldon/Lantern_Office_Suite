@@ -26,7 +26,7 @@ l1 (LIBRARY_PREFETCH and one hook in LIBRARY_ENGINE's `get()`), m1 (AI_MUSIC_BAR
   so by the rule below p1 stays, and the row is watched: a second such row moves it back. A set's seconds: the 9B
   1,411 to 1,238 and 1,398 to 1,241; the 4B 889 to 710 and 787 to 717 (reading the prompt: 587 to 505 s, 665 to
   563, 377 to 328, 395 to 338). The library on the 9B's set A: 2.2 s a question to 0.88 s (suggestions 1.42 to
-  0.57 s), but whether the second run was as cold as the first is not known: not yet a figure for l1. The dissolve
+  0.57 s), but the second run was not cold (Adam, 2026-12-14: "the pc was not restarted; however, the old lantern was shutdown and the new .57 was started right before the run"): Windows still held the library file from the day’s earlier runs, and 0.88 s is what 1.24.56 itself took on its second set that day (0.85 s). So there is no figure for l1 yet: it needs set A on each version straight after a restart of the computer. The dissolve
   row of 1.24.56 passes on both models (`dissolve 3 2`). Not read yet: what the models answered to "How do we
   know it is right?" (the lab's). The eight files are in `train/runs/` (Adam, 2026-12-14, to the question whether to keep them there: "yes"): `lantern-bench-202612141302.json` to `...1512.json` are 1.24.56 (the 9B A and B, the 4B A and B), `...1710.json` to `...1816.json` are 1.24.57 (the 9B A, the 9B B, the 4B A, the 4B B).
 - **Read the 4B's run of 1.24.57 on GitHub against 1.24.56's FIRST** (`tools/compare_runs.py`; the 4B gets the full
