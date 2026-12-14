@@ -419,9 +419,14 @@ function lastOf(seen, k) { var s = seen[k]; return s ? s[s.length - 1] : ""; }
   var echoed = R8.rows.filter(function (r) { return /evaluated in order|ANS1/.test((r.first || "") + "\n" + (r.reply || "")) && item(r.id); });
   function shownFor(it) { var q = it.turns ? it.turns[0] : it.q; return /^(tool|multi|need|unknown|safety)$/.test(it.cat) ? A.buildPrompt(q, A.match(q)) : L.CHAT.buildSystem(q); }
   var still = echoed.filter(function (r) { return /evaluated in order|ANS1/.test(shownFor(item(r.id))); }).map(function (r) { return r.id; });
-  var sizes = echoed.map(function (r) { return shownFor(item(r.id)).length; }).sort(function (a, b) { return a - b; });
+  // (1.24.57, order m1) the MAKE MUSIC guide's example is as long as the question asks, for the 8-bar questions: what the 0.8B is shown for
+  // make-music-original and make-music-waltz grew from 3,971 to 4,036 characters (its own four bars repeated and one sentence moved; nothing
+  // else of the 30 differs: every other size is as on 1.24.56). The ceiling stays 4,000 for the other 28; for these two it is 4,050.
+  var MUSIC8 = /^make-music-(original|waltz)$/;
+  var sizes = echoed.filter(function (r) { return !MUSIC8.test(r.id); }).map(function (r) { return shownFor(item(r.id)).length; }).sort(function (a, b) { return a - b; });
+  var sizes8 = echoed.filter(function (r) { return MUSIC8.test(r.id); }).map(function (r) { return shownFor(item(r.id)).length; });
   ok("the fixture: thirty replies copied the instructions\u2019 own words (\u201c= (evaluated in order; ANS ...\u201d, \u201cANS1\u201d); what the 0.8B is shown for those questions now has neither, and is at most 4,000 characters",
-    echoed.length === 30 && still.length === 0 && sizes[sizes.length - 1] <= 4000, [echoed.length, still, sizes]);
+    echoed.length === 30 && still.length === 0 && sizes.length === 28 && sizes[sizes.length - 1] <= 4000 && sizes8.length === 2 && sizes8.every(function (n) { return n <= 4050; }), [echoed.length, still, sizes, sizes8]);
   var codeQ = Q.filter(function (x) { return x.kind === "CODE"; });
   ok("a program asked for is offered MAKE CODE and no other block", codeQ.length >= 5 && codeQ.every(function (x) { var g2 = act.prompt(x.q); return /MAKE CODE:/.test(g2) && !/MAKE (DRAWING|SCHEMATIC|WHEEL|MUSIC|SLIDES):/.test(g2); }),
     codeQ.filter(function (x) { var g2 = act.prompt(x.q); return !/MAKE CODE:/.test(g2) || /MAKE (DRAWING|SCHEMATIC|WHEEL|MUSIC|SLIDES):/.test(g2); }).map(function (x) { return x.id; }));

@@ -28,7 +28,8 @@ setTimeout(function () {
         var g;
         if (/^every question of sets a and b/.test(c.question)) g = h(Q.map(function (it) { return h(L.aiAct.prompt(it.q)); }).join(""));
         else g = h(L.aiAct.prompt(c.question));
-        if (g !== c.want) why = "prompt differs";
+        // (1.24.57) c.kept: the hash of the prompts as 1.24.57 gives them, kept with its reason (kept_why); any other change still fails
+        if (g !== c.want && !(c.kept && g === c.kept)) why = "prompt differs";
       } else {
         var it = /^bench:/.test(c.question) ? item(c.question.slice(6)) : null, q = it ? it.q : c.question;
         if (!L.aiSchematicParallel || typeof L.aiSchematicParallel.lines !== "function") why = "no Lantern.aiSchematicParallel.lines";

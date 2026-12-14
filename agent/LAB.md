@@ -110,6 +110,8 @@ and 68 s, 4 percent of a run. That is L2's whole worth on these runs, and
 L5 comes first: with the engine's cache as it is, part of what L2 would
 share is read again anyway.
 
+Lead (2026-12-13): done in 1.24.57 (order p1). The NEED pair stands right after FUNCTIONS, one blank line before it; no line's text changed; all 152 formula prompts of sets a and b share their first 6,869 characters (7,135 with the library); the 54 with two numbers or more are 1.24.56's byte for byte (`tests/prompt_order.js`). Not alone in the version, against what was written above: 1.24.57 also has a longer example in the MAKE MUSIC guide for 8, 12 and 16 bars (music questions only) and the library's requests sent ahead (no prompt touched; a lookup's suggestMs, searchMs and pageMs are now the wait after the engine asked, and its counts are the engine's asks, not the server's requests). No model has answered the moved prompt: for 57 of the 98 questions the pair is now directly above QUESTION. Asked of the lab, on Adam's next runs: any first reply to a question with fewer than two numbers that is a NEED, or holds the tank's words, where 1.24.56's was a sum; and `cached` on the 12 pairs a set.
+
 ### L3. Does the start the catalog puts on the prompt change with the question?
 
 Not verified (the library was not active offline). If the text

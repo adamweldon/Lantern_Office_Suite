@@ -16,7 +16,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.56 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.57 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -220,7 +220,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.56",
+  version: "1.24.57",
   apps: {},
   order: []
 };
@@ -20689,19 +20689,20 @@ Lantern.RFB = (function () {
     out.push("ANSWER: The panel makes {result} kWh.");
     out.push("Q: Who won the last election?");
     out.push("ANSWER: Not in my library.");
-    // (1.24.5) The example of a NEED only for a question with fewer than two
-    // numbers: the 2B wrote this very line for questions about jerrycans, a
-    // pump and a family's water. The numbers the question gives are listed
-    // under it instead (Lantern.aiQuestionNumbers -- AI_NEED_GIVEN).
     var nums = window.Lantern.aiQuestionNumbers ? window.Lantern.aiQuestionNumbers(question) : [];
-    if (nums.length < 2) {
-      out.push("Q: How long will it take to fill my water tank?");
-      out.push("NEED: How many litres does the tank hold, and how many litres a minute flow in?");
-    }
     if (lib) { out.push("Q: Who painted the Mona Lisa?"); out.push("LOOKUP: Mona Lisa painter"); }
     out.push("");
     out.push("FUNCTIONS");
     out.push(A.toolCard(question, cards));
+    // (1.24.5) The example of a NEED only for a question with fewer than two
+    // numbers: the 2B wrote this very line for questions about jerrycans, a
+    // pump and a family's water. The numbers the question gives are listed
+    // under it instead (Lantern.aiQuestionNumbers -- AI_NEED_GIVEN).
+    if (nums.length < 2) {
+      out.push("");
+      out.push("Q: How long will it take to fill my water tank?");
+      out.push("NEED: How many litres does the tank hold, and how many litres a minute flow in?");
+    }
     if (cards && cards.length) {
       out.push("");
       out.push("RECIPES (use one when it fits; fill the placeholders)");
@@ -31098,7 +31099,12 @@ Lantern.RFB = (function () {
     if (L.store) L.store.set("library.endpoint", url);
     return LIB.detect();
   };
+  // (1.24.57) LIBRARY_PREFETCH may answer it; raw = the request itself
   function get(url, ms) {
+    var f = window.Lantern && window.Lantern.libraryFetch;
+    return typeof f === "function" ? f(url, ms, LIBRARY_ENGINE_raw) : LIBRARY_ENGINE_raw(url, ms);
+  }
+  function LIBRARY_ENGINE_raw(url, ms) {
     var ctrl = window.AbortController ? new AbortController() : null, t = null;
     if (ctrl) t = setTimeout(function () { ctrl.abort(); }, ms || 10000);
     return window.fetch(url, ctrl ? { signal: ctrl.signal } : {}).then(function (r) {
@@ -31816,6 +31822,196 @@ Lantern.RFB = (function () {
 })();
 // ===========================================================================
 // MODULE: LIBRARY_ENGINE - END
+
+// MODULE: LIBRARY_PREFETCH - START
+// Depends: LIBRARY_ENGINE
+// Exports: NONE
+// Boundary: Lantern.libraryFetch(url, ms, raw) -> the promise LIBRARY_ENGINE's get() returns for a lookup's suggestion, search or article: an answered address is not asked again, at most 4 in flight, the next few sent ahead. Changes nothing a lookup returns. Sets Lantern.libraryFetch; wraps Lantern.library.lookup and .search.
+// (1.24.57; Adam, 2026-12-09, the library's wait) The engine asks and reads in its own order, so what it finds is as
+// before. Within one lookup, while the server is quick (first answer in, every answer under 400 ms), up to 3 of the
+// addresses it is next likely to ask are sent, worked out from LIB.search's rules and the answers in. A request sent
+// ahead has no time limit until the engine asks for it, then the engine's. One slow answer: one at a time. At the
+// lookup's end what was sent ahead and not asked is stopped. A failure is asked again. Nothing is kept to the next.
+(function () {
+  "use strict";
+  var L = window.Lantern, LIB = L && L.library;
+  if (!LIB || typeof LIB.lookup !== "function" || typeof LIB.search !== "function" || typeof LIB.keywords !== "function" ||
+    typeof LIB.order !== "function" || typeof LIB.endpoint !== "function" || !window.fetch) return;
+  var MAX = 4, AHEAD = 3, QUICK = 400, inflight = 0, cur = null, active = 0;
+  // LIB.search's GENERIC (a drift only costs a guess)
+  var GEN = {};
+  ("cause causes caused year years unit units name named main component components type types kind part parts list history " +
+   "definition meaning height size number people person first new old large small high highest low lowest best called time " +
+   "date day days way ways thing things example official word words").split(" ").forEach(function (w) { GEN[w] = 1; });
+  function noop() { }
+  function enc(s) { return encodeURIComponent(s); }
+  function item(S, url, ms) {
+    var it = S.map[url];
+    if (!it) { it = S.map[url] = { url: url, ms: ms, idx: S.order.length }; S.order.push(it); }
+    return it;
+  }
+  // one lookup's plan: every address its two searches may ask, in the engine's order
+  function plan(S, query, n, detail, about) {
+    var words = LIB.keywords(query), ep = LIB.endpoint(), sr = { n: n, books: [] };
+    S.searches.push(sr);
+    if (!words.length) return;
+    LIB.order(about).slice(0, 3).forEach(function (f) {
+      var bk = detail ? (f.full || f.lead) : (f.lead || f.full), phrases = [], sets = [words], len, i;
+      if (!bk) return;
+      var B = { sug: [], ft: [] };
+      for (len = Math.min(3, words.length); len >= 2; len--)
+        for (i = 0; i + len <= words.length; i++) phrases.push(words.slice(i, i + len).join(" "));
+      words.forEach(function (w) {
+        if (w.length < 3 || GEN[w] || /^\d+$/.test(w)) return;
+        phrases.push(w);
+        if (/[^s]s$/.test(w) && w.length > 4) phrases.push(w.slice(0, -1));
+      });
+      phrases.forEach(function (ph) {
+        var it = item(S, ep + "suggest?content=" + enc(bk.id) + "&term=" + enc(ph) + "&count=5", 6000);
+        it.term = ph; it.book = bk.id; B.sug.push(it);
+      });
+      if (words.length > 1) for (i = 0; i < words.length && sets.length < 5; i++) sets.push(words.filter(function (w, j) { return j !== i; }));
+      sets.forEach(function (ws) {
+        B.ft.push(item(S, ep + "search?books.name=" + enc(bk.id) + "&pattern=" + enc(ws.join(" ")) + "&format=xml&pageLength=8", 10000));
+      });
+      sr.books.push(B);
+    });
+  }
+  // what an answer adds to a search's list (as titleMatch and parseHits read it)
+  function hitsOf(it) {
+    if (it.hits) return it.hits;
+    var out = [], i, arr;
+    if (it.ok) {
+      try {
+        if (it.term) {
+          arr = JSON.parse(it.text);
+          for (i = 0; i < arr.length; i++) if (arr[i] && arr[i].kind === "path" && arr[i].path && String(arr[i].value).toLowerCase() === it.term.toLowerCase())
+            out.push({ k: it.book + "/" + arr[i].path, t: String(arr[i].value) });
+        } else {
+          var items = new DOMParser().parseFromString(it.text, "application/xml").getElementsByTagName("item");
+          for (i = 0; i < items.length; i++) {
+            var tx = function (nm) { var c = items[i].getElementsByTagName(nm)[0]; return c ? c.textContent : ""; };
+            var m = /\/content\/([^\/]+)\/(.+)$/.exec(tx("link"));
+            if (m) out.push({ k: m[1] + "/" + m[2], t: tx("title") });
+          }
+        }
+      } catch (e) { out = []; }
+    }
+    return (it.hits = out);
+  }
+  // guess(S) -> the addresses the engine is likely to ask, in its order: an answer not in yet counts as one title found
+  // (a suggestion) or a page of hits (a search), so a list is not run on past where it may stop
+  function guess(S) {
+    var got = [], okr = 0;
+    S.searches.forEach(function (sr) {
+      var seen = {}, out = 0;
+      function add(h) { if (!seen[h.k] && !/\(disambiguation\)/i.test(h.t)) { seen[h.k] = 1; out++; } }
+      sr.books.forEach(function (B) {
+        var ex = 0, i, it, hs;
+        for (i = 0; i < B.sug.length && ex < 3; i++) {
+          it = B.sug[i]; got.push(it);
+          if (it.st === 2) { hs = hitsOf(it); ex += hs.length; hs.forEach(add); } else { ex++; out++; }
+        }
+        for (i = 0; i < B.ft.length && out < sr.n + 8; i++) {
+          it = B.ft[i]; got.push(it);
+          if (it.st === 2) hitsOf(it).forEach(add); else out += 8;
+        }
+      });
+    });
+    S.reads.forEach(function (it) { if (okr < 10) { got.push(it); if (!(it.st === 2 && !it.ok)) okr++; } });
+    return got;
+  }
+  // a request out: counted in flight, timed against QUICK by the page's own clock, its answer kept only if it came back
+  function watch(S, it) {
+    var q = setTimeout(function () { S.slow = true; }, QUICK);
+    inflight++; it.st = 1; it.ok = false; it.hits = null;
+    it.p.then(function (t) { it.text = t; it.ok = true; }, noop).then(function () {
+      clearTimeout(q); inflight--; it.st = 2; it.c = null;
+      if (!S.slow) S.quick = true;
+      pump(S);
+    });
+  }
+  // sent ahead: get()'s own request, with no time limit until the engine asks for it
+  function ahead(S, it) {
+    var c = window.AbortController ? new AbortController() : null;
+    it.c = c; it.h = false; it.t = null; it.sp = true;
+    it.p = window.fetch(it.url, c ? { signal: c.signal } : {}).then(function (r) {
+      it.h = true; if (it.t) clearTimeout(it.t);
+      if (!r.ok) throw new Error("library answered " + r.status);
+      return r.text();
+    }, function (e) { it.h = true; if (it.t) clearTimeout(it.t); throw e; });
+    it.p.catch(noop);
+    watch(S, it);
+  }
+  function pump(S) {
+    if (!S.live || S.slow || !S.quick) return;
+    var g = guess(S), n = 0, i, it;
+    for (i = 0; i < S.order.length; i++) { it = S.order[i]; if (it.idx > S.pos && it.sp && !it.asked) n++; }
+    for (i = 0; i < g.length && n < AHEAD && inflight < MAX; i++) {
+      it = g[i];
+      if (it.idx > S.pos && !it.st) { ahead(S, it); n++; }
+    }
+  }
+  function reads(S, res, k) {
+    var ep = LIB.endpoint();
+    (res || []).forEach(function (h) {
+      var key = h.book + "/" + h.path;
+      if (S.seen[key] || (k && S.reads.length >= 14)) return;
+      S.seen[key] = 1;
+      var it = item(S, ep + "raw/" + h.book + "/content/" + h.path, 10000);
+      if (!it.read) { it.read = 1; S.reads.push(it); }
+    });
+  }
+  function end(S) {
+    active--; S.live = false;
+    if (cur === S) cur = null;
+    S.order.forEach(function (it) { if (it.st === 1 && !it.asked && it.c) it.c.abort(); });
+  }
+  var lookup0 = LIB.lookup, search0 = LIB.search;
+  LIB.lookup = function (question, query, opts) {
+    var S = { map: {}, order: [], searches: [], reads: [], seen: {}, pos: -1, calls: 0 }, p;
+    active++;
+    if (active === 1 && LIB.ready && LIB.ready()) {
+      try {
+        var detail = !!(opts && opts.detail), q = query && /\w/.test(query) ? query : question;
+        plan(S, q, 10, detail, question + " " + q);
+        if (q !== question) plan(S, question, 4, detail, question + " " + q);
+        S.live = true; cur = S;
+      } catch (e) { S.live = false; }
+    } else if (cur) { cur.live = false; cur = null; }   // two lookups at once: each asks for itself
+    try { p = lookup0.apply(this, arguments); } catch (e) { end(S); throw e; }
+    return Promise.resolve(p).then(function (r) { end(S); return r; }, function (e) { end(S); throw e; });
+  };
+  LIB.search = function () {
+    var S = cur, p = search0.apply(this, arguments);
+    if (S && S.live) {
+      var k = S.calls++;
+      if (k < 2) Promise.resolve(p).then(function (r) { if (S.live) { reads(S, r, k); pump(S); } }, noop);
+    }
+    return p;
+  };
+  L.libraryFetch = function (url, ms, raw) {
+    var S = cur, it;
+    var ep = LIB.endpoint(), u = String(url), r = u.slice(ep.length), k = r.split("/");
+    // only a lookup's own suggestions, searches and articles; the catalog and all else go as get() sends them
+    if (!S || !S.live || u.indexOf(ep) || (r.indexOf("suggest?") && r.indexOf("search?") && !(k[0] === "raw" && k[2] === "content"))) return raw(url, ms);
+    it = item(S, url, ms);
+    it.asked = true;
+    if (it.idx > S.pos) S.pos = it.idx;
+    if (it.st === 1 && it.sp && !it.h && it.c && !it.t) { var c = it.c; it.t = setTimeout(function () { c.abort(); }, ms || 10000); }
+    // a failure sent ahead is the engine's answer once (it would have been its own); after that a failure is asked again
+    if (it.st === 1 || it.ok || (it.sp && !it.given)) it.given = true;
+    else {   // not asked yet, or it failed: asked now, as get() asks
+      it.sp = false; it.c = null;
+      try { it.p = Promise.resolve(raw(url, ms)); } catch (e) { it.p = Promise.reject(e); }
+      watch(S, it);
+    }
+    pump(S);
+    return it.p;
+  };
+})();
+// MODULE: LIBRARY_PREFETCH - END
+
 // ===========================================================================
 // ===========================================================================
 // MODULE: LIBRARY_CHECKS - START
@@ -100448,6 +100644,72 @@ Lantern.RFB = (function () {
 })();
 // ===========================================================================
 // MODULE: AI_MUSIC - END
+
+// MODULE: AI_MUSIC_BARS - START
+// Depends: AI_MUSIC
+// Exports: NONE
+// Boundary: Wraps the music action's promptFor: for a question whose count of bars AI_MUSIC states as 8, 12 or 16, an example that long with the count above it. Reads no reply.
+// ===========================================================================
+// (1.24.57) A small model copies the example. Asked for a tune "8 bars long",
+// the 4B wrote 8 bars of chords and 4 of melody in the example's own shape
+// (F - - r to end) on every version from 1.24.52 to 1.24.56, and the 35B
+// did it too: AI_MUSIC's sentence ("The question asks for 8 bars (the
+// example has 4) ...") stood after a four-bar example.
+// So, where AI_MUSIC's own sentence says the question asks for 8, 12 or 16
+// bars (the count is never read from the question here), the example shows
+// that many bars: its own four, written again (a copy of them is still caught
+// as the guide's example tune), with the count said on a line of its own
+// right above "For example:". Every other prompt is AI_MUSIC's as it was.
+// (1.24.57) A send-back was built here too and taken out: a song with the
+// asked count of chords over a shorter melody went back with "the question
+// asks for N bars ... write bars A to B of the melody too" in place of "or
+// end the chords", and its hint without the guide's 4-over-3 pair. Two
+// reviews (373 and 271 cases of their own) found it false where the question
+// asks for chords alone, a chorus, an outro or half a melody, and no guard
+// told those from a plain count: Lantern was not surer than the model. What
+// Lantern says of a reply, and its hint, are AI_MUSIC's.
+(function () {
+  "use strict";
+  var L = window.Lantern;
+  if (!L || !L.aiActions || !L.aiActions.filter) return;
+  var act = L.aiActions.filter(function (a) { return a && a.id === "music"; })[0];
+  if (!act || typeof act.promptFor !== "function" || act.musicBars) return;
+  act.musicBars = true;
+  var pfBefore = act.promptFor;
+  var SAID = /^The question asks for (\d+) bars \(the example has 4\): /, WIDE = { 8: 1, 12: 1, 16: 1 };
+  // the count AI_MUSIC's own sentence states for this question (0: none)
+  function asked(lines) {
+    var n = 0;
+    (lines || []).forEach(function (l) { var m = SAID.exec(String(l)); if (m && !n) n = +m[1]; });
+    return n;
+  }
+  act.promptFor = function (q) {
+    var ls = pfBefore.apply(act, arguments), n = asked(ls);
+    if (!WIDE[n] || !ls || !ls.length) return ls;
+    var at = -1, ex = -1, ch = -1, me = -1, said = -1, i;
+    for (i = 0; i < ls.length; i++) {
+      var l = String(ls[i]);
+      if (said < 0 && SAID.test(l)) said = i;
+      if (/ For example:$/.test(l)) { at = i; ex = -1; ch = -1; me = -1; }
+      else if (at >= 0 && ex < 0 && /^MAKE MUSIC: /.test(l)) ex = i;
+      else if (ex >= 0 && ch < 0 && /^chords [^|]+( \| [^|]+){3}$/.test(l)) ch = i;
+      else if (ch >= 0 && me < 0 && /^melody [^|]+( \| [^|]+){3}$/.test(l)) me = i;
+    }
+    if (at < 0 || ch < 0 || me < 0 || said < at) return ls;   // not the guide this module knows: AI_MUSIC's words stand
+    function times(line, word) { var one = line.slice(word.length + 1), out = []; for (var k = 0; k < n / 4; k++) out.push(one); return word + " " + out.join(" | "); }
+    var out = ls.slice();
+    out[ch] = times(String(ls[ch]), "chords");
+    out[me] = times(String(ls[me]), "melody");
+    out.splice(said, 1);
+    out.splice(at, 1, String(ls[at]).replace(/ For example:$/, ""),
+      "The question asks for " + n + " bars: write " + n + " bars between | in the chords line and " + n + " in the melody line, as the example below does, and end the tune on a note of its last chord.",
+      "For example:");
+    return out;
+  };
+})();
+// ===========================================================================
+// MODULE: AI_MUSIC_BARS - END
+
 // ===========================================================================
 // ===========================================================================
 // MODULE: AI_MUSIC_BENCH_DATA - START

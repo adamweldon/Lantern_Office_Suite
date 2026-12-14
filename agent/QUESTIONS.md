@@ -3,6 +3,18 @@
 Only what he alone can answer. Newest first. Remove a question when he has
 answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
 
+0h. **1.24.57 (2026-12-13, the scheduled run): two runs, and one choice.** (1) If 1.24.56 has not been run yet, run
+   it first (sets A and B on the 9B and the 4B: the lab is waiting on it), then the same on 1.24.57, so the two can be
+   told apart. In 1.24.57 one example in the AI's instructions stands lower, nearer the question: if the 9B or the 4B
+   now answers a plain sum with "NEED: ..." where it used to work it out, that move goes back. (2) The library: run
+   set A once on each version straight after starting the computer (a cold stick), and attach both files: the
+   library's wait should be shorter on 1.24.57. Nothing of it has met your real Kiwix server yet. (3) You asked for
+   Lantern's own Kiwix reader. What was built instead asks the server more cleverly, because the wait is the stick
+   reading, which a reader inside the page would not speed up. A reader of its own would do two other things: the
+   library would work inside the Claude app's browser pane, and without the Kiwix server running at all; the hard
+   part is the full-text search. Say if you want it built for those reasons. (4) How the three music rows sound, if
+   the 4B now writes all 8 bars, is yours to judge by ear.
+
 0g. **1.24.56 (2026-12-12, the scheduled run): one run, one choice of words.** (1) Run sets A and B on the 9B and the
    4B with 1.24.56 on the built-in engine and attach the files (the lab reads them). Two things to see: whether
    `door-video-swap-dissolve-b` now passes on both (the message no longer offers fade in), and what the models answer

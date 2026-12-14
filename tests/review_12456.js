@@ -97,20 +97,36 @@ function textOf(c) { return typeof c === "string" ? c : Array.isArray(c) ? c.map
 function sha1(s) { return crypto.createHash("sha1").update(String(s)).digest("hex"); }
 function isQuestioning(t) { return /^(Lantern questioned that: |Lantern asks: the formula uses )/.test(t); }
 // a request with the questioning message put aside (the one thing allowed to change), as a hash
-function callSha(ms) { return sha1(JSON.stringify(ms.map(function (m) { var t = textOf(m.content); return [m.role, m.role === "user" && isQuestioning(t) ? "<Q>" : t]; }))); }
+function callSha(ms, back) { return sha1(JSON.stringify(ms.map(function (m) { var t = textOf(m.content); return [m.role, m.role === "user" && isQuestioning(t) ? "<Q>" : back ? back(t) : t]; }))); }
+// (1.24.57, order p1, the model lab's L2) The full formula prompt for a question with fewer than two numbers has its NEED example
+// pair (Q: How long will it take to fill my water tank? / NEED: ...) right after the FUNCTIONS block, after one added blank line,
+// where 1.24.55 had it among the examples (before the Mona Lisa pair, or before the blank line and FUNCTIONS). A request that
+// differs from 1.24.55's ONLY by that move is kept: callsBack is the hash of each request with the pair put back where it stood,
+// and it must then be 1.24.55's byte for byte (a request that differs in any other way, or in anything else of that prompt, fails).
+var TANK_PAIR = "Q: How long will it take to fill my water tank?\nNEED: How many litres does the tank hold, and how many litres a minute flow in?";
+function pairBack(s) {
+  var f = s.indexOf("\nFUNCTIONS\n"), at, out, ml, fn, ins;
+  if (f < 0) return s;
+  at = s.indexOf("\n\n" + TANK_PAIR + "\n", f);
+  if (at < 0) return s;
+  out = s.slice(0, at) + s.slice(at + 2 + TANK_PAIR.length);
+  ml = out.indexOf("\nQ: Who painted the Mona Lisa?\nLOOKUP: Mona Lisa painter\n"); fn = out.indexOf("\n\nFUNCTIONS\n");
+  ins = ml >= 0 && ml < fn ? ml : fn;
+  return out.slice(0, ins) + "\n" + TANK_PAIR + out.slice(ins);
+}
 var LONG = 600;
 // a message as kept in a fixture: whole when it questions a formula or is short, else its length, hash and start
 function keep(t) { return isQuestioning(t) || t.length <= LONG ? t : { chars: t.length, sha1: sha1(t), head: t.slice(0, 120) }; }
 function sameMsg(k, t) { return typeof k === "string" ? k === t : !!k && k.chars === t.length && k.sha1 === sha1(t); }
 function setupOf(X, c) { (c.setupIds || ["none"]).forEach(function (s) { SETUPS[s](X); }); }
 async function runSolve(file, c) {
-  var X = await B.boot(file), A = X.L.assist, asked = [], calls = [], i = 0, res = null, err = null;
+  var X = await B.boot(file), A = X.L.assist, asked = [], calls = [], callsBack = [], i = 0, res = null, err = null;
   setupOf(X, c);
   try {
-    res = await A.solve(c.q, Object.assign({ call: function (msgs) { calls.push(callSha(msgs)); asked.push(textOf(msgs[msgs.length - 1].content)); return Promise.resolve(c.replies[Math.min(i++, c.replies.length - 1)]); } }, c.opts || {}));
+    res = await A.solve(c.q, Object.assign({ call: function (msgs) { calls.push(callSha(msgs)); callsBack.push(callSha(msgs, pairBack)); asked.push(textOf(msgs[msgs.length - 1].content)); return Promise.resolve(c.replies[Math.min(i++, c.replies.length - 1)]); } }, c.opts || {}));
   } catch (e) { err = String(e && e.message || e); }
   var r = res ? JSON.parse(JSON.stringify({ kind: res.kind, rejected: res.rejected, flags: res.flags, fixed: res.fixed, rounds: res.rounds, text: res.text, value: res.run ? res.run.value : null, sources: !!res.sources })) : null;
-  return { sent: asked.slice(1), calls: calls, end: r, err: err, errs: X.errs };
+  return { sent: asked.slice(1), calls: calls, callsBack: callsBack, end: r, err: err, errs: X.errs };
 }
 async function runChat(file, c) {
   var X = await B.boot(file), C = X.L.CHAT, recs = [], err = null, t, from = 0;
@@ -124,7 +140,7 @@ async function runChat(file, c) {
   }
   var calls = X.calls.slice(from).filter(function (b) { return b && b.messages; });
   var rec = recs[recs.length - 1] || {};
-  return { sent: calls.slice(1).map(function (b) { return textOf(b.messages[b.messages.length - 1].content); }), calls: calls.map(function (b) { return callSha(b.messages); }),
+  return { sent: calls.slice(1).map(function (b) { return textOf(b.messages[b.messages.length - 1].content); }), calls: calls.map(function (b) { return callSha(b.messages); }), callsBack: calls.map(function (b) { return callSha(b.messages, pairBack); }),
     end: JSON.parse(JSON.stringify({ notes: rec.notes || [], final: rec.final === undefined ? null : rec.final, rounds: rec.rounds === undefined ? null : rec.rounds, stillDoubt: rec.stillDoubt || null })), err: err, errs: X.errs };
 }
 function hookArgs(c) {
@@ -184,7 +200,7 @@ var V1 = ["review_dissolve_say_1256.json", "review2_dissolve_say_1256.json", "re
 function cut(s) { s = String(s); return s.length > 600 ? s.slice(0, 597) + "..." : s; }
 
 async function main(file) {
-  var fails = 0, t0 = Date.now(), notReplayed = [];
+  var fails = 0, t0 = Date.now(), notReplayed = [], keptPair = 0;
   function fail(fx, id, why) { fails++; console.log(cut("FAIL " + fx + " " + id + " " + why)); }
   var X = await B.boot(file);
   if (X.errs.length) fail("boot", "-", "page errors: " + X.errs.join(" | "));
@@ -210,7 +226,10 @@ async function main(file) {
         var e = c.expect[k];
         if (e === "old" ? !sameMsg(c.old_sent[k], g.sent[k]) : g.sent[k] !== e) why.push("message " + (k + 1) + " sent " + JSON.stringify(g.sent[k]) + " expected " + (e === "old" ? "1.24.55's " + JSON.stringify(c.old_sent[k]) : JSON.stringify(e)));
       }
-      if (c.old_calls && JSON.stringify(g.calls) !== JSON.stringify(c.old_calls)) why.push("a request other than the questioning message differs from 1.24.55's");
+      if (c.old_calls && JSON.stringify(g.calls) !== JSON.stringify(c.old_calls)) {
+        if (JSON.stringify(g.callsBack) === JSON.stringify(c.old_calls)) keptPair++;   // (1.24.57, p1) only the NEED pair's place
+        else why.push("a request other than the questioning message differs from 1.24.55's");
+      }
       if (c.old_end && JSON.stringify(g.end) !== JSON.stringify(c.old_end)) why.push("the result differs from 1.24.55's: " + JSON.stringify(g.end) + " vs " + JSON.stringify(c.old_end));
       if (why.length) fail(Q1[f], c.id, why.join("; "));
     }
@@ -242,6 +261,8 @@ async function main(file) {
     console.log(V1[f] + ": " + V.cases.length + " replayed (" + nh + " with a handed line built again), " + (fails - bad1) + " failed");
   }
   if (notReplayed.length) { console.log(notReplayed.length + " cases kept but not replayed:"); notReplayed.forEach(function (x) { console.log("  " + x); }); }
+  console.log(keptPair + " requests differ from 1.24.55's only by the NEED pair's place (1.24.57, p1), kept");
+  if (!keptPair && /^1\.24\.(5[7-9]|[6-9]\d)$/.test(String(X.L.version))) { fails++; console.log("FAIL the allowance for the NEED pair's place kept nothing: take it out"); }
   console.log("time " + Math.round((Date.now() - t0) / 1000) + " s");
   console.log(fails ? "REVIEW 1.24.56 CHECKS FAILED" : "ALL REVIEW 1.24.56 CHECKS PASS");
   return fails;

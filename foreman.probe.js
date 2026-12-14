@@ -321,5 +321,23 @@
     held(r.other === null && r.passages === null, 'another doubt beside the number, or passages in front of the model, is given the new words');
     return r;
   });
+  // (1.24.57) prompt_order: how many different starts (up to the end of FUNCTIONS) the full prompt has over five plain questions (order p1; the lab's L2).
+  // music_bars: the bars in the guide's example for a question that asks for 8 (order m1). Numbers only.
+  await section('prompt_order', async () => {
+    const was = L.store.get('ai.prompt', 'auto'); L.store.set('ai.prompt', 'full');
+    const qs = ['What is 15% of 80?', 'How long will a 100 Ah battery run a 60 W lamp at 12 V?', 'What is the escape velocity from the Moon?', 'Convert 5 miles to km.', 'What current flows through 470 ohm at 9 V?'];
+    const starts = new Set(qs.map((q) => { const p = L.assist.buildPrompt(q, L.assist.match(q)); const f = p.indexOf('\nFUNCTIONS\n'); return p.slice(0, p.indexOf('\n\n', f + 1)); }));
+    L.store.set('ai.prompt', was);
+    const r = { starts: starts.size };
+    held(r.starts === 1, `the full prompt has ${r.starts} different starts up to the end of FUNCTIONS`);
+    return r;
+  });
+  await section('music_bars', async () => {
+    const p = String(L.aiAct.prompt('Compose a short, cheerful original tune in G major, 8 bars long, with chords, at a walking pace.'));
+    const b = p.slice(p.lastIndexOf('For example:')).split('\nEND')[0], c = /\nchords ([^\n]*)/.exec(b), m = /\nmelody ([^\n]*)/.exec(b);
+    const r = { chords: c ? c[1].split('|').length : 0, melody: m ? m[1].split('|').length : 0 };
+    held(r.chords === 8 && r.melody === 8, `the example for an 8-bar question has ${r.chords} bars of chords and ${r.melody} of melody`);
+    return r;
+  });
   return out;
 })()

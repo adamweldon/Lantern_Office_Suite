@@ -10,6 +10,47 @@ publishes; Opus workers do the orders inside its session (`LANTERN_LEAD.md`,
 `tools/PLAYBOOK.md`). What is below is still the order of the work; a "lane"
 in it now means a kind of order.
 
+**Done in 1.24.57: the full prompt's fixed start, the library asking ahead, a music example as long as the question asks**
+(one order for each of Adam's open focus lines; `agent/reports/2026-12-13-1.24.57.md`; the plan
+`agent/orders/2026-12-13-prompt-library-music.json`, the three sub-leads' findings and the specification in
+`agent/orders/2026-12-13-prompt-library-music/`). In the page: p1 (ASSIST_CORE: the NEED pair moved to after FUNCTIONS),
+l1 (LIBRARY_PREFETCH and one hook in LIBRARY_ENGINE's `get()`), m1 (AI_MUSIC_BARS: the prompt only). Owed, in order:
+- **Read the 4B's run of 1.24.57 on GitHub against 1.24.56's FIRST** (`tools/compare_runs.py`; the 4B gets the full
+  prompt): any formula question with fewer than two numbers that now comes back as a NEED, or with the tank's words,
+  is p1's doing: the example stands nearer the question. Two such rows, or the same row on two models, and p1 is
+  moved back (one block in `A.buildPrompt`; `tests/prompt_order.js` and three messages in
+  `tests/fixtures/library_timing_baseline.json` go with it). Then the three music rows on the 4B
+  (make-music-original, make-music-waltz, make-music-minor-b): 8 bars of melody now?
+- **Adam's runs** (`agent/QUESTIONS.md`, 0h): 1.24.56 first if not yet run (the lab is waiting on it), then 1.24.57;
+  and one COLD run of set A's library questions on each, for the library's wait.
+- **The library on a real stick**: nothing of l1 has met a real kiwix-serve. If a cold `summary.libraryTime.lookupMs`
+  does not fall by about a third, the stick reads one thing at a time: keep the reuse, set the pool to 1 or 2.
+  Known and left: where a single answer takes about the engine's whole limit (6 s a suggestion, 10 s others), 14 of
+  a reviewer's 1,231 lookups differ from 1.24.56 (`tests/fixtures/review_1257_library/review2_cases.json`, A6 and D2).
+  The clock's suggestMs, searchMs and pageMs are now the wait after the engine asked, and `libraryTime.requests`
+  counts what the engine asked, not what reached the server: `tools/bench_pane.js` and the lab should read it so.
+  The two reviewers' harnesses are kept (`review1.js`, `review2.js`; most of an hour each) and are NOT in `npm test`:
+  a short replay of them is owed. LIBRARY_PREFETCH copies the engine's GENERIC list and phrase rules to guess the
+  next addresses: if the engine's change, a guess only wastes a request, but bring the copy along.
+- **Lantern's own reader of the library's files** (his line, still open): s2-library.md, section 6: it would not make
+  a stick faster; it would let the library work in the app's browser pane and without kiwix-serve, and it needs
+  Kiwix's full-text search built for the browser. Ask before building (0h).
+- **What goes back for a short melody is unchanged**, and still offers "or end the chords at bar 4", which fails a
+  question that asks for 8 bars; its hint still shows four bars of chords over three of melody (the 0.8B copies that
+  pair: 30 replies). The replacement was built, failed two reviews (57 of 644 cases) and was taken out: no guard told
+  "an 8-bar tune" from "an 8-bar chord progression, no melody". A new try must pass
+  `tests/fixtures/review_music_bars_1257.json` before a reviewer sees it. Two forms not yet tried, neither of which
+  claims anything of the question: the hint's pair made 4 over 4 for every song (AI_MUSIC's own text: an order on
+  AI_MUSIC, after its split); the line said without its second branch only when the model's own title or first line
+  repeats the count.
+- make-music-march-b: `asks()` in AI_MUSIC does not know "march", so no guide is shown and the 4B answered with
+  LESSON. make-music-brass-b: the hint's "arrange orchestra" copied. A song with a clash in a bar gets two chord
+  lines that contradict each other. AI_MUSIC reads "8 bars of gold" and "holds 8 bar" as a count; "12-bar blues"
+  and "the first 8 bars of Ode to Joy" get no guide at all. Each an order on AI_MUSIC (15,574 characters: split first).
+- The arrow after a card's line in the full prompt stays: 0 of 1,852 kept rows of the 4B, 9B and 35B copied it.
+- The foreman: three orders, all landed; l1 and m1 were each sent back twice by review (m1 then cut to its prompt).
+  The next wave starts at eight orders.
+
 **Done in 1.24.56: two messages Lantern sends back to a model** (Adam’s focus line of 2026-12-12; the lab’s L6 (d) and
 L7 (a); `agent/reports/2026-12-12-1.24.56.md`; the plan `agent/orders/2026-12-12-messages.json`, the specification with
 every round in `agent/orders/2026-12-12-messages/spec.md`). In the page: q1 (AI_QUESTION_SAY and one place each in

@@ -122,7 +122,14 @@ function boot() {
   var evalErr = null;
   try { w.eval(JS); } catch (e) { evalErr = String((e && e.message) || e); }
   var ev = w.document.createEvent("Event"); ev.initEvent("DOMContentLoaded", true, true); w.document.dispatchEvent(ev);
-  return { w: w, L: w.Lantern, errs: errs, evalErr: evalErr, log: log, modelMsgs: modelMsgs, close: function () { try { w.close(); } catch (e) { } } };
+  // (1.24.57) what the ENGINE asks, seen at Lantern.libraryFetch (LIBRARY_PREFETCH): the network then sees each address
+  // once a lookup, some sent ahead. Without the hook (the module taken out) what the engine asks is what the network sees.
+  var asked = [], hooked = !!(w.Lantern && typeof w.Lantern.libraryFetch === "function");
+  if (hooked) { var lf = w.Lantern.libraryFetch; w.Lantern.libraryFetch = function (u) {
+    var x = new w.URL(String(u), PAGE), p = x.pathname;
+    if (p !== "/catalog/v2/entries") asked.push(p === "/suggest" ? { kind: "suggest", url: p + x.search } : p === "/search" ? { kind: "search", url: p + x.search } : /^\/raw\//.test(p) ? { kind: "page", url: p } : { kind: "other", url: p + x.search });
+    return lf.apply(this, arguments); }; }
+  return { w: w, L: w.Lantern, errs: errs, evalErr: evalErr, log: log, modelMsgs: modelMsgs, hooked: hooked, asked: function () { return hooked ? asked : log.filter(function (x) { return x.kind !== "model" && x.kind !== "catalog"; }); }, close: function () { try { w.close(); } catch (e) { } } };
 }
 async function until(fn, ms) { for (var i = 0; i < (ms || 3000) / 20; i++) { var v = false; try { v = fn(); } catch (e) { v = false; } if (v) return true; await sleep(20); } return false; }
 function kinds(log, k) { return log.filter(function (x) { return x.kind === k; }).length; }
@@ -145,23 +152,28 @@ async function main() {
   if (c0 && !c0.__threw) { c0.lookups = 999; var c0b = clock(B); ok("clock() gives a copy (changing what it gave changes nothing)", !!c0b && c0b.lookups !== 999, c0b); }
   else ok("clock() gives a copy (changing what it gave changes nothing)", false, c0);
   // one lookup, timed by the stand-in
-  var a = clock(B), n0 = B.log.length, tl = Date.now(), res = null, lerr = null;
+  var a = clock(B), n0 = B.log.length, k0 = B.asked().length, tl = Date.now(), res = null, lerr = null;
   try { res = await LIB.lookup("What is the capital of Kenya?", "capital of Kenya", {}); } catch (e) { lerr = String(e && e.message || e); }
-  var wall = Date.now() - tl, b = clock(B), sub = B.log.slice(n0);
+  var wall = Date.now() - tl, b = clock(B), net = B.log.slice(n0), sub = B.asked().slice(k0);
   ok("the lookup itself worked (sources found, Kenya first)", !lerr && !!res && res.sources && res.sources.length >= 1 && res.sources[0].title === "Kenya", lerr || (res && res.sources && res.sources.map(function (s) { return s.title; })));
   var d = {};
   if (a && b && !a.__threw && !b.__threw) CLOCK_KEYS.forEach(function (k) { d[k] = b[k] - a[k]; });
   var nS = kinds(sub, "suggest"), nF = kinds(sub, "search"), nP = kinds(sub, "page");
-  console.log("(L: the lookup asked the stand-in Kiwix server " + nS + " suggest, " + nF + " full-text search and " + nP + " article requests in " + wall + " ms)");
+  var netMs = kinds(net, "suggest") * SUGGEST_MS + kinds(net, "search") * SEARCH_MS + kinds(net, "page") * PAGE_MS;
+  console.log("(L: the engine asked " + nS + " suggest, " + nF + " full-text search and " + nP + " article requests; the stand-in Kiwix server was sent " + net.length + "; " + wall + " ms)");
   ok("one lookup: lookups went up by 1", d.lookups === 1, d);
   ok("one lookup: suggests went up by the number of suggest requests made (" + nS + ")", d.suggests === nS, d);
   ok("one lookup: searches went up by the number of full-text search requests made (" + nF + ")", d.searches === nF, d);
   ok("one lookup: pages went up by the number of article requests made (" + nP + ")", d.pages === nP, d);
   ok("one lookup: parses went up by the articles that came back (" + nP + ", every one found)", d.parses === nP, d);
   ok("one lookup: cuts went up (a passage was cut from each article read)", d.cuts >= 1 && d.cuts <= nP, d);
-  ok("one lookup: suggestMs is at least the stand-in's delay for each (" + SUGGEST_MS + " ms x " + nS + ", less 2 ms each for timers)", d.suggestMs >= (SUGGEST_MS - 2) * nS && nS > 0, d);
-  ok("one lookup: searchMs is at least " + SEARCH_MS + " ms x " + nF + " (less 2 ms each)", d.searchMs >= (SEARCH_MS - 2) * nF && nF > 0, d);
-  ok("one lookup: pageMs is at least " + PAGE_MS + " ms x " + nP + " (less 2 ms each)", d.pageMs >= (PAGE_MS - 2) * nP && nP > 0, d);
+  // (1.24.57) a repeat is answered from the lookup's own memory and the next requests are sent ahead, so a kind's time is
+  // what the engine waited, not the stand-in's delay times the count; at most 4 at once, so the lookup took at least a
+  // quarter of what the server spent
+  ok("one lookup: each kind asked and timed (suggests " + nS + ", searches " + nF + ", pages " + nP + ")", nS > 0 && nF > 0 && nP > 0 && d.suggestMs >= 0 && d.searchMs >= 0 && d.pageMs >= 0, d);
+  ok("one lookup: the server was sent each address the engine asked, once (with LIBRARY_PREFETCH; every one here is answered), and no more than 3 besides", !B.hooked || net.every(function (x, i) { return net.slice(0, i).every(function (y) { return y.url !== x.url; }); }) &&
+    sub.every(function (x) { return net.some(function (y) { return y.url === x.url; }); }) && net.length <= sub.length + 3, { asked: sub.length, sent: net.length });
+  ok("one lookup: lookupMs is at least a quarter of the stand-in's delays for what it was sent (" + netMs + " ms / 4, less 2 ms each)", d.lookupMs >= netMs / 4 - 2 * net.length, d);
   ok("one lookup: the request times are not counted twice (suggestMs + searchMs + pageMs + parseMs + cutMs <= lookupMs + 5)",
     d.suggestMs + d.searchMs + d.pageMs + d.parseMs + d.cutMs <= d.lookupMs + 5, d);
   ok("one lookup: lookupMs is the lookup's own time (within 30 ms of what the test measured, " + wall + " ms)", typeof d.lookupMs === "number" && Math.abs(d.lookupMs - wall) <= 30, d);
@@ -185,7 +197,7 @@ async function main() {
   var own = C.L.aiBenchQuestions, AD = C.L.aiBenchAdded, more = AD ? { a: AD.a, b: AD.b } : null;
   C.L.aiBenchQuestions = [kenya, sum].filter(Boolean);
   if (AD) { AD.a = []; AD.b = []; }
-  var tm = C.modelMsgs.length, lg = C.log.length, rep = null, rerr = null;
+  var tm = C.modelMsgs.length, lg = C.log.length, ka = C.asked().length, rep = null, rerr = null;
   try { rep = await C.L.aiBench.run({}); } catch (e) { rerr = String(e && e.message || e); }
   C.L.aiBenchQuestions = own; if (AD && more) { AD.a = more.a; AD.b = more.b; }
   ok("the bench ran two questions", !rerr && !!rep && rep.rows && rep.rows.length === 2, rerr || (rep && rep.rows && rep.rows.map(function (r) { return r.id; })));
@@ -202,12 +214,12 @@ async function main() {
   ok("time.model: whole milliseconds", !!mm && mm.every(function (x) { return x === Math.round(x); }), mm);
   var TL = T && T.library;
   ok("time.library: an object with exactly the clock's keys", !!TL && typeof TL === "object" && J(Object.keys(TL).sort()) === J(CLOCK_KEYS.slice().sort()), TL);
-  var qlog = C.log.slice(lg).filter(function (x) { return x.kind !== "model"; });
-  ok("time.library counts what this question asked the library (suggests, searches, pages as the stand-in saw them)",
+  var qnet = C.log.slice(lg).filter(function (x) { return x.kind !== "model"; }), qlog = C.asked().slice(ka);
+  ok("time.library counts what this question asked the library (suggests, searches, pages as the engine asked them)",
     !!TL && TL.lookups >= 1 && TL.suggests === kinds(qlog, "suggest") && TL.searches === kinds(qlog, "search") && TL.pages === kinds(qlog, "page"),
     { row: TL, standIn: { suggests: kinds(qlog, "suggest"), searches: kinds(qlog, "search"), pages: kinds(qlog, "page") } });
-  ok("time.library: lookupMs at least the stand-in's delays (pages x " + PAGE_MS + " + searches x " + SEARCH_MS + ", less 2 ms each)",
-    !!TL && TL.lookupMs >= (PAGE_MS - 2) * kinds(qlog, "page") + (SEARCH_MS - 2) * kinds(qlog, "search"), TL);
+  ok("time.library: lookupMs at least a quarter of the stand-in's delays for what it was sent (at most 4 at once; less 2 ms each)",
+    !!TL && TL.lookupMs >= (PAGE_MS * kinds(qnet, "page") + SEARCH_MS * kinds(qnet, "search") + SUGGEST_MS * kinds(qnet, "suggest")) / 4 - 2 * qnet.length, TL);
   ok("time.library: milliseconds whole", !!TL && ["lookupMs", "suggestMs", "searchMs", "pageMs", "parseMs", "cutMs"].every(function (k) { return TL[k] === Math.round(TL[k]); }), TL);
   ok("the row's parts add up: sum(time.model) + time.library.lookupMs <= ms + 5", !!mm && !!TL && mm.reduce(function (s, x) { return s + x; }, 0) + TL.lookupMs <= rk.ms + 5, { ms: rk.ms, model: mm, lookupMs: TL && TL.lookupMs });
   var Ts = rs.time || null;
@@ -248,7 +260,10 @@ async function main() {
   if (base) {
     ok("what the model was asked is word for word what 1.24.51 asked it (" + base.messages.length + " calls)", J(now.messages) === J(base.messages),
       { calls: [now.messages.length, base.messages.length], firstDiff: firstDiff(now.messages, base.messages) });
-    ok("what the library was asked is what 1.24.51 asked it, in the same order (" + base.requests.length + " requests)", J(now.requests) === J(base.requests), firstDiff(now.requests, base.requests));
+    ok("what the engine asked the library is what 1.24.51 asked it, in the same order (" + base.requests.length + " requests)", J(now.requests) === J(base.requests), firstDiff(now.requests, base.requests));
+    var sent = qnet.map(function (x) { return x.kind + " " + (x.url || ""); });
+    ok("the server was sent those requests, without repeats (with LIBRARY_PREFETCH; every one here is answered), and no more than 3 the engine did not ask", !C.hooked || sent.every(function (u, i) { return sent.indexOf(u) === i; }) &&
+      now.requests.every(function (u) { return sent.indexOf(u) >= 0; }) && sent.filter(function (u) { return now.requests.indexOf(u) < 0; }).length <= 3, { sent: sent.length, asked: now.requests.length });
     ok("the rows read the replies as 1.24.51 did (pass, why, rounds, reply, value, library)", J(now.rows) === J(base.rows), firstDiff(now.rows, base.rows));
   }
   ok("no error in the page (bench)", C.errs.length === 0, C.errs);
