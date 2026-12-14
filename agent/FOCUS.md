@@ -21,6 +21,7 @@ is done it moves the line under "Done" with the version.
 ## New modules or tiles wanted (his words, oldest first)
 
 - 2026-12-09: "It seems like we should be able to build our own kiwix server into lantern that accesses the files for wikipedia just like the AI server that we incorporated to save speed as some of the test questions seem to be delayed accessing through the server"
+- 2026-12-14, to the lead’s question after 1.24.57 (which made the library ask the Kiwix server ahead, and built no reader, because a reader would not make the stick read faster: "Do you still want it so the library works without the Kiwix server?"): "The other issue besides speed is whether the kiwix server will run on any device. If we have it built into the browser it should run no matter what device we utilize (tablet, mac, pc, etc.)"
 
 ## Done (the line, and the version that did it)
 

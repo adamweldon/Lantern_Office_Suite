@@ -32,7 +32,17 @@ l1 (LIBRARY_PREFETCH and one hook in LIBRARY_ENGINE's `get()`), m1 (AI_MUSIC_BAR
   The two reviewers' harnesses are kept (`review1.js`, `review2.js`; most of an hour each) and are NOT in `npm test`:
   a short replay of them is owed. LIBRARY_PREFETCH copies the engine's GENERIC list and phrase rules to guess the
   next addresses: if the engine's change, a guess only wastes a request, but bring the copy along.
-- **Lantern's own reader of the library's files** (his line, still open): s2-library.md, section 6: it would not make
+- **Lantern's own reader of the library's files: Adam says build it (2026-12-14), for any device** ("If we have it
+  built into the browser it should run no matter what device we utilize (tablet, mac, pc, etc.)"; `agent/FOCUS.md`).
+  So the aim is not speed: it is the library with no kiwix-serve, on a tablet, a Mac or a PC alike. The next lead
+  takes it first. Start with a sub-lead's plan: the ZIM format read in pieces from a file or folder a person grants
+  (as the models are; say what a tablet's browser allows: a file picked by hand, no folder), its clusters'
+  compression (zstd, and xz in older files: a decoder each, in the page), articles found by title from the file's
+  own index first; then the full-text search, which inside a ZIM is a Xapian database and is the hard part (say
+  what can be done without it: titles, and a search of titles' words). LIBRARY_ENGINE asks through one `get()`:
+  the reader answers the same three kinds of address (suggest, search, raw article) so nothing above it changes,
+  and the Kiwix server stays as the other way in. Before:
+  **Lantern's own reader of the library's files** (his line, still open): s2-library.md, section 6: it would not make
   a stick faster; it would let the library work in the app's browser pane and without kiwix-serve, and it needs
   Kiwix's full-text search built for the browser. Ask before building (0h).
 - **What goes back for a short melody is unchanged**, and still offers "or end the chords at bar 4", which fails a
