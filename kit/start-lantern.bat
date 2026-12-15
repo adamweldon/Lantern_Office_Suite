@@ -204,12 +204,15 @@ rem start of the first of these two lines: a change above them is made up by the
 rem before them, shorter or longer by as many bytes. The old window has no SWITCHED variable.
 echo Open http://127.0.0.1:%PORT%/  ^(keep this window open; close it to stop^)
 if "%HOST%"=="0.0.0.0" (
+  set "SHAREIP="
   for /f "tokens=2 delims=:" %%i in ('ipconfig ^| findstr /C:"IPv4"') do (
     set "ip=%%i"
     set "ip=!ip: =!"
     echo Phones on this network: http://!ip!:%PORT%/
+    if not defined SHAREIP set "SHAREIP=!ip!"
   )
 )
+call :share_prep
 rem The offline library: kiwix-serve on port 8081 with every ZIM in library\.
 rem Lantern finds it there by itself (AI app, Offline library).
 set "KIWIX=%DIR%engine\windows\kiwix\kiwix-serve.exe"
@@ -218,19 +221,17 @@ for %%z in ("%LIBRARY%\*.zim") do set ZIMS=!ZIMS! "%%~fz"
 if defined ZIMS (
   if exist "!KIWIX!" (
     start "Lantern library" /b "!KIWIX!" --port !LIBRARY_PORT! --address !HOST! -z !ZIMS!
-    rem given up to 10 s to answer before the AI model starts: the model's read
-    rem fills the stick's queue, and a library started after it waited up to
-    rem 14 minutes on a slow USB port ^(1.17.0^)
+    rem up to 10 s before the model starts: a library started after the
+    rem model's read waited 14 minutes on a slow USB port ^(1.17.0^)
     powershell -NoProfile -Command "for($i=0;$i -lt 40;$i++){ try { $c=New-Object Net.Sockets.TcpClient('127.0.0.1',!LIBRARY_PORT!); $c.Close(); break } catch { Start-Sleep -Milliseconds 250 } }"
     echo Library: !ZIMS! ^(http://127.0.0.1:!LIBRARY_PORT!/^)
   ) else (
     echo Library files found, but not kiwix-serve: run setup-kit.bat library
   )
 )
-rem Open Lantern as soon as the server answers. The model takes a minute or
-rem more to load (minutes for a big one from a USB stick); the page shows a
-rem progress bar meanwhile and connects by itself when the model is ready.
-rem It is told the model's name and size and when the server started.
+rem Open Lantern as soon as the server answers: the page shows a progress bar
+rem while the model loads, connects when ready, and is told the model's
+rem name, size, start time.
 set "MBYTES=0"
 for %%f in ("!M!") do set "MBYTES=%%~zf"
 set "VBYTES=0"
@@ -247,7 +248,7 @@ if exist "%LW%" (
   set "LWQ=&watch=%LWPORT%"
   start "" /b powershell -NoProfile -ExecutionPolicy Bypass -File "%LW%" watch -Model "!M!" !LWMM! -Port %PORT% -StatusPort %LWPORT%
 )
-if not defined NO_BROWSER start "" /b powershell -NoProfile -Command "$t=[DateTimeOffset]::Now.ToUnixTimeMilliseconds(); for($i=0;$i -lt 60;$i++){ try { $c=New-Object Net.Sockets.TcpClient('127.0.0.1',%PORT%); $c.Close(); break } catch { Start-Sleep -Milliseconds 500 } }; Start-Process ('http://127.0.0.1:%PORT%/?kit=1&model=!MNAME!&bytes=!MBYTES!&vbytes=!VBYTES!!LWQ!&t=' + $t + '&engine=server')"
+if not defined NO_BROWSER start "" /b powershell -NoProfile -Command "$t=[DateTimeOffset]::Now.ToUnixTimeMilliseconds(); for($i=0;$i -lt 60;$i++){ try { $c=New-Object Net.Sockets.TcpClient('127.0.0.1',%PORT%); $c.Close(); break } catch { Start-Sleep -Milliseconds 500 } }; Start-Process ('http://127.0.0.1:%PORT%/?kit=1&model=!MNAME!&bytes=!MBYTES!&vbytes=!VBYTES!!LWQ!&t=' + $t + '&engine=server!SHAREQ!')"
 echo.
 echo The AI model is loading now. That takes a minute or two, longer from a USB
 echo stick; Lantern's page shows a progress bar until it is ready.
@@ -256,8 +257,9 @@ echo.
 pushd "%DIR%engine\windows"
 rem A builtin start since this window began: no AI server. The literal %TEMP% path, not SWITCHED:
 rem a window of an earlier kit has no such variable.
+rem The server line ends at byte 14126, where windows of 1.24.48 on read on: keep it there.
 if exist "%TEMP%\lantern-engine-switch.flag" goto server_switched
-"%BIN%" -m "!M!" !MMARG! --path "%SITE%" --host %HOST% --port %PORT% -c 8192 %NGL% !LWARGS!
+"%BIN%" -m "!M!" !MMARG! --path "%SITE%" --host %HOST% --port %PORT% !CTXARGS! %NGL% !LWARGS!
 popd
 if exist "%TEMP%\lantern-engine-switch.flag" goto server_switched
 if not defined LANTERN_NO_PAUSE pause
@@ -377,6 +379,28 @@ for %%p in (%*) do (
     echo %%~nxf | findstr /I mmproj >nul || if "!M!"=="" set "M=%%~ff"
   )
 )
+exit /b 0
+
+:share_prep
+rem (1.24.58) share, for several askers. CTXARGS go to the AI server in place of -c 8192: the count
+rem of who waits ^(--metrics^), not each slot's details ^(--no-slots^), the slots ^(-np^) and their
+rem context, 8192 tokens each ^(llama-server b11435: with -np given, -c is divided among the slots^).
+rem SHAREQ hands the page the first address printed for phones; it may show it as a code to scan.
+set "CTXARGS=-c 8192"
+set "SHAREQ="
+if not "%HOST%"=="0.0.0.0" exit /b 0
+set "NP=2"
+if /I not "!MNAME:35B-A3B=!"=="!MNAME!" if !MEM! GEQ 36000 set "NP=4"
+set "SS="
+if defined LANTERN_SHARE_SLOTS for %%n in (1 2 3 4 5 6 7 8) do if "!LANTERN_SHARE_SLOTS!"=="%%n" set "SS=%%n"
+if defined LANTERN_SHARE_SLOTS if not defined SS echo LANTERN_SHARE_SLOTS=!LANTERN_SHARE_SLOTS! is not a whole number from 1 to 8, so Lantern uses !NP!.
+if defined SS set "NP=!SS!"
+set /a SHARECTX=8192*NP
+set "CTXARGS=--metrics --no-slots -np !NP! -c !SHARECTX!"
+echo Sharing: the AI answers up to !NP! questions at once, each with room for 8192 tokens; more wait their turn.
+if defined SHAREIP set "SHAREQ=&share=http://!SHAREIP!:%PORT%/"
+if defined SHAREIP echo Lantern's AI tile on this computer may show that address as a code that phones can scan.
+echo This window does not keep Windows awake: keep this computer plugged in, and set its sleep to Never in its power settings while others use it.
 exit /b 0
 
 :findbrowser

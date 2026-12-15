@@ -3,7 +3,10 @@
 # Starts llama-server with the best model that fits this computer's memory,
 # serves Lantern from the same address, and opens the browser.
 #   ./start-lantern.sh          this computer only
-#   ./start-lantern.sh share    also phones on the same Wi-Fi or hotspot
+#   ./start-lantern.sh share    also phones on the same Wi-Fi or hotspot (1.24.58: the AI
+#                               answers 2 at once, 4 with the 35B and 36000 MB or more,
+#                               LANTERN_SHARE_SLOTS=1..8 to choose; /metrics on, /slots off;
+#                               the computer kept awake; the page is told the address)
 #   ./start-lantern.sh gpu      use the graphics card (Linux; Macs always do)
 #   ./start-lantern.sh 9b       use a particular model from models/ (35b 9b 4b 2b 0.8b)
 #   ./start-lantern.sh nodownload   do not offer a bigger model
@@ -39,7 +42,7 @@ MODELS="$DIR/models"; [ -d "$MODELS" ] || MODELS="$DIR/../models"
 LIBRARY="$DIR/library"; [ -d "$LIBRARY" ] || LIBRARY="$DIR/../library"
 LIBRARY_PORT="${LIBRARY_PORT:-8081}"
 PORT="${PORT:-8080}"
-HOST=127.0.0.1; GPU=""; AUTO=1; FORCE=""; VISION=1; ENGINE=""; OWN=""
+HOST=127.0.0.1; GPU=""; AUTO=1; FORCE=""; VISION=1; ENGINE=""; OWN=""; SHARE=""
 for a in "$@"; do
   # the engine words in any letter case (BUILTIN, Server, Auto); the last one given wins
   case "$(printf '%s' "$a" | tr 'A-Z' 'a-z')" in
@@ -48,7 +51,7 @@ for a in "$@"; do
     server) ENGINE=server; continue ;;
   esac
   case "$a" in
-    share) HOST=0.0.0.0; OWN=1 ;;
+    share) HOST=0.0.0.0; OWN=1; SHARE=1 ;;
     gpu) GPU=1 ;;
     nodownload) AUTO="" ;;
     novision) VISION="" ;;
@@ -288,7 +291,50 @@ echo "Open http://127.0.0.1:$PORT/ (this window must stay open; Ctrl+C stops it)
 if [ "$HOST" = 0.0.0.0 ]; then
   if [ "$OS" = mac ]; then IPS=$(ipconfig getifaddr en0 2>/dev/null; ipconfig getifaddr en1 2>/dev/null)
   else IPS=$(hostname -I 2>/dev/null); fi
+  # (1.24.58) no file names in place of a *, ? or [ in an address (set -f), here and in the share loop below
+  set -f
   for ip in $IPS; do echo "Phones on this network: http://$ip:$PORT/"; ui "PHONE http://$ip:$PORT/"; done
+  set +f
+fi
+# (1.24.58) share, for several askers: the Mac's own name as a second way in; how many the AI answers at once,
+# each with 8192 tokens of context (llama-server b11435: with -np given, --kv-unified is off and -c is divided
+# among the slots, so -c is 8192 times the slots); the first address above that the page takes goes to it as
+# share=: IPv4, four numbers 0 to 255 without a leading zero, in 10/8, 172.16/12, 192.168/16 or 169.254/16 (the
+# page's own rule; a VPN's 100.x or a public address first is passed over), and only when the port is written as
+# a number 1 to 65535 with no leading zero (the page refuses PORT=0 or 08080).
+SHAREQ=""; NP=2; SHARECTX=16384; SHOWN=""
+if [ -n "$SHARE" ]; then
+  if [ "$OS" = mac ]; then
+    LHN=$(scutil --get LocalHostName 2>/dev/null || true)
+    case "$LHN" in ''|-*|*[!A-Za-z0-9-]*) ;; *) echo "Phones on this network, by this Mac's name: http://$LHN.local:$PORT/"; SHOWN=1 ;; esac
+  fi
+  SHAREIP=""; OCT='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])'
+  set -f
+  for ip in $IPS; do
+    SHOWN=1
+    if [ -z "$SHAREIP" ] && printf '%s\n' "$ip" | grep -Eq "^(10\\.$OCT|172\\.(1[6-9]|2[0-9]|3[01])|192\\.168|169\\.254)\\.$OCT\\.$OCT\$"; then SHAREIP=$ip; fi
+  done
+  set +f
+  case "$PORT" in
+    [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]) ;;
+    [1-9][0-9][0-9][0-9][0-9]) [ "$PORT" -le 65535 ] || SHAREIP="" ;;
+    *) SHAREIP="" ;;
+  esac
+  case "$(basename "$M" | tr 'A-Z' 'a-z')" in *35b-a3b*) if [ "$MEM" -ge 36000 ] 2>/dev/null; then NP=4; fi ;; esac
+  if [ -n "${LANTERN_SHARE_SLOTS:-}" ]; then
+    case "$LANTERN_SHARE_SLOTS" in
+      [1-8]) NP=$LANTERN_SHARE_SLOTS ;;
+      *) printf '%s\n' "LANTERN_SHARE_SLOTS=$LANTERN_SHARE_SLOTS is not a whole number from 1 to 8, so Lantern uses $NP." ;;
+    esac
+  fi
+  SHARECTX=$((8192 * NP))
+  echo "Sharing: the AI answers up to $NP questions at once, each with room for 8192 tokens; more wait their turn."
+  if [ -n "$SHAREIP" ]; then
+    SHAREQ="&share=http://$SHAREIP:$PORT/"
+    echo "Lantern's page on this computer shows http://$SHAREIP:$PORT/ as a code that phones can scan."
+  elif [ -n "$SHOWN" ]; then
+    echo "Lantern's page shows no code to scan for these addresses: phones use an address printed above, typed into their browser."
+  fi
 fi
 
 # The offline library: kiwix-serve on port 8081 with every ZIM in library/.
@@ -327,12 +373,29 @@ echo "The AI model is loading now. That takes a minute or two, longer from a USB
 echo "stick; Lantern's page shows a progress bar until it is ready."
 echo "Keep this window open: closing it stops Lantern's AI."
 # shellcheck disable=SC2086
-if [ -n "$MMPROJ" ]; then
+if [ -n "$SHARE" ] && [ -n "$MMPROJ" ]; then
+  # share: the count of who waits (/metrics), not each slot's details (/slots), the slots and their context
+  "$BIN" -m "$M" --mmproj "$MMPROJ" --path "$SITE" --host "$HOST" --port "$PORT" --metrics --no-slots -np "$NP" -c "$SHARECTX" $NGL $LWARGS &
+elif [ -n "$SHARE" ]; then
+  "$BIN" -m "$M" --path "$SITE" --host "$HOST" --port "$PORT" --metrics --no-slots -np "$NP" -c "$SHARECTX" $NGL $LWARGS &
+elif [ -n "$MMPROJ" ]; then
   "$BIN" -m "$M" --mmproj "$MMPROJ" --path "$SITE" --host "$HOST" --port "$PORT" -c 8192 $NGL $LWARGS &
 else
   "$BIN" -m "$M" --path "$SITE" --host "$HOST" --port "$PORT" -c 8192 $NGL $LWARGS &
 fi
 PID=$!
+# (1.24.58) share: the computer kept awake while the server runs, by a program that ends with it (the server
+# itself is started and stopped as without share). A Mac: caffeinate -w. Linux: systemd-inhibit holding a
+# loop that ends when the server does.
+APID=""
+if [ -n "$SHARE" ]; then
+  if [ "$OS" = mac ] && command -v caffeinate >/dev/null 2>&1; then
+    caffeinate -i -w "$PID" & APID=$!
+  elif [ "$OS" = linux ] && command -v systemd-inhibit >/dev/null 2>&1; then
+    systemd-inhibit --what=sleep:idle --who=Lantern --why="Lantern is sharing its AI" --mode=block \
+      sh -c 'while kill -0 "$1" 2>/dev/null; do sleep 2; done' lantern-share "$PID" >/dev/null 2>&1 & APID=$!
+  fi
+fi
 # Lantern Watch tells the loading screen (and this terminal) what is really
 # happening while the model loads: bytes read, speed, time left, memory.
 WPID=""; LWQ=""
@@ -342,7 +405,7 @@ if [ -n "$LWPY" ]; then
 fi
 # On the way out, stop the servers and wait for them, so the address is free
 # again at once (Lantern's window restarts on it to share with phones).
-trap 'kill $PID $KPID $WPID 2>/dev/null; wait' INT TERM EXIT
+trap 'kill $PID $KPID $WPID $APID 2>/dev/null; wait' INT TERM EXIT
 # Open Lantern as soon as the server answers (503 while the model loads):
 # the page shows a progress bar and connects by itself when the model is
 # ready. It is told the model's name and size and when the server started.
@@ -362,6 +425,16 @@ MBYTES=$(ls -ln "$M" 2>/dev/null | awk '{print $5}')
 VBYTES=0
 [ -n "$MMPROJ" ] && VBYTES=$(ls -ln "$MMPROJ" 2>/dev/null | awk '{print $5}')
 URL="http://127.0.0.1:$PORT/?kit=1&model=$(basename "$M" | sed 's/ /%20/g')&bytes=${MBYTES:-0}&vbytes=${VBYTES:-0}${LWQ}&t=$T0&engine=server"
+if [ -n "$SHARE" ]; then
+  URL="$URL$SHAREQ"
+  # said only when the program that keeps it awake is still running a moment after it started
+  if [ -n "$APID" ] && sleep 1 && kill -0 "$APID" 2>/dev/null; then
+    if [ "$OS" = mac ]; then echo "This Mac is kept awake while Lantern shares (caffeinate). Closing its lid can still put it to sleep: keep it open and plugged in."
+    else echo "This computer is kept from sleeping while Lantern shares (systemd-inhibit). Closing a laptop's lid can still put it to sleep: keep it open and plugged in."; fi
+  else
+    echo "Keep this computer awake and plugged in while others use it: if it sleeps, their questions go unanswered."
+  fi
+fi
 ui "URL $URL"
 if [ -z "${NO_BROWSER:-}" ]; then
   if [ "$OS" = mac ]; then open "$URL"; else xdg-open "$URL" >/dev/null 2>&1 || true; fi

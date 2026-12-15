@@ -3,17 +3,9 @@
 Only what he alone can answer. Newest first. Remove a question when he has
 answered it, and write his answer into `CLAUDE.md` or `agent/QUEUE.md`.
 
-0i. **One strong computer serving the others (2026-12-14; the plan for tonight is `agent/orders/2026-12-14-remote/PLAN.md`).**
-   (1) Open sharing or a join code? Tonight's default: as today, anyone on the same Wi-Fi who opens the address can
-   ask the AI; a code each device enters once can follow, and keeps out passers-by only (it crosses the Wi-Fi
-   unencrypted). For a hospital, say if the code must come first. (2) Sharing stays OFF unless the person chooses
-   it at start: yes? (3) Which limits does a teacher or a ward need (how many at once, how long an answer, hours)?
-   (4) A small program of Lantern's own as the front door (a real queue for each device, limits, each asker's own
-   context): it would be a new program listening on the network. Yes or no, and a try on your Mac first. (5) Which
-   model above the 35B for the Mac Studio? (6) Who wrote `Lantern-Remote.html`? It says CC0 and names no author.
-   Nothing of it is used; say if you want it kept as a tool of its own outside Lantern (it would need its
-   passwordless VNC service and its unprompted screen link mended first). (7) After tonight: on the Mac, start
-   Lantern with `share`, open the address on a phone, and say what the waiting line and the card show.
+0j. **The library’s own reader (the plan for the next run: `agent/orders/2026-12-15-reader/PLAN.md`).** (1) The xz decoder: may the xz authors’ own decoder, which is 0BSD, be ported, or must it be written from the format alone (CLAUDE.md says text from the public domain or CC0 only; Lantern itself may be 0BSD)? (2) When the Kiwix server runs and the files are also chosen: which answers first? The plan says Kiwix, as now. (3) Which devices can you try it on, and is the Wikipedia on D: one file or split parts (.zimaa)? (4) The first version finds articles by title only (the full-text search inside the files is a database format that only GPL code documents): good enough to ship for tablets, with the full search later?
+
+0i. **One strong computer serving the others: 1.24.58 is ready for your try (2026-12-14).** (1) THE TRY: on the Mac, in the kit folder, `./start-lantern.sh share` (or `35b share`); allow the firewall prompt; in Lantern open the AI tile, last section "Share this computer’s AI": is the address there with its code? Scan it with a phone; ask from two devices at once and say what the line at the top of the phone shows and how it looks; let the phone lock while it waits. Say how many questions at once the Mac holds (it starts 4 for the 35B with 36 GB or more, each with 8,192 tokens: that figure was not measured). (2) Open sharing or a join code? As built: anyone on the same Wi-Fi who opens the address can ask the AI. A reviewer showed that without a code another computer on the Wi-Fi can pass itself off as the address if the person at the Mac opens a crafted link; the section asks the person to check the address against the start window. For a hospital, say if the code must come first. (3) Sharing stays OFF unless the person starts with `share`: yes? (4) Which limits does a teacher or a ward need (how many at once, how long an answer, hours)? (5) A small program of Lantern’s own as the front door (a real queue with places, limits, a code): a new program listening on the network. Yes or no. (6) Which model above the 35B for the Mac? (7) Who wrote `Lantern-Remote.html`? Nothing of it is used; say if you want it kept as a tool of its own outside Lantern. (8) Windows as the sharing computer: the script does not keep it awake and may hand the page a VPN’s address; both need a try on your laptop before they are written.
 
 0h. **1.24.57 (2026-12-13, the scheduled run): two runs** (Adam, 2026-12-14: "I am running them right now will paste the json results to you when they finish"). (1) If 1.24.56 has not been run yet, run
    it first (sets A and B on the 9B and the 4B: the lab is waiting on it), then the same on 1.24.57, so the two can be

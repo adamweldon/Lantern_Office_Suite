@@ -10,13 +10,15 @@ publishes; Opus workers do the orders inside its session (`LANTERN_LEAD.md`,
 `tools/PLAYBOOK.md`). What is below is still the order of the work; a "lane"
 in it now means a kind of order.
 
-**TONIGHT (the scheduled run of 2026-12-14), by Adam's word: one strong computer serves Lantern's AI to the others on
-its network.** His focus line of 2026-12-14 ("Formalize a plan to run tonight at 8:47 for all the workers and
-yourself"). The plan is written: `agent/orders/2026-12-14-remote/PLAN.md` (three orders, R1 the waiting line a
-person sees, R2 the start scripts' share mode, R3 the host's card with its address as a QR code; then, planning
-only, the library's own reader). The findings: `s1-remote.md` beside it. His file `Lantern-Remote.html` is not a
-tile and nothing of it goes in (it installs SSH and VNC with no password); why is in the plan. His answers, if
-any, are under `agent/QUESTIONS.md` 0i and win over the plan's defaults. The night after: the library's own reader.
+**Done in 1.24.58: one strong computer serves Lantern’s AI to the others** (Adam’s focus line of 2026-12-14; `agent/reports/2026-12-14-1.24.58.md`; the plan `agent/orders/2026-12-14-remote.json`, the specification with its three rounds `agent/orders/2026-12-14-remote/spec.md`). In the page: SHARE_ADDRESS, QR_ENCODE, AI_QUEUE_VIEW, SHARE_CARD (all new); in the kit: the two start scripts’ share mode. Owed, in order:
+- **Adam’s try** (`agent/QUESTIONS.md`, 0i): the Mac started with `share`, a phone on the address. Nothing of it has met a real llama-server, a real Mac, Windows or a phone.
+- **The library’s own reader is NEXT (the plan is written): `agent/orders/2026-12-15-reader/PLAN.md`** (a sub-lead’s: nine orders in two waves, 14 new modules, titles only in its first version; zstd and xz decoders written by hand; read it whole, and its questions Q1 to Q5 are in 0j). The openZIM wiki could not be opened from the session: the format facts were read in libzim’s source, and those marked "from memory" are read before building.
+- **Windows:** the `.bat` hands the page the first address `ipconfig` lists (a VPN’s or a virtual adapter’s may come first, and the page then shows no code); it does not check the port; it does not keep Windows awake (SetThreadExecutionState through PowerShell would). Each needs a Windows computer to try: not written blind.
+- **The address shown can be another computer’s** if it copies this server’s model name and the person opens a crafted link (review 2). The join code (R4) or the front door (R5) ends it: both wait for Adam.
+- A Docker bridge (172.17.0.1) or a self-assigned 169.254 address listed first is handed over and phones cannot reach it: prefer the default route’s address. `hostname -I` prints IPv6 addresses as broken "Phones on this network" lines (so before 1.24.58). `SHARE` in capitals shares in the `.bat` and not in the `.sh` (so before).
+- The waiting line: how it looks at the top of a phone (three lines over the title bar; taps pass through) is Adam’s to judge. Chat’s header on a shared page said "on this device: no model loaded yet" while the server answered (a reviewer saw it; Chat’s, not looked into). The AI is not told that others wait. A dropped question is sent by Chromium two or three times, with or without the module (a reviewer’s measure): a real model would answer it more than once.
+- The AI cannot make a QR code yet (`Lantern.qr.matrix` is there; a MAKE kind or a Draw shape is owed).
+- The foreman: five orders (four in the page), all landed; r1 and c1 three rounds each, a1 two, k1 three, q1 one. The next wave starts at eight orders.
 
 **Done in 1.24.57: the full prompt's fixed start, the library asking ahead, a music example as long as the question asks**
 (one order for each of Adam's open focus lines; `agent/reports/2026-12-13-1.24.57.md`; the plan

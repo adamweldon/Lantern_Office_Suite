@@ -10,6 +10,7 @@
 // cards (1.24.54: the cards for one orbit's speed, escape from the surface, a trip's time); bench_rounds (1.24.54: Lantern.ai.lastTimings).
 // given (1.24.55: 2e30 read as one number; where a number of a formula came from).
 // messages (1.24.56: the words sent back for a number that is not in the question).
+// share (1.24.58: the QR code, Lantern.aiQueue, the AI app's Share section).
 // Facts recorded are stable ones (names, counts, booleans); timings never.
 (async () => {
   const L = window.Lantern, out = { __fail: [] };
@@ -337,6 +338,19 @@
     const b = p.slice(p.lastIndexOf('For example:')).split('\nEND')[0], c = /\nchords ([^\n]*)/.exec(b), m = /\nmelody ([^\n]*)/.exec(b);
     const r = { chords: c ? c[1].split('|').length : 0, melody: m ? m[1].split('|').length : 0 };
     held(r.chords === 8 && r.melody === 8, `the example for an 8-bar question has ${r.chords} bars of chords and ${r.melody} of melody`);
+    return r;
+  });
+  // (1.24.58) share: one strong computer serves Lantern's AI to the others (orders R1 and R3). qr: the side of the code for a fixed address and a
+  // count of its dark squares; queue: what Lantern.aiQueue says on a page no other computer serves; card: the AI app's section. Names, counts, booleans.
+  await section('share', async () => {
+    const m = L.qr && typeof L.qr.matrix === 'function' ? L.qr.matrix('http://192.168.1.20:8080/') : null;
+    const st = L.aiQueue && typeof L.aiQueue.state === 'function' ? L.aiQueue.state() : null;
+    const card = (L.aiPanels || []).filter((p) => p && p.id === 'share').length;
+    if (!m || !m.length || !card) return notBuilt('share');
+    const r = { side: m.length, dark: m.reduce((n, row) => n + row.filter(Boolean).length, 0), known: !!(st && st.known), onChange: !!(L.aiQueue && typeof L.aiQueue.onChange === 'function'), card: card };
+    held(r.side === 25 && m.every((row) => row.length === 25), `the code for a 25-character address (version 2) is ${r.side} squares a side`);
+    held(r.known === false, 'Lantern.aiQueue says it knows a queue on a page no other computer serves');
+    held(r.onChange, 'Lantern.aiQueue has no onChange');
     return r;
   });
   return out;

@@ -496,6 +496,24 @@ def run_start(case):
         if ex["desktop_stopped"] and not stopped: fails.append("the desktop Lantern on the port was not asked to stop; " + tail)
         if not ex["desktop_stopped"] and stopped: fails.append("another program on the port was stopped; " + tail)
 
+    if old is not None and "share" in case["words"]:
+        # (1.24.58, order k1 of 2026-12-14-remote) share is for several askers now: in place of -c 8192 the server
+        # gets --metrics --no-slots -np N -c 8192*N, the address opened ends &share=http://<first IPv4 the page takes>:<port>/,
+        # and share's own lines are printed. Those are taken off here (each in exactly that shape); the rest of
+        # share's path is held to the old script's as before (tests/share_kit.py holds the share mode itself).
+        def unshare_url(u): return re.sub(r"&share=http://\d{1,3}(?:\.\d{1,3}){3}:\d+/$", "", u)
+        new["opened"] = [unshare_url(u) for u in new["opened"]]
+        new["out"] = "\n".join(("@@URL " + unshare_url(l[6:])) if l.startswith("@@URL ") else l for l in new["out"].split("\n"))
+        def unshare_argv(a):
+            for i in range(len(a) - 5):
+                if a[i:i + 3] == ["--metrics", "--no-slots", "-np"] and a[i + 3].isdigit() and a[i + 4] == "-c" and a[i + 5] == str(8192 * int(a[i + 3])):
+                    return a[:i] + ["-c", "8192"] + a[i + 6:]
+            return a
+        new["llama"] = [unshare_argv(a) for a in new["llama"]]
+        SHARE_LINES = ("Sharing: the AI answers up to ", "Lantern's page on this computer shows ", "Keep this computer awake and plugged in while others use it",
+                       "This computer is kept from sleeping while Lantern shares", "This Mac is kept awake while Lantern shares", "LANTERN_SHARE_SLOTS=",
+                       "Phones on this network, by this Mac's name: ", "Lantern's page shows no code to scan for these addresses: ")
+        new["out"] = "\n".join(l for l in new["out"].split("\n") if not l.startswith(SHARE_LINES))
     if old is not None:
         o_url = norm_url(old["opened"][-1]) if old["opened"] else ""
         n_url = norm_url(new["opened"][-1]) if new["opened"] else ""

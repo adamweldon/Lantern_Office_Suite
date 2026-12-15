@@ -9,7 +9,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.57 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.58 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -213,7 +213,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.57",
+  version: "1.24.58",
   apps: {},
   order: []
 };
@@ -26876,6 +26876,192 @@ Lantern.RFB = (function () {
 // ===========================================================================
 // MODULE: STARTER_TEXT - END
 
+// MODULE: SHARE_ADDRESS - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.share = {address()}: the address other devices open, as the start script handed it to the page in share=, or ""; read once when the module runs, before AI_SERVER_WAIT clears the query
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var found = "";
+  function num(t, max) {
+    return /^(0|[1-9][0-9]{0,4})$/.test(t) && +t <= max;
+  }
+  function priv(h) {
+    var p = h.split("."), i, d = true;
+    for (i = 0; i < p.length; i++) if (!/^[0-9]+$/.test(p[i])) d = false;
+    if (d) {
+      if (p.length !== 4) return false;
+      for (i = 0; i < 4; i++) if (!num(p[i], 255)) return false;
+      p[0] = +p[0]; p[1] = +p[1];
+      return p[0] === 10 || (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
+        (p[0] === 192 && p[1] === 168) || (p[0] === 169 && p[1] === 254);
+    }
+    if (h.length > 253 || p.length < 2 || p[p.length - 1].toLowerCase() !== "local") return false;
+    for (i = 0; i < p.length; i++) if (!/^[A-Za-z0-9-]{1,63}$/.test(p[i])) return false;
+    return true;
+  }
+  try {
+    var L = window.location, q = String(L.search || "").replace(/^\?/, "").split("&"), i, v = null, m;
+    if (L.protocol === "http:" && /^(127\.0\.0\.1|localhost|\[::1\])$/.test(L.hostname)) {
+      for (i = 0; i < q.length; i++) if (q[i].slice(0, 6) === "share=") { v = q[i].slice(6); break; }
+      if (v !== null) {
+        v = decodeURIComponent(v);
+        m = /^http:\/\/([^\/:@?#\s]+)(?::([0-9]+))?\/?$/.exec(v);
+        if (m && priv(m[1]) && (m[2] === undefined || (num(m[2], 65535) && +m[2] > 0)))
+          found = "http://" + m[1] + (m[2] !== undefined ? ":" + m[2] : "") + "/";
+      }
+    }
+  } catch (e) { found = ""; }
+  window.Lantern.share = { address: function () { return found; } };
+})();
+// MODULE: SHARE_ADDRESS - END
+
+// MODULE: QR_ENCODE - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.qr = {matrix(text)}: a QR code (byte mode, level M, versions 1 to 10) as rows of true/false, or null when the text does not fit; Lantern's own encoder, no DOM
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var EXP = [], LOG = [], i, x = 1;
+  for (i = 0; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 256) x ^= 0x11D; }
+  function mul(a, b) { return a && b ? EXP[(LOG[a] + LOG[b]) % 255] : 0; }
+  /* level M, versions 1 to 10: error correction codewords in each block, and the number of blocks (ISO/IEC 18004, table 9) */
+  var ECB = [10, 16, 26, 18, 24, 16, 18, 22, 22, 26], NB = [1, 1, 1, 2, 2, 4, 4, 4, 5, 5];
+  function rsRem(data, ec) {
+    var g = [1], k, j, r = [], f;
+    for (k = 0; k < ec; k++) { g.push(0); for (j = g.length - 1; j > 0; j--) g[j] ^= mul(g[j - 1], EXP[k]); }
+    for (j = 0; j < ec; j++) r.push(0);
+    for (k = 0; k < data.length; k++) {
+      f = data[k] ^ r.shift(); r.push(0);
+      for (j = 0; j < ec; j++) r[j] ^= mul(g[j + 1], f);
+    }
+    return r;
+  }
+  function blen(v) { var b = 0; while (v >> b) b++; return b; }
+  function bch(d, g) {
+    var deg = blen(g) - 1, r = d << deg;
+    while (blen(r) > deg) r ^= g << (blen(r) - 1 - deg);
+    return (d << deg) | r;
+  }
+  function base(v) {
+    var n = 4 * v + 17, m = [], f = [], y, xx, a, b, c, d, k;
+    for (y = 0; y < n; y++) { m.push([]); f.push([]); for (xx = 0; xx < n; xx++) { m[y].push(false); f[y].push(false); } }
+    function set(px, py, dark) { m[py][px] = dark; f[py][px] = true; }
+    function finder(cx, cy) {
+      for (b = -4; b <= 4; b++) for (a = -4; a <= 4; a++) {
+        if (cx + a < 0 || cx + a >= n || cy + b < 0 || cy + b >= n) continue;
+        d = Math.max(Math.abs(a), Math.abs(b));
+        set(cx + a, cy + b, d !== 2 && d !== 4);
+      }
+    }
+    finder(3, 3); finder(n - 4, 3); finder(3, n - 4);
+    for (k = 8; k < n - 8; k++) { set(6, k, k % 2 === 0); set(k, 6, k % 2 === 0); }
+    c = v < 2 ? [] : v < 7 ? [6, n - 7] : [6, (n - 1) / 2, n - 7];
+    for (y = 0; y < c.length; y++) for (xx = 0; xx < c.length; xx++) {
+      if ((y === 0 && xx === 0) || (y === 0 && xx === c.length - 1) || (xx === 0 && y === c.length - 1)) continue;
+      for (b = -2; b <= 2; b++) for (a = -2; a <= 2; a++) set(c[xx] + a, c[y] + b, Math.max(Math.abs(a), Math.abs(b)) !== 1);
+    }
+    for (k = 0; k < 9; k++) if (k !== 6) { set(8, k, false); set(k, 8, false); }
+    for (k = 0; k < 8; k++) { set(n - 1 - k, 8, false); set(8, n - 1 - k, false); }
+    set(8, n - 8, true);
+    if (v >= 7) {
+      d = bch(v, 0x1F25);
+      for (k = 0; k < 18; k++) { a = n - 11 + k % 3; b = Math.floor(k / 3); set(a, b, ((d >> k) & 1) === 1); set(b, a, ((d >> k) & 1) === 1); }
+    }
+    for (k = 0, y = 0; y < n; y++) for (xx = 0; xx < n; xx++) if (!f[y][xx]) k++;
+    return { n: n, m: m, f: f, total: k >> 3 };
+  }
+  var MASK = [
+    function (r, c) { return (r + c) % 2 === 0; },
+    function (r) { return r % 2 === 0; },
+    function (r, c) { return c % 3 === 0; },
+    function (r, c) { return (r + c) % 3 === 0; },
+    function (r, c) { return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0; },
+    function (r, c) { return (r * c) % 2 + (r * c) % 3 === 0; },
+    function (r, c) { return ((r * c) % 2 + (r * c) % 3) % 2 === 0; },
+    function (r, c) { return ((r + c) % 2 + (r * c) % 3) % 2 === 0; }
+  ];
+  function format(q, mask) {
+    var n = q.n, m = q.m, d = bch(mask, 0x537) ^ 0x5412, k, bit;
+    for (k = 0; k < 15; k++) {
+      bit = ((d >> k) & 1) === 1;
+      if (k < 6) m[k][8] = bit; else if (k < 8) m[k + 1][8] = bit; else if (k === 8) m[8][7] = bit; else m[8][14 - k] = bit;
+      if (k < 8) m[8][n - 1 - k] = bit; else m[n - 15 + k][8] = bit;
+    }
+  }
+  function penalty(m) {
+    var n = m.length, s = 0, dark = 0, t, a, b, run, line, p, z = "0000";
+    for (t = 0; t < 2; t++) for (a = 0; a < n; a++) {
+      line = ""; run = 0;
+      for (b = 0; b < n; b++) {
+        line += (t ? m[b][a] : m[a][b]) ? "1" : "0";
+        if (b && line.charAt(b) === line.charAt(b - 1)) run++; else { if (run >= 5) s += run - 2; run = 1; }
+      }
+      if (run >= 5) s += run - 2;
+      line = z + line + z; p = -1;
+      while ((p = line.indexOf("1011101", p + 1)) >= 0) if (line.substr(p - 4, 4) === z || line.substr(p + 7, 4) === z) s += 40;
+    }
+    for (a = 0; a < n; a++) for (b = 0; b < n; b++) {
+      if (m[a][b]) dark++;
+      if (a < n - 1 && b < n - 1 && m[a][b] === m[a][b + 1] && m[a][b] === m[a + 1][b] && m[a][b] === m[a + 1][b + 1]) s += 3;
+    }
+    return s + 10 * Math.floor(Math.abs(dark * 20 - n * n * 10) / (n * n));
+  }
+  function matrix(text) {
+    var s, v, q, bestK, cap, data, bits = [], k, j, blocks = [], ecs = [], nb, ec, short, pos = 0, out = [], best, bestS, sc, mm, r, c, idx, up, col;
+    try { s = unescape(encodeURIComponent(String(text))); } catch (e) { return null; }
+    if (!s.length) return null;
+    for (v = 1; v <= 10; v++) {
+      q = base(v); nb = NB[v - 1]; ec = ECB[v - 1]; data = q.total - nb * ec;
+      cap = (data * 8 - 4 - (v < 10 ? 8 : 16)) >> 3;
+      if (s.length <= cap) break;
+    }
+    if (v > 10) return null;
+    function put(val, len) { for (var i2 = len - 1; i2 >= 0; i2--) bits.push((val >> i2) & 1); }
+    put(4, 4); put(s.length, v < 10 ? 8 : 16);
+    for (k = 0; k < s.length; k++) put(s.charCodeAt(k), 8);
+    /* the terminator, then a zero codeword where there is room: what the reference encoder writes (it decodes the same) */
+    for (k = 0; k < 12 && bits.length < data * 8; k++) bits.push(0);
+    var cw = [];
+    for (k = 0; k < bits.length; k += 8) { for (j = 0, r = 0; j < 8; j++) r = r * 2 + bits[k + j]; cw.push(r); }
+    for (k = 0; cw.length < data; k++) cw.push(k % 2 ? 0x11 : 0xEC);
+    short = Math.floor(data / nb);
+    for (k = 0; k < nb; k++) {
+      j = short + (k >= nb - data % nb ? 1 : 0);
+      blocks.push(cw.slice(pos, pos + j)); ecs.push(rsRem(blocks[k], ec)); pos += j;
+    }
+    for (j = 0; j <= short; j++) for (k = 0; k < nb; k++) if (j < blocks[k].length) out.push(blocks[k][j]);
+    for (j = 0; j < ec; j++) for (k = 0; k < nb; k++) out.push(ecs[k][j]);
+    var n = q.n, m = q.m, f = q.f;
+    idx = 0;
+    for (col = n - 1; col >= 1; col -= 2) {
+      if (col === 6) col = 5;
+      up = ((col + 1) & 2) === 0;
+      for (k = 0; k < n; k++) for (j = 0; j < 2; j++) {
+        c = col - j; r = up ? n - 1 - k : k;
+        if (f[r][c]) continue;
+        m[r][c] = idx < out.length * 8 ? ((out[idx >> 3] >> (7 - (idx & 7))) & 1) === 1 : false;
+        idx++;
+      }
+    }
+    for (k = 0; k < 8; k++) {
+      mm = [];
+      for (r = 0; r < n; r++) { mm.push([]); for (c = 0; c < n; c++) mm[r].push(f[r][c] ? m[r][c] : m[r][c] !== MASK[k](r, c)); }
+      /* scored as the reference encoder scores: before the format information and the dark module are written (both light) */
+      mm[n - 8][8] = false;
+      sc = penalty(mm);
+      if (best === undefined || sc < bestS) { best = mm; bestS = sc; bestK = k; }
+    }
+    best[n - 8][8] = true;
+    format({ n: n, m: best }, bestK);
+    return best;
+  }
+  window.Lantern.qr = { matrix: matrix };
+})();
+// MODULE: QR_ENCODE - END
+
 // ===========================================================================
 // ===========================================================================
 // MODULE: AI_GUARD - START
@@ -28777,6 +28963,153 @@ Lantern.RFB = (function () {
 })();
 // ===========================================================================
 // MODULE: AI_WEBGPU_ROUTE - END
+
+// MODULE: AI_QUEUE_VIEW - START
+// Depends: AI_ENGINE, AI_WEBGPU_ROUTE
+// Exports: NONE
+// Boundary: Lantern.aiQueue = {state(), onChange(fn)}: on a shared page, while a call to the server waits, the server's own counts of who is answered and who waits, said in the line #lantern-ai-queue; wraps Lantern.ai.callServer and changes nothing of the call
+(function () {
+  "use strict";
+  var L = window.Lantern;
+  if (!L || !L.ai || typeof L.ai.callServer !== "function") return;
+  var AI = L.ai, call0 = AI.callServer;
+  var aqS = { known: false, processing: 0, waiting: 0, at: 0, text: "" };
+  var aqFns = [], aqActive = 0, aqTimer = null, aqGen = 0, aqNoMetrics = false, aqBusy = false;
+  var aqFailed = false, aqDark = false, aqHold = null, aqVisOn = false, aqEl = null;
+  var AQ_GONE = "The shared computer does not answer. It may be asleep, switched off, or on another network. Ask whoever runs it, then send your question again.";
+  var AQ_DARK = "Your question was not answered: the screen went off or the page was put away while it waited. Send it again.";
+  function aqCopy() { return { known: aqS.known, processing: aqS.processing, waiting: aqS.waiting, at: aqS.at, text: aqS.text }; }
+  function aqTell() {
+    var i, list = aqFns.slice();
+    for (i = 0; i < list.length; i++) { try { list[i](aqCopy()); } catch (e) {} }
+  }
+  function aqLine() {
+    var t = aqS.text;
+    if (!t && !aqEl) return;
+    if (!aqEl) {
+      if (!document.body) return;
+      aqEl = document.createElement("div");
+      aqEl.id = "lantern-ai-queue";
+      aqEl.setAttribute("role", "status");
+      aqEl.setAttribute("aria-live", "polite");
+      aqEl.style.cssText = "position:fixed;left:4vw;right:4vw;top:6px;box-sizing:border-box;" +
+        "padding:6px 12px;border-radius:8px;font:12px/1.35 system-ui,sans-serif;background:#1f2937;color:#f9fafb;" +
+        "box-shadow:0 2px 8px rgba(0,0,0,.35);z-index:2147483000;pointer-events:none;text-align:center";
+      document.body.appendChild(aqEl);
+    }
+    if (aqEl.textContent !== t) aqEl.textContent = t;
+    var dv = t ? "block" : "none";
+    if (aqEl.style.display !== dv) aqEl.style.display = dv;
+  }
+  function aqSet(k) {
+    var ch = false, p;
+    for (p in k) if (Object.prototype.hasOwnProperty.call(k, p) && aqS[p] !== k[p]) { aqS[p] = k[p]; ch = true; }
+    if (!ch) return;
+    aqLine();
+    aqTell();
+  }
+  function aqSay(P, D) {
+    var q = P === 1 ? "1 question" : P + " questions";
+    if (D >= 1) return "The shared computer is answering " + q + " now, and " + (D === 1 ? "1 more is waiting its turn" : D + " more are waiting their turn") + ". Yours may be one of those waiting.";
+    if (P >= 2) return "The shared computer is answering " + P + " questions at once, so each comes more slowly.";
+    return "";
+  }
+  // null: no such line; -1: the line is there but its count is not a whole number of digits
+  function aqNum(txt, name) {
+    var lines = String(txt).split(/\r?\n/), i, m, s;
+    for (i = 0; i < lines.length; i++) {
+      s = lines[i].replace(/^\s+/, "");
+      if (!s || s.charAt(0) === "#") continue;
+      m = /^([^\s{]+)(\{[^}]*\})?\s+(\S+)/.exec(s);
+      if (m && m[1] === name) return /^\d+$/.test(m[3]) ? Number(m[3]) : -1;
+    }
+    return null;
+  }
+  function aqShared() {
+    var h = String(location.hostname || "");
+    if (h !== "127.0.0.1" && h !== "localhost" && h !== "[::1]" && h !== "::1") return true;
+    try { return !!(L.share && typeof L.share.address === "function" && L.share.address() !== ""); } catch (e) { return false; }
+  }
+  function aqWatch() {
+    try {
+      return AI.resolve() === "server" && !!(AI.server && AI.server.sameOrigin) && AI.endpoint() === AI.server.endpoint &&
+        typeof window.fetch === "function" && aqShared();
+    } catch (e) { return false; }
+  }
+  function aqPoll() {
+    aqTimer = null;
+    if (!aqActive || aqNoMetrics) return;
+    var g = aqGen, again = function () { if (g === aqGen && aqActive && !aqNoMetrics && !aqTimer) aqTimer = setTimeout(aqPoll, 2000); };
+    if (aqBusy) { again(); return; }
+    aqBusy = true;
+    var pr;
+    try { pr = window.fetch(AI.base() + "metrics", { cache: "no-store", credentials: "omit", redirect: "error" }); } catch (e) { aqBusy = false; again(); return; }
+    Promise.resolve(pr).then(function (r) {
+      if (g !== aqGen || !aqActive) return null;
+      if (r.status === 404 || r.status === 501) return "";
+      if (!r.ok) return null;
+      return r.text();
+    }).then(function (txt) {
+      aqBusy = false;
+      if (txt === null || g !== aqGen || !aqActive) { again(); return; }
+      var P = aqNum(txt, "llamacpp:requests_processing"), D = aqNum(txt, "llamacpp:requests_deferred");
+      if (P === null || D === null) {
+        aqNoMetrics = true;
+        aqSet({ known: false, processing: 0, waiting: 0, text: "" });
+        return;
+      }
+      if (P < 0 || D < 0) { aqSet({ known: false, processing: 0, waiting: 0, text: "" }); again(); return; }
+      aqSet({ known: true, processing: P, waiting: D, at: Date.now(), text: aqSay(P, D) });
+      again();
+    }, function () { aqBusy = false; again(); });
+  }
+  function aqNet(e) {
+    if (!e || !(e instanceof TypeError || e.name === "TypeError")) return false;
+    var m = String(e.message || "");
+    return m === "Failed to fetch" || m === "NetworkError when attempting to fetch resource." || m === "Load failed" || /network/i.test(m);
+  }
+  function aqVis() { if (aqActive && document.hidden) aqDark = true; }
+  function aqStart() {
+    if (!aqVisOn && document.addEventListener) { document.addEventListener("visibilitychange", aqVis); aqVisOn = true; }
+    if (!aqActive) {
+      if (aqHold) { clearTimeout(aqHold); aqHold = null; }
+      aqFailed = false; aqDark = false;
+      if (aqS.text) aqSet({ text: "" });
+    }
+    aqActive++;
+    if (document.hidden) aqDark = true;
+    if (!aqTimer && !aqNoMetrics) aqTimer = setTimeout(aqPoll, 1500);
+  }
+  function aqEnd(err) {
+    // only the browser's own network failure means no answer; any other end (a reply, a 500, a 503) was the host answering
+    if (aqNet(err)) aqFailed = true;
+    else { aqFailed = false; aqDark = false; }
+    if (document.hidden) aqDark = true;
+    aqActive--;
+    if (aqActive > 0) return;
+    aqActive = 0;
+    aqGen++;
+    aqBusy = false;
+    if (aqTimer) { clearTimeout(aqTimer); aqTimer = null; }
+    if (!aqFailed) { aqSet({ text: "" }); return; }
+    aqSet({ text: aqDark ? AQ_DARK : AQ_GONE });
+    aqHold = setTimeout(function () { aqHold = null; if (!aqActive) aqSet({ text: "" }); }, 15000);
+  }
+  AI.callServer = function (messages, opts) {
+    if (!aqWatch()) return call0.apply(this, arguments);
+    aqStart();
+    var p;
+    try { p = call0.apply(this, arguments); } catch (e) { aqEnd(e); throw e; }
+    if (p && typeof p.then === "function") p.then(function () { aqEnd(null); }, function (e) { aqEnd(e); });
+    else aqEnd(null);
+    return p;
+  };
+  L.aiQueue = {
+    state: aqCopy,
+    onChange: function (fn) { if (typeof fn === "function") aqFns.push(fn); }
+  };
+})();
+// MODULE: AI_QUEUE_VIEW - END
 
 // MODULE: ENGINE_ONE - START
 // Depends: AI_ENGINE, AI_WEBGPU_ROUTE
@@ -32942,6 +33275,95 @@ Lantern.RFB = (function () {
 })();
 // ===========================================================================
 // MODULE: ENGINE_SWITCH - END
+
+// MODULE: SHARE_CARD - START
+// Depends: AI_APP, SHARE_ADDRESS, QR_ENCODE
+// Exports: NONE
+// Boundary: the AI tile's section share: on the sharing computer the address and its QR code with the warning; on a device served by another computer, that; else how to start sharing
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var L = window.Lantern, P = L.aiPanels = L.aiPanels || [];
+  if (typeof L.el !== "function") return;
+  function say(box, t, cls) { box.appendChild(L.el("p", { "class": cls || "muted", text: t })); }
+  function mono(box, t) { box.appendChild(L.el("div", { "class": "la-mono", text: t })); }
+  function code(box, text) {
+    var m = null, n, k, px, x, y, c, g;
+    try { m = window.Lantern.qr && typeof window.Lantern.qr.matrix === "function" ? window.Lantern.qr.matrix(text) : null; } catch (e) { m = null; }
+    if (!m || !m.length) return;
+    n = m.length + 8; k = Math.max(1, Math.ceil(160 / n)); px = n * k;
+    c = document.createElement("canvas"); c.width = px; c.height = px;
+    c.setAttribute("data-share-qr", "1"); c.setAttribute("role", "img"); c.setAttribute("aria-label", "QR code for " + text);
+    c.style.cssText = "display:block;width:" + px + "px;height:" + px + "px;max-width:none;margin:8px 0;background:#fff;image-rendering:pixelated";
+    g = c.getContext("2d"); if (!g) return;
+    g.fillStyle = "#ffffff"; g.fillRect(0, 0, px, px); g.fillStyle = "#000000";
+    for (y = 0; y < m.length; y++) for (x = 0; x < m[y].length; x++) if (m[y][x]) g.fillRect((x + 4) * k, (y + 4) * k, k, k);
+    box.appendChild(c);
+  }
+  function pageBase() {
+    var b = "";
+    try { b = L.ai && typeof L.ai.base === "function" ? String(L.ai.base() || "") : ""; } catch (e) { b = ""; }
+    if (!b) b = String(location.href).split("#")[0].split("?")[0].replace(/[^\/]*$/, "");
+    return b;
+  }
+  function ask(url, wantJson) {
+    return new Promise(function (ok, no) {
+      var ac = null, done = false, tm, o = { cache: "no-store", credentials: "omit", redirect: "error" };
+      function end(f, v) { if (done) return; done = true; clearTimeout(tm); f(v); }
+      try { if (typeof AbortController === "function") { ac = new AbortController(); o.signal = ac.signal; } } catch (e) { ac = null; }
+      tm = setTimeout(function () { try { if (ac) ac.abort(); } catch (e) {} end(no, new Error("timeout")); }, 2500);
+      try {
+        fetch(url, o).then(function (r) {
+          if (!r || r.status !== 200) throw new Error("status");
+          return wantJson ? r.json() : "";
+        }).then(function (v) {
+          if (!wantJson) return end(ok, "");
+          var d = v && v.data, id = d && d[0] && d[0].id;
+          if (typeof id !== "string" || !id) throw new Error("id");
+          end(ok, id);
+        }).then(null, function (e) { end(no, e); });
+      } catch (e) { end(no, e); }
+    });
+  }
+  function confirmed(a) {
+    var b = pageBase();
+    return Promise.all([ask(b + "metrics", false), ask(a + "v1/models", true), ask(b + "v1/models", true)]).then(function (r) { return r[1] === r[2]; });
+  }
+  function shown(box, a) {
+    box.appendChild(L.el("p", { text: a, style: "font-size:1.5em;font-weight:600;word-break:break-all;user-select:text;margin:6px 0" }));
+    code(box, a);
+    say(box, "Check that it is the address Lantern\u2019s start window printed.");
+    say(box, "Other phones, tablets and computers on this Wi-Fi can open this address in a browser and use this computer\u2019s AI.");
+    say(box, "Anyone on this Wi-Fi can use this computer\u2019s AI while Lantern\u2019s start window is open. Questions and answers cross the network unencrypted: do not type names or medical details.");
+    say(box, "Keep this computer awake and plugged in while others use it.");
+  }
+  function render(box) {
+    var a = "", h = String(location.hostname || ""), wait, seq = 0;
+    try { a = window.Lantern.share && typeof window.Lantern.share.address === "function" ? String(window.Lantern.share.address() || "") : ""; } catch (e) { a = ""; }
+    if (a) {
+      box.shareSeq = (box.shareSeq || 0) + 1; seq = box.shareSeq;
+      wait = L.el("p", { "class": "muted", text: "Checking the address..." });
+      box.appendChild(wait);
+      function finish(ok) {
+        if (box.shareSeq !== seq || !document.documentElement.contains(box)) return;
+        while (box.firstChild) box.removeChild(box.firstChild);
+        if (ok === true) shown(box, a);
+        else say(box, "Lantern could not confirm the sharing address from this page, so it is not shown. Use the address in Lantern\u2019s start window.");
+      }
+      try { confirmed(a).then(function (ok) { finish(ok); }, function () { finish(false); }); } catch (e) { finish(false); }
+    } else if (location.protocol === "http:" && h !== "127.0.0.1" && h !== "localhost" && h !== "[::1]" && h !== "::1") {
+      say(box, "This Lantern was opened at " + location.host + ", not at this computer\u2019s own address. If that is another computer, the questions you ask its AI and the answers cross the network unencrypted: do not type names or medical details.");
+      say(box, "What you save here is kept in this browser, under that address.");
+    } else {
+      say(box, "One strong computer can answer for the phones, tablets and computers on the same Wi-Fi. On that computer, start Lantern with the word share:");
+      mono(box, "Mac or Linux, in the kit folder: ./start-lantern.sh share");
+      mono(box, "Windows, in the kit folder: start-lantern.bat share");
+      say(box, "Sharing is off unless it is started this way.");
+    }
+  }
+  P.push({ id: "share", title: "Share this computer\u2019s AI", order: 45, render: render });
+})();
+// MODULE: SHARE_CARD - END
 
 // MODULE: RESOURCE_PROMPT - START
 // Depends: AI_APP, RESOURCE_NEEDS, RESOURCE_CHIP
