@@ -253,7 +253,10 @@ People will act on what Lantern says with nobody to ask. So:
   a medicine dose still waits.
 - **Licences.** Lantern is CC0, or 0BSD as the user prefers (`LICENSE`; Adam,
   2026-11-16). Take text only from the public domain or CC0;
-  facts and figures from anywhere, in your own words. No song lyrics, and no
+  facts and figures from anywhere, in your own words. Code under the 0BSD
+  licence may be ported too (Adam, 2026-12-15: "code under the 0BSD licence
+  may be ported"): say in the module's header and the changelog what was
+  ported and from where. No other licence's code. No song lyrics, and no
   melody first published after 1928.
 - **Excel's names mean what they mean in Excel** (Adam, 2026-11-20: "Excel
   functions should all match excel for compatibility"). A function Excel
