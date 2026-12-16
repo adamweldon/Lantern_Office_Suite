@@ -11,6 +11,7 @@
 // given (1.24.55: 2e30 read as one number; where a number of a formula came from).
 // messages (1.24.56: the words sent back for a number that is not in the question).
 // share (1.24.58: the QR code, Lantern.aiQueue, the AI app's Share section).
+// libraryLocal (1.24.59: Lantern's own reader of the library's files: the zstd and xz decoders, the answerer, the AI app's section).
 // Facts recorded are stable ones (names, counts, booleans); timings never.
 (async () => {
   const L = window.Lantern, out = { __fail: [] };
@@ -351,6 +352,35 @@
     held(r.side === 25 && m.every((row) => row.length === 25), `the code for a 25-character address (version 2) is ${r.side} squares a side`);
     held(r.known === false, 'Lantern.aiQueue says it knows a queue on a page no other computer serves');
     held(r.onChange, 'Lantern.aiQueue has no onChange');
+    return r;
+  });
+  // (1.24.59) libraryLocal: Lantern reads the library's ZIM files itself. A stub and no module record the same words ("not built"): the decoders
+  // are tried on two frames made outside Lantern (Node's zlib, Python's lzma), and only a page that decodes both and has every part is "built".
+  await section('libraryLocal', async () => {
+    const ZB = 'KLUv/SBJbQEAVAJMYW50ZXJuIHJlYWRzIHRoZSBsaWJyYXJ5IGJ5IGl0c2VsZi4gAQCNSPUE';
+    const XB = '/Td6WFoAAAFpIt42AgAhARYAAAB0L+Wj4ABIACxdACYYScd3jJ7fTEAvaucgtffdwdPrdoeKaoAlWgvi9ckGeMQIaM8tJ3uBWAAAALW8HAMAAURJHsaTu5BCmQ0BAAAAAAFZWg==';
+    const WANT = 'Lantern reads the library by itself. Lantern reads the library by itself.';
+    const bytes = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+    const text = (u) => Array.from(u || [], (c) => String.fromCharCode(c)).join('');
+    const ll = L.libraryLocal, lf = L.libraryFiles;
+    const panel = (L.aiPanels || []).filter((p) => p && p.id === 'library-files').length;
+    let zs = '', xs = '';
+    try { zs = text(L.zstd.decode(bytes(ZB))); xs = text(L.xz.decode(bytes(XB))); } catch (e) { return notBuilt('libraryLocal'); }
+    if (zs !== WANT || xs !== WANT || !ll || !lf || !L.zim || !L.zimTitles || !L.zimSource || !L.libraryView || !panel) return notBuilt('libraryLocal');
+    const r = {
+      zstd: zs.length, xz: xs.length, crc32: (L.xz.crc32(bytes('MTIzNDU2Nzg5'), 0, 9) >>> 0).toString(16),
+      endpoint: String(ll.endpoint), own: ll.answers('lantern-library:/suggest?content=x&term=y&count=5') === true,
+      kiwix: ll.answers('http://127.0.0.1:8081/suggest?content=x&term=y&count=5') === true,
+      books: (ll.books() || []).length, canFolder: typeof lf.canFolder === 'function', panel: panel,
+      view: typeof L.libraryView.open === 'function',
+    };
+    held(r.crc32 === 'cbf43926', 'Lantern.xz.crc32 of 123456789 is ' + r.crc32 + ', not cbf43926');
+    held(r.own && !r.kiwix, 'Lantern.libraryLocal.answers must be true for its own address and false for a Kiwix server address');
+    held(r.books === 0, 'no library file was chosen, yet Lantern.libraryLocal.books() is not empty');
+    let missing = '';
+    try { await ll.fetchText('lantern-library:/raw/nobook/content/Nothing', 2000); missing = 'resolved'; } catch (e) { missing = msgOf(e); }
+    r.missing = missing;
+    held(missing === 'library answered 404', 'a book that is not open must reject with "library answered 404", got: ' + missing);
     return r;
   });
   return out;

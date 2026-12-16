@@ -31438,6 +31438,7 @@ Lantern.RFB = (function () {
     return typeof f === "function" ? f(url, ms, LIBRARY_ENGINE_raw) : LIBRARY_ENGINE_raw(url, ms);
   }
   function LIBRARY_ENGINE_raw(url, ms) {
+    var z = window.Lantern && window.Lantern.libraryLocal; if (z && typeof z.answers === "function" && z.answers(url)) return z.fetchText(url, ms);
     var ctrl = window.AbortController ? new AbortController() : null, t = null;
     if (ctrl) t = setTimeout(function () { ctrl.abort(); }, ms || 10000);
     return window.fetch(url, ctrl ? { signal: ctrl.signal } : {}).then(function (r) {
@@ -32266,6 +32267,7 @@ Lantern.RFB = (function () {
   }
   // sent ahead: get()'s own request, with no time limit until the engine asks for it
   function ahead(S, it) {
+    var z = L.libraryLocal; if (z && typeof z.answers === "function" && z.answers(it.url)) return;
     var c = window.AbortController ? new AbortController() : null;
     it.c = c; it.h = false; it.t = null; it.sp = true;
     it.p = window.fetch(it.url, c ? { signal: c.signal } : {}).then(function (r) {
@@ -33143,6 +33145,2295 @@ Lantern.RFB = (function () {
 })();
 // ===========================================================================
 // MODULE: LIBRARY_STARTER - END
+
+// MODULE: ZSTD_BITS - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.zstdBits = {BackReader, fseTable, fseFromDefault, fseRle}: zstd's backward bit reader and FSE tables
+// Written from RFC 8878 (Zstandard), sections 4.1 (FSE) and 3.1.1.3.2.2 (default distributions); no decoder's
+// source was read. A decode table is an Int32Array, one entry per state: symbol | bits << 8 | baseline << 16.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  function fail(msg) { throw new Error("zstd: " + msg); }
+
+  // A backward bit stream (RFC 8878 4.1): read from the end; the highest 1 bit of the last byte marks the start.
+  // p is the count of bits not yet read; past the start, missing bits read as zeros and p goes below 0.
+  function BackReader(bytes, start, end) {
+    if (!(this instanceof BackReader)) return new BackReader(bytes, start, end);
+    if (end <= start || end > bytes.length) fail("bitstream ends early (truncated)");
+    var last = bytes[end - 1], h = 0;
+    if (!last) fail("corrupt bitstream: no end mark");
+    while (last >> (h + 1)) h++;
+    this.b = bytes; this.s = start; this.p = (end - start - 1) * 8 + h;
+  }
+  BackReader.prototype.at = function (q, n) {
+    var b = this.b, i = this.s + (q >> 3), v = b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24);
+    return (v >>> (q & 7)) & ((1 << n) - 1);
+  };
+  BackReader.prototype.read = function (n) {
+    if (n <= 0) return 0;
+    if (n > 24) { var hi = this.read(n - 16); return hi * 65536 + this.read(16); }
+    var q = (this.p -= n);
+    if (q >= 0) return this.at(q, n);
+    if (q + n <= 0) return 0;
+    return this.at(0, q + n) << -q;
+  };
+  BackReader.prototype.peek = function (n) {
+    var q = this.p - n;
+    if (q >= 0) return this.at(q, n);
+    if (q + n <= 0) return 0;
+    return this.at(0, q + n) << -q;
+  };
+
+  function highBit(x) { var h = 0; while (x >> (h + 1)) h++; return h; }
+
+  // The decode table from normalized counts (RFC 8878 4.1.1): -1 symbols at the top, the rest spread by the step.
+  function build(norm, n, log) {
+    var size = 1 << log, high = size - 1, sym = new Uint8Array(size), next = new Int32Array(n), table = new Int32Array(size);
+    var s, i, pos = 0, step = (size >> 1) + (size >> 3) + 3, mask = size - 1;
+    for (s = 0; s < n; s++) if (norm[s] === -1) { sym[high--] = s; next[s] = 1; }
+    for (s = 0; s < n; s++) {
+      if (norm[s] <= 0) continue;
+      next[s] = norm[s];
+      for (i = 0; i < norm[s]; i++) {
+        sym[pos] = s;
+        do { pos = (pos + step) & mask; } while (pos > high);
+      }
+    }
+    if (pos !== 0) fail("corrupt FSE table");
+    for (i = 0; i < size; i++) {
+      s = sym[i];
+      var x = next[s]++, nb = log - highBit(x);
+      table[i] = s | (nb << 8) | (((x << nb) - size) << 16);
+    }
+    return table;
+  }
+
+  // An FSE table description, read forward from bytes[pos] (RFC 8878 4.1.1). Returns {table, log, pos}.
+  function fseTable(bytes, pos, maxSymbol, maxLog, end) {
+    var lim = end === undefined ? bytes.length : end;
+    if (pos >= lim) fail("FSE table description ends early (truncated)");
+    var bit = 0, log = (bytes[pos] & 15) + 5;
+    if (log > maxLog) fail("FSE accuracy log " + log + " is too large");
+    bit = 4;
+    var remaining = (1 << log) + 1, threshold = 1 << log, nbBits = log + 1, s = 0, norm = [];
+    function get(n) {
+      var i = pos + (bit >> 3);
+      if (i >= lim) fail("FSE table description ends early (truncated)");
+      var v = bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16);
+      return (v >>> (bit & 7)) & ((1 << n) - 1);
+    }
+    while (remaining > 1) {
+      if (s > maxSymbol) fail("corrupt FSE table: too many symbols");
+      var max = 2 * threshold - 1 - remaining, v = get(nbBits), c;
+      if ((v & (threshold - 1)) < max) { c = v & (threshold - 1); bit += nbBits - 1; }
+      else { c = v; if (c >= threshold) c -= max; bit += nbBits; }
+      var prob = c - 1;
+      norm[s++] = prob;
+      remaining -= prob < 0 ? -prob : prob;
+      if (prob === 0) {
+        for (;;) {
+          var r = get(2); bit += 2;
+          for (var k = 0; k < r; k++) { if (s > maxSymbol) fail("corrupt FSE table: too many symbols"); norm[s++] = 0; }
+          if (r !== 3) break;
+        }
+      }
+      while (remaining < threshold && nbBits > 1) { nbBits--; threshold >>= 1; }
+    }
+    if (remaining !== 1) fail("corrupt FSE table: counts do not add up");
+    pos += (bit + 7) >> 3;
+    if (pos > lim) fail("FSE table description ends early (truncated)");
+    return { table: build(norm, s, log), log: log, pos: pos };
+  }
+
+  // RFC 8878 3.1.1.3.2.2: the predefined distributions (literal lengths, match lengths, offsets).
+  var DEF = {
+    ll: [6, [4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 2, 1, 1, 1, 1, 1, -1, -1, -1, -1]],
+    ml: [6, [1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+      1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1]],
+    of: [5, [1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1]]
+  }, made = {};
+  function fseFromDefault(kind) {
+    var d = DEF[kind];
+    if (!d) fail("no default distribution " + kind);
+    if (!made[kind]) made[kind] = { table: build(d[1], d[1].length, d[0]), log: d[0] };
+    return made[kind];
+  }
+  function fseRle(symbol) { var t = new Int32Array(1); t[0] = symbol & 255; return { table: t, log: 0 }; }
+
+  window.Lantern.zstdBits = { BackReader: BackReader, fseTable: fseTable, fseFromDefault: fseFromDefault, fseRle: fseRle };
+})();
+// MODULE: ZSTD_BITS - END
+
+// MODULE: ZSTD_HUF - START
+// Depends: ZSTD_BITS
+// Exports: NONE
+// Boundary: Lantern.zstdHuf = {readTree, decode}: zstd's Huffman literals
+// Written from RFC 8878 sections 4.2 (Huffman coding) and 3.1.1.3.1 (literals); no decoder's source was read.
+// A tree is {table: Uint16Array (symbol | bits << 8, indexed by the next maxBits bits), maxBits, pos}.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  function fail(msg) { throw new Error("zstd: " + msg); }
+  function bits() {
+    var b = window.Lantern.zstdBits;
+    if (!b || typeof b.BackReader !== "function") fail("cannot read Huffman literals without ZSTD_BITS");
+    return b;
+  }
+
+  // The weights: direct (4 bits each) when the header byte is 128 or more, else FSE-compressed (RFC 8878 4.2.1).
+  function weights(bytes, pos, end) {
+    if (pos >= end) fail("Huffman tree description ends early (truncated)");
+    var head = bytes[pos++], w = new Uint8Array(256), n = 0, i;
+    if (head >= 128) {
+      n = head - 127;
+      if (pos + ((n + 1) >> 1) > end) fail("Huffman tree description ends early (truncated)");
+      for (i = 0; i < n; i++) w[i] = i & 1 ? bytes[pos + (i >> 1)] & 15 : bytes[pos + (i >> 1)] >> 4;
+      return { w: w, n: n, pos: pos + ((n + 1) >> 1) };
+    }
+    var stop = pos + head;
+    if (!head || stop > end) fail("Huffman tree description ends early (truncated)");
+    var B = bits(), f = B.fseTable(bytes, pos, 255, 6, stop), t = f.table, r = new B.BackReader(bytes, f.pos, stop);
+    var s1 = r.read(f.log), s2 = r.read(f.log), e;
+    for (;;) {
+      if (n > 254) fail("corrupt Huffman weights");
+      e = t[s1]; w[n++] = e & 255; s1 = (e >>> 16) + r.read((e >> 8) & 255);
+      if (r.p < 0) { w[n++] = t[s2] & 255; break; }
+      e = t[s2]; w[n++] = e & 255; s2 = (e >>> 16) + r.read((e >> 8) & 255);
+      if (r.p < 0) { w[n++] = t[s1] & 255; break; }
+    }
+    return { w: w, n: n, pos: stop };
+  }
+
+  function readTree(bytes, pos, end) {
+    var lim = end === undefined ? bytes.length : end, d = weights(bytes, pos, lim), w = d.w, n = d.n, i, total = 0;
+    for (i = 0; i < n; i++) { if (w[i] > 11) fail("corrupt Huffman weights"); if (w[i]) total += 1 << (w[i] - 1); }
+    if (!total || n > 255) fail("corrupt Huffman weights");
+    var max = 0; while ((1 << max) <= total) max++;
+    var rest = (1 << max) - total, lw = 0;
+    while ((1 << lw) < rest) lw++;
+    if ((1 << lw) !== rest || max > 11) fail("corrupt Huffman weights");
+    w[n++] = lw + 1;
+    // Codes go to the lowest weights first, then by symbol (RFC 8878 4.2.2): each takes 2^(weight-1) slots.
+    var size = 1 << max, table = new Uint16Array(size), at = 0, k, s;
+    for (k = 1; k <= max; k++) {
+      for (s = 0; s < n; s++) {
+        if (w[s] !== k) continue;
+        var cnt = 1 << (k - 1), v = s | ((max + 1 - k) << 8);
+        for (i = 0; i < cnt; i++) table[at++] = v;
+      }
+    }
+    return { table: table, maxBits: max, pos: d.pos };
+  }
+
+  function stream(tree, bytes, start, end, out, o, count) {
+    var R = bits().BackReader, r = new R(bytes, start, end), t = tree.table, mb = tree.maxBits, stop = o + count, e;
+    var b = r.b, s = r.s, p = r.p, q, i, v;
+    while (o < stop) {
+      q = p - mb;
+      if (q >= 0) { i = s + (q >> 3); v = ((b[i] | (b[i + 1] << 8) | (b[i + 2] << 16)) >>> (q & 7)) & ((1 << mb) - 1); }
+      else { if (p <= 0) fail("corrupt Huffman stream: it ends before its literals"); v = r.at(0, p) << -q; }
+      e = t[v]; out[o++] = e & 255; p -= e >> 8;
+    }
+    if (p !== 0) fail("corrupt Huffman stream: bits left over");
+    return o;
+  }
+
+  // One stream, or four after a 6-byte jump table (RFC 8878 3.1.1.3.1.6).
+  function decode(tree, bytes, start, end, streams, out, outPos, count) {
+    if (!tree || !tree.table) fail("no Huffman tree for treeless literals");
+    if (streams !== 4) return stream(tree, bytes, start, end, out, outPos, count);
+    if (end - start < 10) fail("corrupt literals: jump table");
+    var a = bytes[start] | (bytes[start + 1] << 8), b = bytes[start + 2] | (bytes[start + 3] << 8),
+      c = bytes[start + 4] | (bytes[start + 5] << 8), p = start + 6, per = (count + 3) >> 2, o = outPos;
+    if (p + a + b + c >= end || per * 3 > count) fail("corrupt literals: jump table");
+    o = stream(tree, bytes, p, p + a, out, o, per); p += a;
+    o = stream(tree, bytes, p, p + b, out, o, per); p += b;
+    o = stream(tree, bytes, p, p + c, out, o, per); p += c;
+    return stream(tree, bytes, p, end, out, o, count - 3 * per);
+  }
+
+  window.Lantern.zstdHuf = { readTree: readTree, decode: decode };
+})();
+// MODULE: ZSTD_HUF - END
+
+// MODULE: ZSTD_SEQ - START
+// Depends: ZSTD_BITS
+// Exports: NONE
+// Boundary: Lantern.zstdSeq = {read}: zstd's sequences section
+// Written from RFC 8878 section 3.1.1.3.2 (sequences section, codes, decoding order); no decoder's source was read.
+// read(bytes, pos, end, st) -> {count, ll, ml, of}: per sequence its literal length, match length and Offset_Value
+// (the frame resolves repeat offsets). st keeps the last tables ({ll, of, ml}) for Repeat mode within a frame.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  function fail(msg) { throw new Error("zstd: " + msg); }
+  // Baselines and extra bits (RFC 8878 3.1.1.3.2.1.1): codes 0-15 / 0-31 are their own value.
+  var LLB = [16, 18, 20, 22, 24, 28, 32, 40, 48, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536],
+    LLX = [1, 1, 1, 1, 2, 2, 3, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+    MLB = [35, 37, 39, 41, 43, 47, 51, 59, 67, 83, 99, 131, 259, 515, 1027, 2051, 4099, 8195, 16387, 32771, 65539],
+    MLX = [1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+  var llBase = new Int32Array(36), llBits = new Uint8Array(36), mlBase = new Int32Array(53), mlBits = new Uint8Array(53), i;
+  for (i = 0; i < 36; i++) { llBase[i] = i < 16 ? i : LLB[i - 16]; llBits[i] = i < 16 ? 0 : LLX[i - 16]; }
+  for (i = 0; i < 53; i++) { mlBase[i] = i < 32 ? i + 3 : MLB[i - 32]; mlBits[i] = i < 32 ? 0 : MLX[i - 32]; }
+
+  function table(B, mode, kind, bytes, pos, end, st, maxSym, maxLog) {
+    if (mode === 0) return { t: B.fseFromDefault(kind), pos: pos };
+    if (mode === 1) { if (pos >= end) fail("sequences section ends early (truncated)"); return { t: B.fseRle(bytes[pos]), pos: pos + 1 }; }
+    if (mode === 2) { var f = B.fseTable(bytes, pos, maxSym, maxLog, end); return { t: f, pos: f.pos }; }
+    if (!st[kind]) fail("corrupt sequences: Repeat mode with no table before it");
+    return { t: st[kind], pos: pos };
+  }
+
+  function read(bytes, pos, end, st) {
+    var B = window.Lantern.zstdBits;
+    if (!B || typeof B.BackReader !== "function") fail("cannot read sequences without ZSTD_BITS");
+    st = st || {};
+    if (pos >= end) fail("sequences section ends early (truncated)");
+    var b0 = bytes[pos], count;
+    if (b0 < 128) { count = b0; pos += 1; }
+    else if (b0 < 255) { if (pos + 2 > end) fail("sequences section ends early (truncated)"); count = ((b0 - 128) << 8) + bytes[pos + 1]; pos += 2; }
+    else { if (pos + 3 > end) fail("sequences section ends early (truncated)"); count = bytes[pos + 1] + (bytes[pos + 2] << 8) + 0x7F00; pos += 3; }
+    if (!count) {
+      if (pos !== end) fail("corrupt sequences: bytes after an empty sequences section");
+      return { count: 0, ll: null, ml: null, of: null };
+    }
+    if (pos >= end) fail("sequences section ends early (truncated)");
+    var modes = bytes[pos++];
+    if (modes & 3) fail("reserved bits set in the sequences modes");
+    var a = table(B, modes >> 6, "ll", bytes, pos, end, st, 35, 9); st.ll = a.t;
+    var c = table(B, (modes >> 4) & 3, "of", bytes, a.pos, end, st, 31, 8); st.of = c.t;
+    var m = table(B, (modes >> 2) & 3, "ml", bytes, c.pos, end, st, 52, 9); st.ml = m.t;
+    if (m.pos >= end) fail("sequences section ends early (truncated)");
+    var LL = new Int32Array(count), ML = new Int32Array(count), OF = new Float64Array(count);
+    var r = new B.BackReader(bytes, m.pos, end), lt = a.t.table, ot = c.t.table, mt = m.t.table;
+    var ls = r.read(a.t.log), os = r.read(c.t.log), ms = r.read(m.t.log), le, oe, me, oc, lc, mc, n, k;
+    for (n = 0; n < count; n++) {
+      le = lt[ls]; oe = ot[os]; me = mt[ms];
+      oc = oe & 255; mc = me & 255; lc = le & 255;
+      if (oc > 31 || mc > 52 || lc > 35) fail("corrupt sequences: code out of range");
+      OF[n] = oc ? (oc > 24 ? r.read(oc) + Math.pow(2, oc) : (1 << oc) + r.read(oc)) : 1;
+      ML[n] = mlBase[mc] + (mlBits[mc] ? r.read(mlBits[mc]) : 0);
+      LL[n] = llBase[lc] + (llBits[lc] ? r.read(llBits[lc]) : 0);
+      if (n + 1 < count) {
+        // States are updated in the order literal lengths, match lengths, offsets.
+        k = (le >> 8) & 255; ls = (le >>> 16) + (k ? r.read(k) : 0);
+        k = (me >> 8) & 255; ms = (me >>> 16) + (k ? r.read(k) : 0);
+        k = (oe >> 8) & 255; os = (oe >>> 16) + (k ? r.read(k) : 0);
+      }
+      if (r.p < 0) fail("corrupt sequences: the bitstream ends early");
+    }
+    if (r.p !== 0) fail("corrupt sequences: bits left over");
+    return { count: count, ll: LL, ml: ML, of: OF };
+  }
+
+  window.Lantern.zstdSeq = { read: read };
+})();
+// MODULE: ZSTD_SEQ - END
+
+// MODULE: ZSTD_FRAME - START
+// Depends: ZSTD_BITS, ZSTD_HUF, ZSTD_SEQ
+// Exports: NONE
+// Boundary: Lantern.zstd = {decode(input, sizeHint) -> Uint8Array}: zstd frames and blocks
+// Written from RFC 8878 sections 3.1 (frames, blocks, literals, sequence execution, repeat offsets) and 3.1.2
+// (skippable frames); no decoder's source was read. Frames in a row are joined; skippable frames are skipped.
+// Refused with an Error that says why: a dictionary id (no dictionaries here), a reserved bit or block type,
+// bad magic, input that ends early. The content checksum (XXH64) is NOT checked: its 4 bytes are skipped.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var MAXB = 131072;
+  function fail(msg) { throw new Error("zstd: " + msg); }
+  function parts() {
+    var L = window.Lantern, B = L.zstdBits, H = L.zstdHuf, S = L.zstdSeq;
+    if (!B || !H || !S || typeof H.decode !== "function" || typeof S.read !== "function") fail("cannot decode: a zstd helper module is missing");
+    return { H: H, S: S };
+  }
+  function u32(b, p) { return (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16)) + b[p + 3] * 16777216; }
+
+  // The output grows as needed, never past a bound the input allows (each block gives at most 128 KiB).
+  function Out(first, bound) { this.cap = Math.max(1024, Math.min(first, bound)); this.buf = new Uint8Array(this.cap); this.n = 0; this.bound = bound; }
+  Out.prototype.room = function (k) {
+    var need = this.n + k;
+    if (need <= this.cap) return;
+    if (need > this.bound) fail("corrupt input: more output than its blocks can hold");
+    var c = this.cap; while (c < need) c *= 2;
+    c = Math.min(c, this.bound); var nb = new Uint8Array(c); nb.set(this.buf.subarray(0, this.n)); this.buf = nb; this.cap = c;
+  };
+
+  function literals(P, b, pos, end, fr, lit) {
+    if (pos >= end) fail("literals section ends early (truncated)");
+    var h = b[pos], type = h & 3, sf = (h >> 2) & 3, regen, comp, hs, streams = 1;
+    if (type < 2) {
+      if (sf === 0 || sf === 2) { regen = h >> 3; hs = 1; }
+      else if (sf === 1) { hs = 2; regen = (h >> 4) + (b[pos + 1] << 4); }
+      else { hs = 3; regen = (h >> 4) + (b[pos + 1] << 4) + (b[pos + 2] << 12); }
+      pos += hs;
+      if (regen > MAXB) fail("corrupt literals: too many");
+      if (pos + (type ? 1 : regen) > end) fail("literals section ends early (truncated)");
+      if (type === 0) return { lit: b.subarray(pos, pos + regen), n: regen, pos: pos + regen };
+      for (var i = 0; i < regen; i++) lit[i] = b[pos];
+      return { lit: lit, n: regen, pos: pos + 1 };
+    }
+    if (sf === 0 || sf === 1) { hs = 3; streams = sf ? 4 : 1; }
+    else { hs = sf + 2; streams = 4; }
+    if (pos + hs > end) fail("literals section ends early (truncated)");
+    var v = b[pos] | (b[pos + 1] << 8) | (b[pos + 2] << 16);
+    if (hs === 3) { regen = (v >> 4) & 1023; comp = v >> 14; }
+    else if (hs === 4) { v += b[pos + 3] * 16777216; regen = (v >>> 4) & 16383; comp = Math.floor(v / 262144) & 16383; }
+    else { v += b[pos + 3] * 16777216; regen = (v >>> 4) & 262143; comp = Math.floor(v / 4194304) + (b[pos + 4] << 10); }
+    pos += hs;
+    if (regen > MAXB) fail("corrupt literals: too many");
+    if (pos + comp > end) fail("literals section ends early (truncated)");
+    var s = pos;
+    if (type === 2) { fr.tree = null; var t = P.H.readTree(b, pos, pos + comp); fr.tree = t; s = t.pos; }
+    else if (!fr.tree) fail("corrupt literals: treeless literals with no Huffman tree before them");
+    P.H.decode(fr.tree, b, s, pos + comp, streams, lit, 0, regen);
+    return { lit: lit, n: regen, pos: pos + comp };
+  }
+
+  function block(P, b, pos, end, out, fr) {
+    var L = literals(P, b, pos, end, fr, fr.lit), lit = L.lit, ln = L.n, lp = 0;
+    var q = P.S.read(b, L.pos, end, fr.st), n = q.count, i, ll, ml, ov, off, o = out.buf, w, t;
+    var r = fr.rep;
+    for (i = 0; i < n; i++) {
+      ll = q.ll[i]; ml = q.ml[i]; ov = q.of[i];
+      if (ov > 3) { off = ov - 3; r[2] = r[1]; r[1] = r[0]; r[0] = off; }
+      else {
+        if (ll === 0) ov++;
+        if (ov === 1) off = r[0];
+        else if (ov === 2) { off = r[1]; r[1] = r[0]; r[0] = off; }
+        else if (ov === 3) { off = r[2]; r[2] = r[1]; r[1] = r[0]; r[0] = off; }
+        else { off = r[0] - 1; r[2] = r[1]; r[1] = r[0]; r[0] = off; }
+      }
+      if (lp + ll > ln) fail("corrupt block: its sequences use more literals than it has");
+      out.room(ll + ml); o = out.buf; w = out.n;
+      if (ll) { o.set(lit.subarray(lp, lp + ll), w); w += ll; lp += ll; }
+      if (off < 1 || off > w - fr.start || off > fr.window) fail("corrupt block: an offset reaches back before the frame");
+      t = w - off;
+      if (off >= ml) o.copyWithin(w, t, t + ml);
+      else for (var k = 0; k < ml; k++) o[w + k] = o[t + k];
+      out.n = w + ml;
+    }
+    if (lp < ln) { out.room(ln - lp); out.buf.set(lit.subarray(lp, ln), out.n); out.n += ln - lp; }
+  }
+
+  function frame(P, b, pos, len, out) {
+    if (pos + 6 > len) fail("frame header ends early (truncated)");
+    var d = b[pos + 4], fcsF = d >> 6, single = (d >> 5) & 1, chk = (d >> 2) & 1, didF = d & 3, win = 0, fcs = -1, i;
+    if (d & 8) fail("reserved bit set in the frame header");
+    pos += 5;
+    var hl = (single ? 0 : 1) + [0, 1, 2, 4][didF] + [single ? 1 : 0, 2, 4, 8][fcsF];
+    if (pos + hl > len) fail("frame header ends early (truncated)");
+    if (!single) { var wd = b[pos++], wl = 10 + (wd >> 3), base = Math.pow(2, wl); win = base + (base / 8) * (wd & 7); }
+    if (didF) {
+      var did = 0; for (i = [0, 1, 2, 4][didF] - 1; i >= 0; i--) did = did * 256 + b[pos + i];
+      pos += [0, 1, 2, 4][didF];
+      if (did) fail("this frame needs dictionary " + did + "; dictionaries are not supported");
+    }
+    var fs = [single ? 1 : 0, 2, 4, 8][fcsF];
+    if (fs) {
+      fcs = 0; for (i = fs - 1; i >= 0; i--) fcs = fcs * 256 + b[pos + i];
+      if (fs === 2) fcs += 256;
+      pos += fs;
+    }
+    if (single) win = fcs;
+    var fr = { start: out.n, window: Math.max(win, 1), rep: [1, 4, 8], st: {}, tree: null, lit: new Uint8Array(MAXB) };
+    var bmax = Math.min(MAXB, Math.max(win, 1)), last = 0;
+    if (fcs >= 0) out.room(Math.min(fcs, out.bound - out.n));
+    while (!last) {
+      if (pos + 3 > len) fail("input ends inside a block header (truncated)");
+      var h = b[pos] | (b[pos + 1] << 8) | (b[pos + 2] << 16), type = (h >> 1) & 3, size = h >>> 3;
+      last = h & 1; pos += 3;
+      if (type === 3) fail("reserved block type");
+      if (size > bmax) fail("corrupt block: larger than the block maximum");
+      if (pos + (type === 1 ? 1 : size) > len) fail("input ends inside a block (truncated)");
+      if (type === 0) { out.room(size); out.buf.set(b.subarray(pos, pos + size), out.n); out.n += size; pos += size; }
+      else if (type === 1) { out.room(size); out.buf.fill(b[pos], out.n, out.n + size); out.n += size; pos += 1; }
+      else { if (!size) fail("corrupt block: empty compressed block"); block(P, b, pos, pos + size, out, fr); pos += size; }
+      if (fcs >= 0 && out.n - fr.start > fcs) fail("corrupt frame: more bytes than its content size");
+    }
+    if (fcs >= 0 && out.n - fr.start !== fcs) fail("corrupt frame: " + (out.n - fr.start) + " bytes, not its content size " + fcs);
+    if (chk) { if (pos + 4 > len) fail("input ends inside the checksum (truncated)"); pos += 4; }
+    return pos;
+  }
+
+  function decode(input, sizeHint) {
+    var b = input instanceof Uint8Array ? input : new Uint8Array(input), len = b.length, pos = 0, P = parts(), m;
+    if (len < 4) fail(len ? "input too short for a zstd frame (truncated)" : "no input: not a zstd frame");
+    var bound = Math.ceil(len / 3) * MAXB + MAXB;
+    var out = new Out(sizeHint > 0 ? sizeHint + 0 : len * 4, bound);
+    while (pos < len) {
+      if (pos + 4 > len) fail("input ends inside a frame magic (truncated)");
+      m = u32(b, pos);
+      if (m === 0xFD2FB528) pos = frame(P, b, pos, len, out);
+      else if (m >= 0x184D2A50 && m <= 0x184D2A5F) {
+        if (pos + 8 > len) fail("skippable frame header ends early (truncated)");
+        var sz = u32(b, pos + 4); pos += 8;
+        if (pos + sz > len) fail("skippable frame ends early (truncated)");
+        pos += sz;
+      }
+      else fail("bad magic at byte " + pos + ": not a zstd frame");
+    }
+    return out.n === out.buf.length ? out.buf : out.buf.slice(0, out.n);
+  }
+
+  window.Lantern.zstd = { decode: decode };
+})();
+// MODULE: ZSTD_FRAME - END
+
+// MODULE: LZMA_RC - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.lzmaRc = {Range, bit, tree, reverse, direct, Len, len, normalize}: the LZMA range decoder
+// Ported (0BSD) from XZ Embedded, linux/lib/xz/xz_dec_lzma2.c and xz_lzma2.h, commit 52f2742ffcc8e19ad8fed94c03b8b16337b28bd0
+// (github.com/tukaani-project/xz-embedded; SPDX-License-Identifier: 0BSD; authors Lasse Collin and Igor Pavlov):
+// the range decoder (rc_normalize, rc_bit, rc_bittree, rc_bittree_reverse, rc_direct) and the length decoder (lzma_len).
+// Range(bytes, pos): a decoder reading bytes from pos; the first of its five init bytes must be 0.
+// Probabilities are a Uint16Array; tree/reverse read indices base+1 .. base+(1<<bits)-1.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var TOP = 0x1000000;
+  function Range(bytes, pos) {
+    if (!(this instanceof Range)) return new Range(bytes, pos);
+    this.b = bytes; this.p = pos | 0; this.range = 0xFFFFFFFF; this.code = 0;
+    if (bytes[this.p] !== 0) throw new Error("xz: corrupt LZMA data (range decoder start byte is not 0)");
+    for (var i = 0; i < 5; i++) this.code = ((this.code << 8) | (bytes[this.p++] | 0)) >>> 0;
+  }
+  function norm(rc) {
+    if (rc.range < TOP) {
+      rc.range = (rc.range << 8) >>> 0;
+      rc.code = ((rc.code << 8) | (rc.b[rc.p++] | 0)) >>> 0;
+    }
+  }
+  function bit(rc, probs, i) {
+    var p = probs[i], bound;
+    if (rc.range < TOP) {
+      rc.range = (rc.range << 8) >>> 0;
+      rc.code = ((rc.code << 8) | (rc.b[rc.p++] | 0)) >>> 0;
+    }
+    bound = (rc.range >>> 11) * p;
+    if (rc.code < bound) {
+      rc.range = bound;
+      probs[i] = p + ((2048 - p) >>> 5);
+      return 0;
+    }
+    rc.range = (rc.range - bound) >>> 0;
+    rc.code = (rc.code - bound) >>> 0;
+    probs[i] = p - (p >>> 5);
+    return 1;
+  }
+  function tree(rc, probs, base, bits) {
+    var m = 1, lim = 1 << bits;
+    while (m < lim) m = (m << 1) | bit(rc, probs, base + m);
+    return m - lim;
+  }
+  function reverse(rc, probs, base, bits) {
+    var m = 1, sym = 0, i, b;
+    for (i = 0; i < bits; i++) {
+      b = bit(rc, probs, base + m);
+      m = (m << 1) | b;
+      sym |= b << i;
+    }
+    return sym;
+  }
+  /* Up to 26 bits; the answer is a non-negative number. */
+  function direct(rc, bits) {
+    var r = 0;
+    while (bits-- > 0) {
+      norm(rc);
+      rc.range = rc.range >>> 1;
+      if (rc.code >= rc.range) { rc.code = (rc.code - rc.range) >>> 0; r = r * 2 + 1; }
+      else r = r * 2;
+    }
+    return r;
+  }
+  /* Length decoder probabilities: 0 choice, 1 choice2, 2 low[16][8], 130 mid[16][8], 258 high[256]. */
+  function Len() {
+    var probs = new Uint16Array(514);
+    for (var i = 0; i < 514; i++) probs[i] = 1024;
+    return { probs: probs };
+  }
+  /* 0 .. 271: the match length minus 2. */
+  function len(rc, L, posState) {
+    var probs = L && L.probs ? L.probs : L;
+    if (!bit(rc, probs, 0)) return tree(rc, probs, 2 + (posState << 3), 3);
+    if (!bit(rc, probs, 1)) return 8 + tree(rc, probs, 130 + (posState << 3), 3);
+    return 16 + tree(rc, probs, 258, 8);
+  }
+  window.Lantern.lzmaRc = { Range: Range, bit: bit, tree: tree, reverse: reverse, direct: direct, Len: Len, len: len, normalize: norm };
+})();
+// MODULE: LZMA_RC - END
+
+// MODULE: LZMA_DEC - START
+// Depends: LZMA_RC
+// Exports: NONE
+// Boundary: Lantern.lzma = {Decoder() -> {props, resetState, resetDict, run}}: the LZMA decoder
+// Ported (0BSD) from XZ Embedded, linux/lib/xz/xz_dec_lzma2.c and xz_lzma2.h, commit 52f2742ffcc8e19ad8fed94c03b8b16337b28bd0
+// (github.com/tukaani-project/xz-embedded; SPDX-License-Identifier: 0BSD; authors Lasse Collin and Igor Pavlov):
+// lzma_props, lzma_reset, lzma_main, lzma_literal, lzma_match, lzma_rep_match and the chunk-end checks of
+// xz_dec_lzma2_run. The output buffer is the dictionary (the whole output is kept), so nothing wraps.
+//   props(byte): lc/lp/pb (lc + lp <= 4, pb <= 4) and a state reset; throws on a bad byte.
+//   resetDict(outPos): no distance may reach before outPos, and positions count from it.
+//   run(bytes, pos, end, out, outPos, outEnd): one LZMA2 chunk: a new range decoder at pos, symbols until
+//   outPos == outEnd, then the input must end exactly at end with the decoder finished. -> {pos, outPos}.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  function bad(why) { return new Error("xz: corrupt LZMA data (" + why + ")"); }
+  function fill(a) { for (var i = 0; i < a.length; i++) a[i] = 1024; }
+  function Decoder() {
+    var RC = window.Lantern.lzmaRc;
+    if (!RC || typeof RC.Range !== "function" || typeof RC.bit !== "function" || typeof RC.Len !== "function")
+      throw new Error("xz: the LZMA range decoder (LZMA_RC) is not loaded");
+    var bit = RC.bit, tree = RC.tree, reverse = RC.reverse, direct = RC.direct, lenOf = RC.len;
+    var lc = 0, lp = 0, pb = 0, haveProps = false, dictStart = 0;
+    var state = 0, rep0 = 0, rep1 = 0, rep2 = 0, rep3 = 0;
+    var isMatch = new Uint16Array(192), isRep = new Uint16Array(12), isRepG0 = new Uint16Array(12),
+      isRepG1 = new Uint16Array(12), isRepG2 = new Uint16Array(12), isRep0Long = new Uint16Array(192),
+      slotP = new Uint16Array(256), specP = new Uint16Array(114), alignP = new Uint16Array(16),
+      lit = new Uint16Array(0x300), matchLen = RC.Len(), repLen = RC.Len();
+    function resetState() {
+      state = 0; rep0 = rep1 = rep2 = rep3 = 0;
+      fill(isMatch); fill(isRep); fill(isRepG0); fill(isRepG1); fill(isRepG2); fill(isRep0Long);
+      fill(slotP); fill(specP); fill(alignP); fill(lit); fill(matchLen.probs); fill(repLen.probs);
+    }
+    function props(b) {
+      b = b | 0;
+      if (b < 0 || b > (4 * 5 + 4) * 9 + 8) throw bad("properties byte " + b);
+      pb = Math.floor(b / 45); b -= pb * 45;
+      lp = Math.floor(b / 9); lc = b - lp * 9;
+      if (lc + lp > 4) throw bad("lc + lp is over 4");
+      var n = 0x300 << (lc + lp);
+      if (lit.length !== n) lit = new Uint16Array(n);
+      haveProps = true;
+      resetState();
+    }
+    function resetDict(outPos) { dictStart = outPos | 0; }
+    function run(bytes, pos, end, out, outPos, outEnd) {
+      if (!haveProps) throw bad("no properties before the first chunk");
+      if (end - pos < 5) throw bad("chunk shorter than 5 bytes");
+      var rc = new RC.Range(bytes, pos), pbMask = (1 << pb) - 1, lpMask = (1 << lp) - 1, lcShift = 8 - lc;
+      var ps, base, sym, mb, mbit, b, len, slot, nd, dist, k, src;
+      while (outPos < outEnd) {
+        ps = (outPos - dictStart) & pbMask;
+        if (!bit(rc, isMatch, (state << 4) + ps)) {
+          /* literal */
+          k = outPos - dictStart;
+          base = 0x300 * (((k & lpMask) << lc) + (k > 0 ? out[outPos - 1] >> lcShift : 0));
+          sym = 1;
+          if (state >= 7) {
+            mb = out[outPos - rep0 - 1];
+            do {
+              mbit = (mb >> 7) & 1; mb <<= 1;
+              b = bit(rc, lit, base + 0x100 + (mbit << 8) + sym);
+              sym = (sym << 1) | b;
+              if (b !== mbit) break;
+            } while (sym < 0x100);
+          }
+          while (sym < 0x100) sym = (sym << 1) | bit(rc, lit, base + sym);
+          out[outPos++] = sym & 0xFF;
+          state = state < 4 ? 0 : (state < 10 ? state - 3 : state - 6);
+          continue;
+        }
+        if (bit(rc, isRep, state)) {
+          if (outPos <= dictStart) throw bad("repeat at the start of the dictionary");
+          if (!bit(rc, isRepG0, state)) {
+            if (!bit(rc, isRep0Long, (state << 4) + ps)) {
+              state = state < 7 ? 9 : 11;
+              out[outPos] = out[outPos - rep0 - 1]; outPos++;
+              continue;
+            }
+          } else {
+            if (!bit(rc, isRepG1, state)) dist = rep1;
+            else {
+              if (!bit(rc, isRepG2, state)) dist = rep2;
+              else { dist = rep3; rep3 = rep2; }
+              rep2 = rep1;
+            }
+            rep1 = rep0; rep0 = dist;
+          }
+          state = state < 7 ? 8 : 11;
+          len = lenOf(rc, repLen, ps);
+        } else {
+          rep3 = rep2; rep2 = rep1; rep1 = rep0;
+          len = lenOf(rc, matchLen, ps);
+          state = state < 7 ? 7 : 10;
+          slot = tree(rc, slotP, (len < 3 ? len : 3) << 6, 6);
+          if (slot < 4) dist = slot;
+          else {
+            nd = (slot >> 1) - 1;
+            dist = (2 | (slot & 1)) * (1 << nd);
+            if (slot < 14) dist += reverse(rc, specP, dist - slot - 1, nd);
+            else dist += direct(rc, nd - 4) * 16 + reverse(rc, alignP, 0, 4);
+          }
+          if (dist >= 0xFFFFFFFF) throw bad("end marker inside an LZMA2 chunk");
+          rep0 = dist;
+        }
+        len += 2;
+        if (rep0 >= outPos - dictStart) throw bad("distance reaches before the dictionary");
+        if (len > outEnd - outPos) throw bad("match runs past the end of the chunk");
+        src = outPos - rep0 - 1;
+        while (len-- > 0) out[outPos++] = out[src++];
+      }
+      if (RC.normalize) RC.normalize(rc);
+      if (rc.p !== end) throw bad(rc.p > end ? "chunk reads past its compressed size" : "chunk ends before its compressed size");
+      if (rc.code !== 0) throw bad("range decoder not finished at the end of the chunk");
+      return { pos: rc.p, outPos: outPos };
+    }
+    return { props: props, resetState: resetState, resetDict: resetDict, run: run };
+  }
+  window.Lantern.lzma = { Decoder: Decoder };
+})();
+// MODULE: LZMA_DEC - END
+
+// MODULE: XZ_STREAM - START
+// Depends: LZMA_DEC
+// Exports: NONE
+// Boundary: Lantern.xz = {decode(input, sizeHint) -> Uint8Array, crc32(bytes, start, end)}: the xz container and LZMA2 chunks
+// Ported (0BSD) from XZ Embedded, commit 52f2742ffcc8e19ad8fed94c03b8b16337b28bd0 (github.com/tukaani-project/xz-embedded;
+// SPDX-License-Identifier: 0BSD; author Lasse Collin): the LZMA2 control-byte rules of xz_dec_lzma2_run
+// (linux/lib/xz/xz_dec_lzma2.c) and the stream, block, index and footer checks of linux/lib/xz/xz_dec_stream.c,
+// with the layout of doc/xz-file-format.txt (public domain). Only LZMA2 alone is read: BCJ and delta filters are
+// refused. Check types: none and CRC32 (verified), CRC64 and SHA-256 (skipped, not verified); others refused.
+// Several streams and stream padding are read; the answer is every stream's data joined.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var T = null;
+  function crc32(bytes, start, end) {
+    var i, c, k;
+    if (!T) {
+      T = new Int32Array(256);
+      for (i = 0; i < 256; i++) { c = i; for (k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[i] = c; }
+    }
+    start = start === undefined ? 0 : start | 0;
+    end = end === undefined ? bytes.length : end | 0;
+    c = -1;
+    for (i = start; i < end; i++) c = T[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+    return (c ^ -1) >>> 0;
+  }
+  var CHECK = [0, 4, 4, 4, 8, 8, 8, 16, 16, 16, 32, 32, 32, 64, 64, 64];
+  function fail(m) { throw new Error("xz: " + m); }
+  function u32(b, p) { return (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16)) + b[p + 3] * 16777216; }
+  function decode(input, sizeHint) {
+    if (input && !(input instanceof Uint8Array)) {
+      if (input instanceof ArrayBuffer) input = new Uint8Array(input);
+      else if (input.buffer instanceof ArrayBuffer) input = new Uint8Array(input.buffer, input.byteOffset || 0, input.byteLength);
+    }
+    if (!input || typeof input.length !== "number") fail("input is not bytes");
+    var inp = input, n = inp.length, p = 0, cap = Math.max(1024, Math.min(+sizeHint || 0, 1 << 30) | 0);
+    var out = new Uint8Array(cap), o = 0, dec = null;
+    function need(k) { if (p + k > n) fail("the data ends too soon (truncated)"); }
+    function grow(k) {
+      if (o + k <= cap) return;
+      var c2 = Math.max(cap * 2, o + k), o2 = new Uint8Array(c2);
+      o2.set(out.subarray(0, o)); out = o2; cap = c2;
+    }
+    function vli(lim) {
+      var v = 0, mul = 1, i = 0, b;
+      do {
+        if (p >= lim) fail(lim < n ? "corrupt header (a number runs past its field)" : "the data ends too soon (truncated)");
+        b = inp[p++];
+        if (i > 0 && b === 0) fail("corrupt number (not in shortest form)");
+        v += (b & 0x7F) * mul; mul *= 128;
+        if (++i > 9) fail("corrupt number (too long)");
+      } while (b & 0x80);
+      return v;
+    }
+    function lzma2(blockEnd) {
+      var needDict = true, needProps = true, c, us, cs, r;
+      for (;;) {
+        need(1);
+        c = inp[p++];
+        if (c === 0) return;
+        if (c >= 0xE0 || c === 1) { needProps = true; needDict = false; if (dec) dec.resetDict(o); else dictAt = o; }
+        else if (needDict) fail("corrupt LZMA2 data (no dictionary reset at the start)");
+        if (c >= 0x80) {
+          need(4);
+          us = ((c & 0x1F) << 16) + (inp[p] << 8) + inp[p + 1] + 1;
+          cs = (inp[p + 2] << 8) + inp[p + 3] + 1;
+          p += 4;
+          if (!dec) {
+            var Z = window.Lantern.lzma;
+            if (!Z || typeof Z.Decoder !== "function") fail("the LZMA decoder (LZMA_DEC) is not loaded");
+            dec = Z.Decoder();
+            if (!dec) fail("the LZMA decoder (LZMA_DEC) is not loaded");
+            dec.resetDict(dictAt);
+          }
+          if (c >= 0xC0) { need(1); dec.props(inp[p++]); needProps = false; }
+          else if (needProps) fail("corrupt LZMA2 data (no properties in the first LZMA chunk)");
+          else if (c >= 0xA0) dec.resetState();
+          need(cs);
+          grow(us);
+          r = dec.run(inp, p, p + cs, out, o, o + us);
+          p += cs; o = r.outPos;
+        } else {
+          if (c > 2) fail("corrupt LZMA2 data (control byte " + c + ")");
+          need(2);
+          cs = (inp[p] << 8) + inp[p + 1] + 1;
+          p += 2;
+          need(cs);
+          grow(cs);
+          out.set(inp.subarray(p, p + cs), o);
+          p += cs; o += cs;
+        }
+        if (blockEnd >= 0 && p > blockEnd) fail("corrupt block (longer than its header says)");
+      }
+    }
+    var dictAt = 0, pad;
+    function stream() {
+      var s0 = p, flags, check, csize, recs = [], hs, h0, nf, bf, csz, usz, id, ps, i, o0, d0, k;
+      need(12);
+      if (inp[p] !== 0xFD || inp[p + 1] !== 0x37 || inp[p + 2] !== 0x7A || inp[p + 3] !== 0x58 || inp[p + 4] !== 0x5A || inp[p + 5] !== 0)
+        fail("not an xz file (bad magic bytes: wrong format)");
+      if (crc32(inp, p + 6, p + 8) !== u32(inp, p + 8)) fail("stream header CRC32 does not match (corrupt header)");
+      if (inp[p + 6] !== 0 || inp[p + 7] > 15) fail("unsupported stream flags (corrupt header)");
+      flags = inp[p + 7]; check = flags;
+      if (check !== 0 && check !== 1 && check !== 4 && check !== 10) fail("check type " + check + " is not supported (reserved or unknown)");
+      csize = CHECK[check];
+      p += 12;
+      for (;;) {
+        need(1);
+        if (inp[p] === 0) break;
+        h0 = p; hs = (inp[p] + 1) * 4;
+        need(hs);
+        if (crc32(inp, p, p + hs - 4) !== u32(inp, p + hs - 4)) fail("block header CRC32 does not match (corrupt header)");
+        bf = inp[p + 1]; p += 2;
+        if (bf & 0x3C) fail("unsupported block flags (corrupt header)");
+        nf = (bf & 3) + 1; csz = -1; usz = -1;
+        if (bf & 0x40) csz = vli(h0 + hs - 4);
+        if (bf & 0x80) usz = vli(h0 + hs - 4);
+        for (i = 0; i < nf; i++) {
+          id = vli(h0 + hs - 4); ps = vli(h0 + hs - 4);
+          if (id !== 0x21) fail("filter 0x" + id.toString(16) + (id === 4 ? " (BCJ x86)" : id === 3 ? " (delta)" : "") + " is not supported: only LZMA2 alone");
+          if (i !== nf - 1 || ps !== 1) fail("corrupt LZMA2 filter flags");
+          if (p + 1 > h0 + hs - 4) fail("corrupt header (filter properties run past it)");
+          if (inp[p] > 40) fail("LZMA2 dictionary size is not supported (corrupt header)");
+          p++;
+        }
+        while (p < h0 + hs - 4) if (inp[p++] !== 0) fail("corrupt header (padding not zero)");
+        p = h0 + hs;
+        o0 = o; d0 = p;
+        dec = null; dictAt = o;
+        lzma2(csz >= 0 ? d0 + csz : -1);
+        if (csz >= 0 && p - d0 !== csz) fail("corrupt block (compressed size does not match its header)");
+        if (usz >= 0 && o - o0 !== usz) fail("corrupt block (uncompressed size does not match its header)");
+        csz = p - d0;
+        while ((p - d0) & 3) { need(1); if (inp[p++] !== 0) fail("corrupt block padding"); }
+        need(csize);
+        if (check === 1 && crc32(out, o0, o) !== u32(inp, p)) fail("CRC32 check of the data does not match (corrupt or mismatch)");
+        p += csize;
+        recs.push(hs + csz + csize, o - o0);
+      }
+      /* index */
+      k = p; p++;
+      if (vli(n) !== recs.length / 2) fail("corrupt index (number of blocks does not match)");
+      for (i = 0; i < recs.length; i++) if (vli(n) !== recs[i]) fail("corrupt index (block sizes do not match)");
+      while ((p - k) & 3) { need(1); if (inp[p++] !== 0) fail("corrupt index padding"); }
+      need(4);
+      if (crc32(inp, k, p) !== u32(inp, p)) fail("index CRC32 does not match (corrupt)");
+      p += 4;
+      need(12);
+      if (crc32(inp, p + 4, p + 10) !== u32(inp, p)) fail("stream footer CRC32 does not match (corrupt)");
+      if ((u32(inp, p + 4) + 1) * 4 !== p - k) fail("corrupt stream footer (backward size)");
+      if (inp[p + 8] !== 0 || inp[p + 9] !== flags || inp[p + 10] !== 0x59 || inp[p + 11] !== 0x5A) fail("corrupt stream footer");
+      p += 12;
+      return p - s0;
+    }
+    for (;;) {
+      stream();
+      pad = p;
+      while (p < n && inp[p] === 0) p++;
+      if ((p - pad) & 3) fail("stream padding is not a multiple of 4 bytes (truncated or corrupt)");
+      if (p >= n) break;
+    }
+    return o === cap ? out : out.slice(0, o);
+  }
+  window.Lantern.xz = { decode: decode, crc32: crc32 };
+})();
+// MODULE: XZ_STREAM - END
+
+// MODULE: ZIM_SOURCE - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.zimSource = {fromFiles(files) -> [source], fromBytes(name, bytes) -> source}: a library file read in ranges, split parts joined
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var BLK = 65536, MAXB = 512, DIRECT = 262144;
+  function fail(m) { return Promise.reject(new Error(m)); }
+  function readSlice(f, a, b) {
+    var s = f.slice(a, b);
+    if (s && typeof s.arrayBuffer === "function") return s.arrayBuffer().then(function (ab) { return new Uint8Array(ab); });
+    return new Promise(function (res, rej) {
+      var r = new FileReader();
+      r.onload = function () { res(new Uint8Array(r.result)); };
+      r.onerror = function () { rej(new Error("could not read " + (f.name || "a file"))); };
+      r.readAsArrayBuffer(s);
+    });
+  }
+  /* raw(offset, length): bytes of the joined parts, no checks. */
+  function rawParts(parts) {
+    return function (o, l) {
+      var out = new Uint8Array(l), jobs = [], base = 0, i;
+      for (i = 0; i < parts.length; i++) {
+        (function (p, start) {
+          var a = Math.max(o, start), b = Math.min(o + l, start + p.size);
+          if (b > a) jobs.push(readSlice(p, a - start, b - start).then(function (u) { out.set(u, a - o); }));
+        })(parts[i], base);
+        base += parts[i].size;
+      }
+      return Promise.all(jobs).then(function () { return out; });
+    };
+  }
+  function make(name, size, raw, missing) {
+    var cache = new Map();
+    function block(k) {
+      var p = cache.get(k);
+      if (p) { cache.delete(k); cache.set(k, p); return p; }
+      var s = k * BLK;
+      p = raw(s, Math.min(BLK, size - s));
+      cache.set(k, p);
+      p.then(null, function () { if (cache.get(k) === p) cache.delete(k); });
+      if (cache.size > MAXB) cache.delete(cache.keys().next().value);
+      return p;
+    }
+    function read(o, l) {
+      if (missing) return fail("missing part of " + name + ": " + missing);
+      if (typeof o !== "number" || typeof l !== "number" || o !== o || l !== l || o < 0 || l < 0) return fail("bad read of " + name);
+      if (o + l > size) return fail("read past the end of " + name);
+      if (l === 0) return Promise.resolve(new Uint8Array(0));
+      if (l >= DIRECT) return raw(o, l);
+      var k0 = Math.floor(o / BLK), k1 = Math.floor((o + l - 1) / BLK), ps = [], k;
+      for (k = k0; k <= k1; k++) ps.push(block(k));
+      return Promise.all(ps).then(function (bs) {
+        var out = new Uint8Array(l), i, at = 0, s, e, bo;
+        for (i = 0; i < bs.length; i++) {
+          bo = (k0 + i) * BLK; s = Math.max(o, bo); e = Math.min(o + l, bo + bs[i].length);
+          out.set(bs[i].subarray(s - bo, e - bo), at); at += e - s;
+        }
+        return out;
+      });
+    }
+    return { name: name, size: size, read: read };
+  }
+  function fromBytes(name, bytes) {
+    var u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    return make(name, u.length, function (o, l) { return Promise.resolve(u.slice(o, o + l)); }, "");
+  }
+  function idx(sfx) { return (sfx.charCodeAt(0) - 97) * 26 + (sfx.charCodeAt(1) - 97); }
+  function sfxOf(n) { return String.fromCharCode(97 + Math.floor(n / 26)) + String.fromCharCode(97 + n % 26); }
+  function fromFiles(files) {
+    var books = {}, order = [], i, f, m, key, b;
+    for (i = 0; files && i < files.length; i++) {
+      f = files[i];
+      if (!f || typeof f.name !== "string" || typeof f.slice !== "function") continue;
+      m = /^(.*)\.zim([a-z][a-z])?$/i.exec(f.name);
+      if (!m) continue;
+      key = m[1].toLowerCase();
+      b = books[key];
+      if (!b) { b = books[key] = { base: m[1], whole: null, parts: {} }; order.push(key); }
+      if (m[2]) { if (!b.parts[idx(m[2].toLowerCase())]) b.parts[idx(m[2].toLowerCase())] = f; }
+      else if (!b.whole) { b.whole = f; b.base = m[1]; b.wholeName = f.name; }
+    }
+    return order.map(function (k) {
+      var bk = books[k], list, n, miss = "", size = 0, nums, j;
+      if (bk.whole) return make(bk.wholeName, bk.whole.size, rawParts([bk.whole]), "");
+      nums = Object.keys(bk.parts).map(Number).sort(function (x, y) { return x - y; });
+      list = [];
+      for (j = 0; j < nums.length; j++) {
+        if (nums[j] !== j && !miss) miss = bk.base + ".zim" + sfxOf(j);
+        list.push(bk.parts[nums[j]]); size += bk.parts[nums[j]].size;
+      }
+      return make(bk.base + ".zim", size, rawParts(list), miss);
+    });
+  }
+  window.Lantern.zimSource = { fromFiles: fromFiles, fromBytes: fromBytes };
+})();
+// MODULE: ZIM_SOURCE - END
+
+// MODULE: ZIM_CLUSTER - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.zimCluster = {open(source, header) -> {blob, kind, where}}: a ZIM file's clusters
+// Hooks (feature-detected at call time): Lantern.zstd.decode, Lantern.xz.decode.
+// From the ZIM format (PLAN.md section 2; libzim's sources read for facts only, no code taken). A cluster's
+// first byte: low 4 bits the compression (0/1 none, 4 xz, 5 zstd), 0x10 extended (uint64 offsets, else uint32).
+// Its end is not stored: the next cluster's start, else the nearest pointer list, checksum or file end above it.
+// A stored cluster is read blob by blob from the file; a compressed one is decoded whole and kept (last 8, at
+// most 64 MiB). where(c, b) gives a stored blob's place in the file ({offset, size}), null when compressed.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var L = window.Lantern, NAMES = { 2: "zip", 3: "bzip2", 4: "xz", 5: "zstd" };
+  function u32(b, p) { return (b[p] | b[p + 1] << 8 | b[p + 2] << 16) + b[p + 3] * 16777216; }
+  function u64(b, p) { return u32(b, p) + u32(b, p + 4) * 4294967296; }
+  function bad(m) { return Promise.reject(new Error("zim cluster: " + m)); }
+  function open(source, header) {
+    var h = header || {}, size = source && source.size || 0, ends = {}, infos = {}, kept = [], busy = {};
+    function read(o, n) {
+      if (!(o >= 0) || o + n > size) return bad("a read past the end of the file (" + o + "+" + n + ")");
+      return Promise.resolve(source.read(o, n));
+    }
+    function place(c) {
+      if (ends[c]) return Promise.resolve(ends[c]);
+      var count = h.clusterCount || 0;
+      if (!(c >= 0 && c < count)) return bad("no cluster " + c);
+      return read(h.clusterPtrPos + 8 * c, c + 1 < count ? 16 : 8).then(function (b) {
+        var s = u64(b, 0), e = c + 1 < count ? u64(b, 8) : size;
+        if (!(e > s)) e = size;
+        [h.pathPtrPos, h.clusterPtrPos, h.titleIdxPos, h.checksumPos, h.mimeListPos].forEach(function (x) { if (x != null && x > s && x < e) e = x; });
+        if (!(e > s) || e > size) return bad("cluster " + c + " lies outside the file");
+        return (ends[c] = { start: s, end: e });
+      });
+    }
+    function info(c) {
+      if (infos[c] != null) return Promise.resolve(infos[c]);
+      return place(c).then(function (p) { return read(p.start, 1); }).then(function (b) { return (infos[c] = b[0]); });
+    }
+    function kind(c) {
+      return info(c).then(function (i) { return { comp: i & 15, extended: !!(i & 16) }; });
+    }
+    function decoded(c, comp) {
+      var i;
+      for (i = 0; i < kept.length; i++) if (kept[i].c === c) { var k = kept.splice(i, 1)[0]; kept.push(k); return Promise.resolve(k.d); }
+      if (busy[c]) return busy[c];
+      var name = NAMES[comp] || ("method " + comp), dec = (comp === 5 ? L.zstd : comp === 4 ? L.xz : null);
+      var cant = new Error("this file's articles are compressed with " + name + ", which this page cannot read");
+      if (!dec || typeof dec.decode !== "function") return Promise.reject(cant);
+      busy[c] = place(c).then(function (p) { return read(p.start + 1, p.end - p.start - 1); }).then(function (input) {
+        return dec.decode(input);
+      }).then(function (d) {
+        delete busy[c];
+        if (!(d instanceof Uint8Array)) throw new Error("zim cluster: " + name + " gave nothing for cluster " + c);
+        kept.push({ c: c, d: d });
+        var sum = function () { var t = 0; kept.forEach(function (k) { t += k.d.length; }); return t; };
+        while (kept.length > 8 || (kept.length > 1 && sum() > 67108864)) kept.shift();
+        return d;
+      }, function (e) {
+        delete busy[c];
+        throw (/not built/.test(String(e && e.message)) ? cant : e);
+      });
+      return busy[c];
+    }
+    function offsets(c, b, w, get) {
+      return get(w * b, 2 * w).then(function (o) {
+        var a = w === 8 ? u64(o, 0) : u32(o, 0), z = w === 8 ? u64(o, w) : u32(o, w);
+        if (!(b >= 0) || z < a) return bad("no blob " + b + " in cluster " + c);
+        return { a: a, z: z };
+      });
+    }
+    function where(c, b) {
+      return info(c).then(function (i) {
+        if ((i & 15) > 1) return null;
+        var w = i & 16 ? 8 : 4;
+        return place(c).then(function (p) {
+          var base = p.start + 1;
+          return offsets(c, b, w, function (o, n) {
+            if (base + o + n > p.end) return bad("no blob " + b + " in cluster " + c);
+            return read(base + o, n);
+          }).then(function (r) {
+            if (base + r.z > p.end) return bad("blob " + b + " of cluster " + c + " runs past its end");
+            return { offset: base + r.a, size: r.z - r.a };
+          });
+        });
+      });
+    }
+    function blob(c, b) {
+      return info(c).then(function (i) {
+        var comp = i & 15, w = i & 16 ? 8 : 4;
+        if (comp <= 1) return where(c, b).then(function (r) { return r.size ? read(r.offset, r.size) : new Uint8Array(0); });
+        return decoded(c, comp).then(function (d) {
+          return offsets(c, b, w, function (o, n) {
+            if (o + n > d.length) return bad("no blob " + b + " in cluster " + c);
+            return Promise.resolve(d.subarray(o, o + n));
+          }).then(function (r) {
+            if (r.z > d.length) return bad("blob " + b + " of cluster " + c + " runs past its end");
+            return d.slice(r.a, r.z);
+          });
+        });
+      });
+    }
+    return { blob: blob, kind: kind, where: where };
+  }
+  L.zimCluster = { open: open };
+})();
+// MODULE: ZIM_CLUSTER - END
+
+// MODULE: ZIM_ARCHIVE - START
+// Depends: ZIM_CLUSTER
+// Exports: NONE
+// Boundary: Lantern.zim = {open(source) -> Promise<archive>}: a ZIM file's header, entries, titles and content
+// Hooks: Lantern.zimCluster.open. Contract C5; PLAN.md section 2 (libzim read for facts only, no code). Titles and
+// paths compared as UTF-8 bytes; v1 listing before v0; each lookup a binary search, no pointer list read whole.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var L = window.Lantern, ONES = 4294967295;
+  function u16(b, p) { return b[p] | b[p + 1] << 8; }
+  function u32(b, p) { return (b[p] | b[p + 1] << 8 | b[p + 2] << 16) + b[p + 3] * 16777216; }
+  function u64(b, p) { var lo = u32(b, p), hi = u32(b, p + 4); return lo === ONES && hi === ONES ? null : lo + hi * 4294967296; }
+  function bad(m) { return Promise.reject(new Error("zim: " + m)); }
+  function enc(s) {
+    if (typeof TextEncoder === "function") return new TextEncoder().encode(s);
+    var t = unescape(encodeURIComponent(s)), b = new Uint8Array(t.length), i;
+    for (i = 0; i < t.length; i++) b[i] = t.charCodeAt(i);
+    return b;
+  }
+  function dec(b) {
+    if (typeof TextDecoder === "function") return new TextDecoder("utf-8").decode(b);
+    var s = String.fromCharCode.apply(null, b);
+    try { return decodeURIComponent(escape(s)); } catch (e) { return s; }
+  }
+  function cmp(a, b) {
+    var n = Math.min(a.length, b.length), i;
+    for (i = 0; i < n; i++) if (a[i] !== b[i]) return a[i] - b[i];
+    return a.length - b.length;
+  }
+  function open(source) {
+    if (!source || typeof source.read !== "function") return bad("no file");
+    var size = source.size;
+    if (!(size >= 80)) return bad("the file is too small to be a ZIM file (" + size + " bytes)");
+    function read(o, n) {
+      if (!(o >= 0) || !(n >= 0) || o + n > size) return bad("read past the end (" + o + "+" + n + ")");
+      return Promise.resolve(source.read(o, n));
+    }
+    return read(0, 80).then(function (b) {
+      var h = { magic: u32(b, 0), major: u16(b, 4), minor: u16(b, 6), uuid: "", entryCount: u32(b, 24), clusterCount: u32(b, 28),
+        pathPtrPos: u64(b, 32), titleIdxPos: u64(b, 40), clusterPtrPos: u64(b, 48), mimeListPos: u64(b, 56),
+        mainPage: u32(b, 64) === ONES ? null : u32(b, 64), layoutPage: u32(b, 68) === ONES ? null : u32(b, 68), checksumPos: u64(b, 72) };
+      for (var i = 8; i < 24; i++) h.uuid += (b[i] < 16 ? "0" : "") + b[i].toString(16);
+      if (h.magic !== 72173914) throw new Error("zim: not a ZIM file (wrong magic number)");
+      if (h.major !== 5 && h.major !== 6) throw new Error("zim: ZIM major version " + h.major + " is not one this page reads (5 or 6)");
+      var n = h.entryCount;
+      function past(at, len) { return at == null || at + len > size; }
+      if (past(h.pathPtrPos, 8 * n) || past(h.clusterPtrPos, 8 * h.clusterCount) || (h.titleIdxPos != null && past(h.titleIdxPos, 4 * n)) ||
+        past(h.mimeListPos, 1) || (h.mimeListPos >= 80 && past(h.checksumPos, 16)))
+        throw new Error("zim: the file is cut short or damaged (its pointer lists or checksum lie past its end)");
+      return build(source, h, read);
+    });
+  }
+  function build(source, h, read) {
+    var n = h.entryCount, newScheme = h.minor >= 1, C = newScheme ? "C" : "A", cache = {}, cached = 0;
+    var CL = L.zimCluster && typeof L.zimCluster.open === "function" ? L.zimCluster.open(source, h) : null;
+    var A = { id: String(source.name || "").replace(/\.zim$/i, ""), source: source, header: h, mimeTypes: [], newScheme: newScheme, contentNs: C,
+      titleCount: 0, hasFulltext: false };
+    var v1 = null, v0 = null;
+    function mimeList(at, out, part) {
+      var len = Math.min(1024, source.size - at);
+      if (len <= 0) return bad("MIME list cut short");
+      return read(at, len).then(function (b) {
+        var s = 0, i;
+        for (i = 0; i < b.length; i++) if (b[i] === 0) {
+          if (i === s && !part.length) return out;
+          var t = new Uint8Array(part.length + i - s); t.set(part); t.set(b.subarray(s, i), part.length);
+          out.push(dec(t)); part = []; s = i + 1;
+        }
+        var rest = new Uint8Array(part.length + b.length - s); rest.set(part); rest.set(b.subarray(s), part.length);
+        return mimeList(at + len, out, rest);
+      });
+    }
+    function parse(b, i) {
+      var m = u16(b, 0), d = { index: i, mime: m === 65535 ? -1 : m === 65534 ? -2 : m === 65533 ? -3 : m, mimeType: null,
+        ns: String.fromCharCode(b[3]), path: "", title: "", cluster: null, blob: null, redirect: null };
+      var p = d.mime === -1 ? 12 : d.mime >= 0 ? 16 : 8, z1 = -1, z2 = -1, k;
+      for (k = p; k < b.length; k++) if (b[k] === 0) { if (z1 < 0) z1 = k; else { z2 = k; break; } }
+      if (z2 < 0) return null;
+      if (d.mime === -1) d.redirect = u32(b, 8);
+      if (d.mime >= 0) { d.cluster = u32(b, 8); d.blob = u32(b, 12); d.mimeType = A.mimeTypes[d.mime] || null; }
+      var pb = b.slice(p, z1), tb = z2 > z1 + 1 ? b.slice(z1 + 1, z2) : pb;
+      d.path = dec(pb); d.title = dec(tb);
+      Object.defineProperty(d, "pb", { value: pb }); Object.defineProperty(d, "tb", { value: tb });
+      return d;
+    }
+    function entryAt(off, i, len) {
+      len = Math.min(len, source.size - off);
+      if (!(len > 0)) return bad("entry " + i + " outside the file");
+      return read(off, len).then(function (b) {
+        var d = parse(b, i);
+        if (d) return d;
+        if (off + len >= source.size) throw new Error("zim: entry " + i + " is cut short");
+        return entryAt(off, i, len * 4);
+      });
+    }
+    function direntAt(i) {
+      if (!(i >= 0 && i < n && i === Math.floor(i))) return bad("no entry " + i);
+      if (cache[i]) return Promise.resolve(cache[i]);
+      return read(h.pathPtrPos + 8 * i, 8).then(function (b) { return entryAt(u64(b, 0), i, 256); }).then(function (d) {
+        if (++cached > 4096) { cache = {}; cached = 1; }
+        return (cache[i] = d);
+      });
+    }
+    function key(ns, s) { var a = enc(s), k = new Uint8Array(a.length + 1); k[0] = ns.charCodeAt(0) & 255; k.set(a, 1); return k; }
+    function dkey(d) { var a = d.pb, k = new Uint8Array(a.length + 1); k[0] = d.ns.charCodeAt(0); k.set(a, 1); return k; }
+    // the first k in [lo, hi) where less(k) is false; get(k) -> Promise<dirent>
+    function bound(lo, hi, get, less) {
+      if (lo >= hi) return Promise.resolve(lo);
+      var mid = lo + Math.floor((hi - lo) / 2);
+      return get(mid).then(function (d) { return less(d) ? bound(mid + 1, hi, get, less) : bound(lo, mid, get, less); });
+    }
+    function findPath(ns, path) {
+      if (typeof ns !== "string" || ns.length !== 1 || typeof path !== "string") return Promise.resolve(null);
+      var k = key(ns, path);
+      return bound(0, n, direntAt, function (d) { return cmp(dkey(d), k) < 0; }).then(function (i) {
+        return i < n ? direntAt(i).then(function (d) { return cmp(dkey(d), k) === 0 ? d : null; }) : null;
+      });
+    }
+    function v0At(k) { return read(h.titleIdxPos + 4 * k, 4).then(function (b) { return direntAt(u32(b, 0)); }); }
+    function titleAt(k) {
+      if (!(k >= 0 && k < A.titleCount)) return bad("no title " + k);
+      if (v1) return read(v1.offset + 4 * k, 4).then(function (b) { return direntAt(u32(b, 0)); });
+      return v0At(v0.lo + k);
+    }
+    function titleLowerBound(ns, title) {
+      if (ns !== C) return Promise.resolve(0);
+      var t = enc(String(title));
+      return bound(0, A.titleCount, titleAt, function (d) { return cmp(d.tb, t) < 0; });
+    }
+    function content(d) {
+      var hops = 0;
+      function go(x) {
+        if (!x) return bad("no such entry");
+        if (x.mime === -1) {
+          if (++hops > 10) return bad("over 10 redirects from " + d.path);
+          return direntAt(x.redirect).then(go);
+        }
+        if (x.mime < 0) return bad("entry " + x.path + " has no content");
+        var cl = L.zimCluster && typeof L.zimCluster.open === "function" ? (CL || (CL = L.zimCluster.open(source, h))) : null;
+        if (!cl) return bad("no cluster reader");
+        return cl.blob(x.cluster, x.blob).then(function (bytes) { return { dirent: x, mimeType: x.mimeType, bytes: bytes }; });
+      }
+      return Promise.resolve(d).then(go);
+    }
+    function metadata(name) {
+      return findPath("M", String(name)).then(function (d) { return d ? content(d).then(function (r) { return dec(r.bytes); }) : null; });
+    }
+    A.direntAt = direntAt; A.findPath = findPath; A.titleAt = titleAt; A.titleLowerBound = titleLowerBound;
+    A.content = content; A.metadata = metadata;
+    function has(ns, p) { return findPath(ns, p).then(function (d) { return !!(d && d.mime !== -3); }, function () { return false; }); }
+    return mimeList(h.mimeListPos, [], []).then(function (list) {
+      A.mimeTypes = list;
+      return has("X", "fulltext/xapian");
+    }).then(function (f) {
+      return f || newScheme ? f : has("Z", "fulltextIndex/xapian");
+    }).then(function (f) {
+      A.hasFulltext = f;
+      return newScheme && CL ? findPath("X", "listing/titleOrdered/v1") : null;
+    }).then(function (d) {
+      return d && d.mime >= 0 ? CL.where(d.cluster, d.blob).then(null, function () { return null; }) : null;
+    }).then(function (w) {
+      if (w) { v1 = w; A.titleCount = Math.floor(w.size / 4); return A; }
+      if (h.titleIdxPos == null) return A;
+      var cc = C.charCodeAt(0);
+      return bound(0, n, v0At, function (d) { return d.ns.charCodeAt(0) < cc; }).then(function (lo) {
+        return bound(lo, n, v0At, function (d) { return d.ns.charCodeAt(0) <= cc; }).then(function (hi) {
+          v0 = { lo: lo }; A.titleCount = hi - lo; return A;
+        });
+      });
+    });
+  }
+  L.zim = { open: open };
+})();
+// MODULE: ZIM_ARCHIVE - END
+
+// MODULE: ZIM_TITLES - START
+// Depends: ZIM_ARCHIVE
+// Exports: NONE
+// Boundary: Lantern.zimTitles = {exact, suggest, words}: articles found by title
+// Titles sort by UTF-8 bytes. A phrase's letters are walked in each case they have (a prefix's range from two
+// titleLowerBound calls), a small range read. Per call: 196 titleAt, 196 titleLowerBound, 8 findPath at most.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var TOP = "\udbff\udfff", SCAN = 6, EACH = 60;
+  var EXTRA = { "k": "\u212a", "\u00e5": "\u212b", "\u03c9": "\u2126", "\u00df": "\u1e9e", "\u01c6": "\u01c5", "\u01c9": "\u01c8", "\u01cc": "\u01cb", "\u01f3": "\u01f2" };
+  function fold(s) { return String(s == null ? "" : s).toLowerCase(); }
+  // code points; a lone surrogate is dropped (it has no UTF-8 form)
+  function cps(s) {
+    var out = [], i, c, d;
+    s = String(s == null ? "" : s);
+    for (i = 0; i < s.length; i++) {
+      c = s.charCodeAt(i);
+      if (c >= 0xd800 && c <= 0xdbff) {
+        d = s.charCodeAt(i + 1);
+        if (d >= 0xdc00 && d <= 0xdfff) { out.push(s.charAt(i) + s.charAt(i + 1)); i++; }
+        continue;
+      }
+      if (c >= 0xdc00 && c <= 0xdfff) continue;
+      out.push(s.charAt(i));
+    }
+    return out;
+  }
+  function clean(s) { return cps(String(s == null ? "" : s).replace(/_/g, " ").replace(/\s+/g, " ").replace(/^ | $/g, "")).join(""); }
+  function cap1(s) { var c = cps(s); if (c.length) c[0] = c[0].toUpperCase(); return c.join(""); }
+  function capWords(s) { return s.split(" ").map(cap1).join(" "); }
+  function variants(ch) {
+    var v = [ch], u = ch.toUpperCase();
+    if (u !== ch && cps(u).length === 1) v.push(u);
+    if (Object.prototype.hasOwnProperty.call(EXTRA, ch)) v.push(EXTRA[ch]);
+    return v;
+  }
+  function usable(a) { return !!a && typeof a.titleAt === "function" && typeof a.titleLowerBound === "function"; }
+  function budget(a) { return { lb: 196, at: 196, fp: 8, n: Number(a.titleCount) || 0, cache: {} }; }
+  function lb(a, B, s) {
+    if (B.lb < 1) return Promise.resolve(-1);
+    B.lb--;
+    return Promise.resolve().then(function () { return a.titleLowerBound(a.contentNs, s); }).then(function (k) { return typeof k === "number" ? k : -1; }, function () { return -1; });
+  }
+  // one title as {k, d}; null when out of budget or unreadable
+  function at(a, B, k) {
+    if (B.cache[k]) return B.cache[k];
+    if (B.at < 1 || k < 0 || k >= B.n) return Promise.resolve(null);
+    B.at--;
+    B.cache[k] = Promise.resolve().then(function () { return a.titleAt(k); }).then(function (d) { return d ? { k: k, d: d } : null; }, function () { return null; });
+    return B.cache[k];
+  }
+  function span(a, B, lo, hi) {
+    var p = [], k;
+    for (k = lo; k < hi; k++) p.push(at(a, B, k));
+    return Promise.all(p).then(function (r) { return r.filter(function (x) { return x; }); });
+  }
+  function titleOf(h) { return fold(h.d.title == null || h.d.title === "" ? h.d.path : h.d.title); }
+  // the ranges of titles that start with chars in any case: leaves (whole prefix, a range) and hits (small ranges read)
+  function expand(a, B, chars, nodes) {
+    var leaves = [], hits = [];
+    function level(list) {
+      var next = [], work = [];
+      list.forEach(function (n) {
+        if (n.hi <= n.lo) return;
+        if (n.d >= chars.length) { leaves.push(n); return; }
+        if (n.hi - n.lo <= SCAN && B.at >= n.hi - n.lo) {
+          work.push(span(a, B, n.lo, n.hi).then(function (r) { hits.push.apply(hits, r); }));
+          return;
+        }
+        variants(chars[n.d]).forEach(function (v) {
+          if (B.lb < 2) return;
+          var q = n.q + v;
+          work.push(Promise.all([lb(a, B, q), lb(a, B, q + TOP)]).then(function (r) {
+            if (r[0] >= 0 && r[1] > r[0]) next.push({ q: q, lo: r[0], hi: r[1], d: n.d + 1 });
+          }));
+        });
+      });
+      return Promise.all(work).then(function () { return next.length ? level(next) : { leaves: leaves, hits: hits }; });
+    }
+    return level(nodes || [{ q: "", lo: 0, hi: B.n, d: 0 }]);
+  }
+  // titles from lo on while they equal p case-folded
+  function equalRun(a, B, lo, hi, p) {
+    if (lo >= hi) return Promise.resolve([]);
+    return at(a, B, lo).then(function (h) {
+      if (!h || titleOf(h) !== p) return [];
+      return equalRun(a, B, lo + 1, hi, p).then(function (r) { return [h].concat(r); });
+    });
+  }
+  function byK(x, y) { return x.k - y.k; }
+  function uniq(list) {
+    var seen = {}, out = [];
+    list.forEach(function (h) { if (h && !seen[h.k]) { seen[h.k] = 1; out.push(h); } });
+    return out;
+  }
+
+  function exact(a, phrase) {
+    var orig = clean(phrase), p = fold(orig);
+    if (!p || !usable(a)) return Promise.resolve([]);
+    var B = budget(a), chars = cps(p), forms = [], paths = [];
+    [orig, cap1(orig), capWords(orig), orig.toUpperCase(), p, cap1(p), capWords(p)].forEach(function (f) { if (forms.indexOf(f) < 0) forms.push(f); });
+    [orig, cap1(orig), cap1(p)].forEach(function (f) { f = f.replace(/ /g, "_"); if (paths.indexOf(f) < 0) paths.push(f); });
+    var quick = Promise.all(forms.map(function (f) {
+      return lb(a, B, f).then(function (k) { return k < 0 ? [] : equalRun(a, B, k, B.n, p); });
+    }));
+    var walk = expand(a, B, chars).then(function (e) {
+      var got = e.hits.filter(function (h) { return titleOf(h) === p; });
+      return Promise.all(e.leaves.map(function (n) { return equalRun(a, B, n.lo, n.hi, p); })).then(function (r) { return got.concat.apply(got, r); });
+    });
+    var byPath = typeof a.findPath !== "function" ? Promise.resolve([]) : Promise.all(paths.map(function (f) {
+      if (B.fp < 1) return null;
+      B.fp--;
+      return Promise.resolve().then(function () { return a.findPath(a.contentNs, f); }).then(function (d) {
+        if (!d) return null;
+        var own = d.title == null || d.title === "" || d.title === d.path;
+        return fold(d.title) === p || (own && fold(clean(d.path)) === p) ? d : null;
+      }, function () { return null; });
+    }));
+    return Promise.all([quick, walk, byPath]).then(function (r) {
+      var hs = uniq([].concat.apply([], r[0]).concat(r[1])).sort(byK), seen = {}, out = [];
+      hs.concat(r[2].filter(function (d) { return d; }).map(function (d) { return { d: d }; })).forEach(function (h) {
+        var key = h.d.ns + "/" + h.d.path;
+        if (!seen[key]) { seen[key] = 1; out.push(h.d); }
+      });
+      return out;
+    });
+  }
+
+  function suggest(a, term, count) {
+    count = count == null ? 10 : Math.floor(Number(count));
+    var p = cps(fold(term)).join("");
+    if (!p || !(count > 0) || !usable(a)) return Promise.resolve([]);
+    var B = budget(a);
+    return expand(a, B, cps(p)).then(function (e) {
+      var leaves = e.leaves.slice().sort(function (x, y) { return x.lo - y.lo; });
+      return Promise.all(leaves.map(function (n) { return span(a, B, n.lo, Math.min(n.hi, n.lo + count)); })).then(function (r) {
+        var all = uniq(e.hits.concat.apply(e.hits, r)).filter(function (h) { return titleOf(h).indexOf(p) === 0; }).sort(byK);
+        var ex = all.filter(function (h) { return titleOf(h) === p; }), rest = all.filter(function (h) { return titleOf(h) !== p; });
+        return ex.concat(rest).slice(0, count).map(function (h) { return h.d; });
+      });
+    });
+  }
+
+  var SPLIT = /[^0-9a-z\u00c0-\uffff\x27]+/;
+  function words(a, list, n) {
+    if (typeof list === "string") list = list.split(/\s+/);
+    n = n == null ? 10 : Math.floor(Number(n));
+    var ws = [];
+    (list || []).forEach(function (w) { w = fold(clean(w)); if (w && ws.indexOf(w) < 0) ws.push(w); });
+    if (!ws.length || !(n > 0) || !usable(a)) return Promise.resolve([]);
+    var B = budget(a), terms = [];
+    return Promise.all(ws.map(function (w) { return expand(a, B, cps(w)); })).then(function (E) {
+      var runs = [];
+      for (var i = 0; i + 1 < ws.length; i++) {
+        (function (i) {
+          var t = ws[i] + " " + ws[i + 1], c = cps(t);
+          runs.push(expand(a, B, c, E[i].leaves.map(function (x) { return { q: x.q, lo: x.lo, hi: x.hi, d: x.d }; })).then(function (e) { terms.push({ t: t, e: e, run: 1 }); }));
+        })(i);
+      }
+      ws.forEach(function (w, i) { terms.push({ t: w, e: E[i] }); });
+      return Promise.all(runs);
+    }).then(function () {
+      terms.sort(function (x, y) { return (y.run || 0) - (x.run || 0); });
+      var found = [];
+      function readTerm(i) {
+        if (i >= terms.length) return Promise.resolve();
+        var t = terms[i], left = EACH, leaves = t.e.leaves.slice().sort(function (x, y) { return x.lo - y.lo; }), parts = [];
+        found.push.apply(found, t.e.hits);
+        left -= t.e.hits.filter(function (h) { return titleOf(h).indexOf(t.t) === 0; }).length;
+        leaves.forEach(function (x) {
+          if (left <= 0) return;
+          var m = Math.min(x.hi - x.lo, left);
+          left -= m;
+          parts.push(span(a, B, x.lo, x.lo + m));
+        });
+        return Promise.all(parts).then(function (r) { r.forEach(function (x) { found.push.apply(found, x); }); return readTerm(i + 1); });
+      }
+      return readTerm(0).then(function () {
+        var all = uniq(found).filter(function (h) {
+          var t = titleOf(h);
+          return terms.some(function (x) { return t.indexOf(x.t) === 0; });
+        });
+        all.forEach(function (h) {
+          var tok = titleOf(h).split(SPLIT).filter(function (x) { return x; });
+          h.s = ws.filter(function (w) { return tok.indexOf(w) >= 0; }).length;
+          h.x = tok.length - h.s;
+        });
+        all.sort(function (x, y) { return (y.s - x.s) || (x.x - y.x) || (x.k - y.k); });
+        return all.slice(0, n).map(function (h) { return h.d; });
+      });
+    });
+  }
+
+  window.Lantern.zimTitles = { exact: exact, suggest: suggest, words: words };
+})();
+// MODULE: ZIM_TITLES - END
+
+// MODULE: LIBRARY_LOCAL - START
+// Depends: LIBRARY_ENGINE
+// Exports: NONE
+// Boundary: Lantern.libraryLocal = {endpoint, answers, fetchText, open, close, books, onChange}: the library's addresses answered from files
+// Contracts C1-C3 (agent/orders/2026-12-15-reader). Answers "lantern-library:/" addresses in kiwix-serve's shapes from
+// ZIM files opened in the page: catalog/v2/entries (Atom), suggest (JSON; exact titles first, then those that start
+// with the term), search (RSS; titles' words only, no full text), raw/<book>/content/<P> (the entry's HTML, redirects
+// followed). P is the path with each segment encodeURIComponent-encoded. A missing book or entry: Error("library
+// answered 404"); a bad address: 400; past ms: an Error named AbortError. Hooks, read at call time: Lantern.zim.open,
+// Lantern.zimTitles, Lantern.library (detect, onChange, defaultEndpoint, wrapped as LIBRARY_STARTER does: the reader is
+// the default only while books are open and the earlier default is "" or its last detect() found no books; Kiwix,
+// with full text, stays first while it answers; a typed address still wins). close(id) closes one book, close() all.
+(function () {
+  "use strict";
+  var L = window.Lantern;
+  if (!L) return;
+  var EP = "lantern-library:/", list = [], fns = [], dead = {};
+  function err(n) { return new Error("library answered " + n); }
+  function no(n) { return Promise.reject(err(n)); }
+  function answers(url) { return typeof url === "string" && url.slice(0, EP.length).toLowerCase() === EP; }
+  function dc(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
+  function P(p) { return String(p).split("/").map(encodeURIComponent).join("/"); }
+  function x(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\x22/g, "&quot;"); }
+  function utf8(b) {
+    if (typeof TextDecoder === "function") { try { return new TextDecoder("utf-8", { ignoreBOM: true }).decode(b); } catch (e) { } }
+    var out = [], parts = [], i = 0, c, n, cp, j, y;
+    while (i < b.length) {
+      c = b[i++];
+      if (c < 0x80) cp = c;
+      else {
+        n = c >= 0xf0 && c < 0xf8 ? 3 : c >= 0xe0 && c < 0xf0 ? 2 : c >= 0xc2 && c < 0xe0 ? 1 : 0;
+        cp = n ? c & (0x3f >> n) : 0xfffd;
+        for (j = 0; j < n; j++) {
+          y = b[i];
+          if (y === undefined || (y & 0xc0) !== 0x80) { cp = 0xfffd; break; }
+          cp = cp * 64 + (y & 0x3f); i++;
+        }
+      }
+      if (cp > 0xffff) { cp -= 0x10000; out.push(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff)); } else out.push(cp);
+      if (out.length > 8000) { parts.push(String.fromCharCode.apply(null, out)); out = []; }
+    }
+    parts.push(String.fromCharCode.apply(null, out));
+    return parts.join("");
+  }
+  function book(id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
+  function row(b) { return { id: b.id, title: b.title, articleCount: b.articleCount, language: b.language, archive: b.archive }; }
+  function titles() { var Z = L.zimTitles; return Z && typeof Z.suggest === "function" && typeof Z.words === "function" ? Z : null; }
+  function tl(d) { return d.title == null || d.title === "" ? d.path : d.title; }
+  function query(s) {
+    var q = {};
+    s.split("&").forEach(function (kv) {
+      if (!kv) return;
+      var i = kv.indexOf("="), k = dc((i < 0 ? kv : kv.slice(0, i)).replace(/\+/g, " "));
+      if (!Object.prototype.hasOwnProperty.call(q, k)) q[k] = i < 0 ? "" : dc(kv.slice(i + 1).replace(/\+/g, " "));
+    });
+    return q;
+  }
+  function num(v, d, max) { var n = parseInt(v, 10); return n > 0 ? Math.min(n, max) : d; }
+
+  function catalog() {
+    var s = "<?xml version=\x221.0\x22 encoding=\x22UTF-8\x22?><feed xmlns=\x22http://www.w3.org/2005/Atom\x22><id>" + EP + "</id><title>Lantern library</title>";
+    list.forEach(function (b) {
+      s += "<entry><id>" + x(b.id) + "</id><title>" + x(b.title) + "</title>" + (b.language ? "<language>" + x(b.language) + "</language>" : "") +
+        (b.name ? "<name>" + x(b.name) + "</name>" : "") + (b.flavour ? "<flavour>" + x(b.flavour) + "</flavour>" : "") +
+        "<tags>" + x(b.tags) + "</tags><articleCount>" + b.articleCount + "</articleCount><link type=\x22text/html\x22 href=\x22/content/" + x(b.id) + "\x22/></entry>";
+    });
+    return s + "</feed>";
+  }
+  function suggest(q) {
+    if (!q.content || !q.term) return no(400);
+    var b = book(q.content), Z = titles();
+    if (!b) return no(404);
+    return (Z ? Z.suggest(b.archive, q.term, num(q.count, 10, 100)) : Promise.resolve([])).then(function (ds) {
+      return JSON.stringify((ds || []).map(function (d) { var t = tl(d); return { value: t, label: t, kind: "path", path: P(d.path) }; }));
+    });
+  }
+  function search(q) {
+    var id = q["books.name"] || q.content, pat = (q.pattern || "").replace(/^\s+|\s+$/g, "");
+    if (!id || !pat) return no(400);
+    var b = book(id), Z = titles();
+    if (!b) return no(404);
+    return (Z ? Z.words(b.archive, pat.split(/\s+/), num(q.pageLength, 25, 140)) : Promise.resolve([])).then(function (ds) {
+      var s = "<?xml version=\x221.0\x22 encoding=\x22UTF-8\x22?><rss version=\x222.0\x22><channel><title>Search: " + x(pat) + "</title>";
+      (ds || []).forEach(function (d) {
+        s += "<item><title>" + x(tl(d)) + "</title><link>/content/" + x(b.id) + "/" + x(P(d.path)) + "</link><description></description><book><title>" +
+          x(b.title) + "</title></book></item>";
+      });
+      return s + "</channel></rss>";
+    });
+  }
+  function raw(id, p) {
+    var b = book(dc(id));
+    if (!b) return no(404);
+    var a = b.archive, path = p.split("/").map(dc).join("/");
+    return a.findPath(a.contentNs, path).then(function (d) {
+      if (!d || d.mime === -3 || d.mime === -2) throw err(404);
+      return a.content(d);
+    }).then(function (r) { return utf8(r.bytes); });
+  }
+  function route(u) {
+    if (!answers(u)) return no(400);
+    var r = u.slice(EP.length).replace(/^\/+/, ""), qi = r.indexOf("?"), p = qi < 0 ? r : r.slice(0, qi), q = query(qi < 0 ? "" : r.slice(qi + 1)), m;
+    if (/^catalog\/v2\/entries\/?$/.test(p)) return catalog();
+    if (p === "suggest") return suggest(q);
+    if (p === "search") return search(q);
+    m = /^raw\/([^\/]+)\/content\/(.+)$/.exec(p) || /^content\/([^\/]+)\/(.+)$/.exec(p);
+    return m ? raw(m[1], m[2]) : no(400);
+  }
+  function fetchText(url, ms) {
+    return new Promise(function (res, rej) {
+      var t = setTimeout(function () { var e = new Error("the library file gave no answer in time"); e.name = "AbortError"; rej(e); }, ms > 0 ? ms : 10000);
+      Promise.resolve(String(url)).then(route).then(function (v) { clearTimeout(t); res(v); }, function (e) { clearTimeout(t); rej(e); });
+    });
+  }
+
+  function changed() {
+    var LIB = L.library;
+    fns.forEach(function (f) { try { f(books()); } catch (e) { } });
+    if (LIB && typeof LIB.detect === "function") { try { LIB.detect(); } catch (e) { } }
+  }
+  function meta(a, name) {
+    return typeof a.metadata === "function" ? Promise.resolve().then(function () { return a.metadata(name); }).then(null, function () { return null; }) : Promise.resolve(null);
+  }
+  function one(s) {
+    var nm = s && s.name ? String(s.name) : "(a file with no name)";
+    var Zm = L.zim;
+    if (!Zm || typeof Zm.open !== "function") return Promise.resolve({ e: { name: nm, message: "this page cannot read library files (no ZIM reader in this build)" } });
+    return Promise.resolve().then(function () { return Zm.open(s); }).then(function (a) {
+      var id = String(a.id || nm).replace(/\.zim([a-z]{2})?$/i, "");
+      if (!id) throw new Error("the file has no name to call the book by");
+      return Promise.all(["Title", "Language", "Name", "Flavour", "Tags"].map(function (k) { return meta(a, k); })).then(function (v) {
+        return { b: { id: id, title: v[0] || id, language: v[1] || "", name: v[2] || "", flavour: v[3] || "", articleCount: Number(a.titleCount) || 0, archive: a,
+          tags: String(v[4] || "").split(";").filter(function (t) { return t && t !== "_ftindex:yes"; }).join(";") } };
+      });
+    }).then(null, function (e) { return { e: { name: nm, message: String(e && e.message || e || "it could not be read") } }; });
+  }
+  function open(sources) {
+    return Promise.resolve(sources).then(function (ss) {
+      ss = ss == null ? [] : typeof ss.length === "number" && typeof ss !== "string" ? Array.prototype.slice.call(ss) : [ss];
+      return Promise.all(ss.map(one));
+    }).then(function (rs) {
+      var out = { books: [], errors: [] };
+      rs.forEach(function (r) {
+        if (r.e) { out.errors.push(r.e); return; }
+        var old = book(r.b.id);
+        if (old) list.splice(list.indexOf(old), 1, r.b); else list.push(r.b);
+        out.books.push(row(r.b));
+      });
+      if (out.books.length) changed();
+      return out;
+    });
+  }
+  function close(id) {
+    var n = list.length;
+    list = id == null ? [] : list.filter(function (b) { return b.id !== id; });
+    if (list.length !== n) changed();
+  }
+  function books() { return list.map(row); }
+
+  // C2: the reader is the default address only while books are open and the earlier default did not answer
+  var LIB = L.library;
+  if (LIB && typeof LIB.defaultEndpoint === "function") {
+    var def0 = LIB.defaultEndpoint;
+    LIB.defaultEndpoint = function () { var d = def0.apply(this, arguments); return list.length && (!d || dead[d]) ? EP : d; };
+    if (typeof LIB.onChange === "function") LIB.onChange(function (st) { if (st && st.endpoint && st.endpoint !== EP) dead[st.endpoint] = !st.ok; });
+  }
+  L.libraryLocal = { endpoint: EP, answers: answers, fetchText: fetchText, open: open, close: close, books: books,
+    onChange: function (fn) { if (typeof fn === "function") fns.push(fn); } };
+})();
+// MODULE: LIBRARY_LOCAL - END
+
+// MODULE: LIBRARY_LOCAL_DOC - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.libraryDoc = {get(book, path) -> Promise<doc>, resolve(book, fromPath, href)}: an article whole, its sections and links
+// Contract C7. Reads one article through Lantern.libraryLocal.fetchText (looked up at call time), parses it with
+// DOMParser (no script of the file runs) and gives {book, path, title, html, sections, lead, links}. Readable text
+// is the <p> and <li> elements of #mw-content-text (else <body>), one a line; tables, scripts, styles, noscript,
+// reference marks and lists, and navigation boxes are left out. A section runs to the next h2-h4 of the same or a
+// higher level. resolve() gives the decoded in-book path of a relative href, or null.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+
+  function libraryDocFold(s) { return String(s == null ? "" : s).replace(/\s+/g, " ").replace(/^ | $/g, ""); }
+
+  function libraryDocLeftOut(el) {
+    if (!el || el.nodeType !== 1) return false;
+    var tag = String(el.tagName).toLowerCase();
+    if (tag === "table" || tag === "script" || tag === "style" || tag === "noscript") return true;
+    var cl = el.classList;
+    if (cl) {
+      if (tag === "sup" && cl.contains("reference")) return true;
+      if (cl.contains("references") || cl.contains("reflist") || cl.contains("mw-references-wrap") || cl.contains("navbox")) return true;
+    }
+    return el.getAttribute && el.getAttribute("role") === "navigation";
+  }
+
+  // the text of an element without what is left out inside it
+  function libraryDocText(el) {
+    var out = [];
+    (function walk(n) {
+      for (var c = n.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) out.push(c.nodeValue);
+        else if (c.nodeType === 1 && !libraryDocLeftOut(c)) walk(c);
+      }
+    })(el);
+    return libraryDocFold(out.join(""));
+  }
+
+  function libraryDocResolve(book, fromPath, href) {
+    if (href == null) return null;
+    href = String(href);
+    if (/^[A-Za-z][A-Za-z0-9+.\-]*:/.test(href) || href.charAt(0) === "/") return null;
+    var cut = href.search(/[?#]/);
+    if (cut >= 0) href = href.slice(0, cut);
+    if (!href) return null;
+    var segs = href.split("/"), last = segs[segs.length - 1];
+    if (last === "" || last === "." || last === "..") return null;
+    var st = String(fromPath == null ? "" : fromPath).split("/").slice(0, -1);
+    for (var i = 0; i < segs.length; i++) {
+      if (segs[i] === ".") continue;
+      if (segs[i] === "..") { if (!st.length) return null; st.pop(); continue; }
+      st.push(segs[i]);
+    }
+    for (var j = 0; j < st.length; j++) {
+      try { st[j] = decodeURIComponent(st[j]); } catch (e) { /* kept as written */ }
+    }
+    return st.join("/");
+  }
+
+  function libraryDocAddress(endpoint, book, path) {
+    var segs = String(path).split("/");
+    for (var i = 0; i < segs.length; i++) segs[i] = encodeURIComponent(segs[i]);
+    return String(endpoint) + "raw/" + book + "/content/" + segs.join("/");
+  }
+
+  function libraryDocRead(book, path, html) {
+    var dom = new window.DOMParser().parseFromString(String(html), "text/html");
+    var root = dom.querySelector("[id=\x22mw-content-text\x22]") || dom.body || dom.documentElement;
+    var items = [];   // {h: level, name} or {line}
+    (function walk(n) {
+      for (var c = n.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType !== 1 || libraryDocLeftOut(c)) continue;
+        var tag = String(c.tagName).toLowerCase();
+        if (tag === "h2" || tag === "h3" || tag === "h4") {
+          items.push({ h: +tag.charAt(1), name: libraryDocText(c) });
+        } else if (tag === "p" || tag === "li") {
+          var t = libraryDocText(c);
+          if (t) items.push({ line: t });
+        } else walk(c);
+      }
+    })(root);
+
+    var lead = [], sections = [], i, k;
+    for (i = 0; i < items.length && !items[i].h; i++) lead.push(items[i].line);
+    for (i = 0; i < items.length; i++) {
+      if (!items[i].h) continue;
+      var lines = [];
+      for (k = i + 1; k < items.length; k++) {
+        if (items[k].h) { if (items[k].h <= items[i].h) break; continue; }
+        lines.push(items[k].line);
+      }
+      sections.push({ level: items[i].h, name: items[i].name, text: lines.join("\n") });
+    }
+
+    var links = [], seen = {}, as = root.querySelectorAll ? root.querySelectorAll("a[href]") : [];
+    for (i = 0; i < as.length && links.length < 400; i++) {
+      var p = libraryDocResolve(book, path, as[i].getAttribute("href"));
+      if (p === null || p === path || Object.prototype.hasOwnProperty.call(seen, p)) continue;
+      seen[p] = 1;
+      links.push({ title: libraryDocFold(as[i].textContent), path: p });
+    }
+
+    var te = dom.querySelector("title"), title = te ? libraryDocFold(te.textContent) : "";
+    if (!title) title = String(path).replace(/_/g, " ");
+    return { book: book, path: path, title: title, html: html, sections: sections, lead: lead.join("\n"), links: links };
+  }
+
+  function libraryDocGet(book, path) {
+    try {
+      var L = window.Lantern, lib = L && L.libraryLocal;
+      if (!lib || typeof lib.fetchText !== "function") return Promise.reject(new Error("libraryDoc: the offline library is not open"));
+      if (typeof window.DOMParser !== "function") return Promise.reject(new Error("libraryDoc: this browser cannot read an article"));
+      var endpoint = lib.endpoint == null ? "lantern-library:/" : lib.endpoint;
+      return Promise.resolve(lib.fetchText(libraryDocAddress(endpoint, book, path), 10000)).then(function (html) {
+        return libraryDocRead(book, path, typeof html === "string" ? html : String(html == null ? "" : html));
+      });
+    } catch (e) {
+      return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+    }
+  }
+
+  window.Lantern.libraryDoc = { get: libraryDocGet, resolve: libraryDocResolve };
+})();
+// MODULE: LIBRARY_LOCAL_DOC - END
+
+// MODULE: LIBRARY_LOCAL_FILES - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.libraryFiles = {canFolder, pick, addFolder, remembered, forget, gather, openAll}: the library files a person chooses
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var L = window.Lantern;
+  var MEM = [];
+  var DB = null;
+  var KEEP = /\.zim([a-z]{2})?$/i;
+  var DEPTH = 2;
+  function db() {
+    if (DB) return DB;
+    DB = new Promise(function (res) {
+      try {
+        var r = window.indexedDB.open("lantern-library", 1);
+        r.onupgradeneeded = function () { try { if (!r.result.objectStoreNames.contains("folders")) r.result.createObjectStore("folders", { keyPath: "id", autoIncrement: true }); } catch (e) { /* none */ } };
+        r.onsuccess = function () { res(r.result); };
+        r.onerror = function () { res(null); };
+      } catch (e) { res(null); }
+    });
+    return DB;
+  }
+  function run(mode, fn) {
+    return db().then(function (d) {
+      if (!d) return null;
+      return new Promise(function (res) {
+        try {
+          var r = fn(d.transaction("folders", mode).objectStore("folders"));
+          r.onsuccess = function () { res({ v: r.result }); };
+          r.onerror = function () { res(null); };
+        } catch (e) { res(null); }
+      });
+    }, function () { return null; });
+  }
+  function rows() {
+    return run("readonly", function (s) { return s.getAll(); }).then(function (o) { return o && o.v ? o.v : (o ? [] : MEM.slice()); });
+  }
+  function perm(h, ask) {
+    if (!h || typeof h.queryPermission !== "function") return Promise.resolve(false);
+    return Promise.resolve(h.queryPermission({ mode: "read" })).then(function (p) {
+      if (p === "granted") return true;
+      if (!ask || typeof h.requestPermission !== "function") return false;
+      return Promise.resolve(h.requestPermission({ mode: "read" })).then(function (q) { return q === "granted"; });
+    }).then(null, function () { return false; });
+  }
+  function walk(dir, depth, out) {
+    var it;
+    try { it = dir.values(); } catch (e) { return Promise.resolve(); }
+    function step() {
+      return Promise.resolve(it.next()).then(function (n) {
+        if (!n || n.done) return;
+        var h = n.value, job = Promise.resolve();
+        if (h && h.kind === "file" && KEEP.test(h.name || "")) job = Promise.resolve(h.getFile()).then(function (f) { out.push(f); }, function () { /* skip */ });
+        else if (h && h.kind === "directory" && depth < DEPTH) job = walk(h, depth + 1, out);
+        return job.then(step);
+      });
+    }
+    return step().then(null, function () { /* a folder that cannot be read */ });
+  }
+  function engineRows() {
+    try {
+      if (L.llm && L.llm.folders && typeof L.llm.folders.list === "function") return Promise.resolve(L.llm.folders.list()).then(function (r) { return r || []; }, function () { return []; });
+    } catch (e) { /* none */ }
+    return Promise.resolve([]);
+  }
+  function gather(ask) {
+    return Promise.all([rows(), engineRows()]).then(function (a) {
+      var hs = a[0].concat(a[1]).map(function (r) { return r && r.handle; }).filter(Boolean), out = [], i = 0;
+      function next() {
+        if (i >= hs.length) return out;
+        var h = hs[i++];
+        return perm(h, ask).then(function (ok) { return ok ? walk(h, 0, out) : null; }).then(next);
+      }
+      return next();
+    }).then(function (all) {
+      var seen = {}, res = [];
+      all.forEach(function (f) { var k = f.name + "|" + f.size + "|" + f.lastModified; if (!seen[k]) { seen[k] = 1; res.push(f); } });
+      return res;
+    }, function () { return []; });
+  }
+  function openAll(files, ask) {
+    return Promise.resolve(files || gather(ask)).then(function (fs) {
+      if (!fs || !fs.length || !L.zimSource || typeof L.zimSource.fromFiles !== "function" || !L.libraryLocal || typeof L.libraryLocal.open !== "function") return null;
+      return Promise.resolve(L.zimSource.fromFiles(fs)).then(function (src) { return L.libraryLocal.open(src); });
+    }).then(null, function () { return null; });
+  }
+  function same(a, b) { try { return Promise.resolve(a.isSameEntry(b)).then(function (v) { return !!v; }, function () { return false; }); } catch (e) { return Promise.resolve(false); } }
+  function addFolder() {
+    if (typeof window.showDirectoryPicker !== "function") return Promise.resolve("");
+    var p;
+    try { p = Promise.resolve(window.showDirectoryPicker({ mode: "read" })); } catch (e) { return Promise.resolve(""); }
+    return p.then(function (h) {
+      if (!h) return "";
+      return rows().then(function (rs) {
+        var i = 0;
+        function look() {
+          if (i >= rs.length) return Promise.resolve(false);
+          return same(h, rs[i++].handle).then(function (y) { return y || look(); });
+        }
+        return look().then(function (dup) {
+          if (dup) return h.name || "";
+          var rec = { name: h.name || "", handle: h };
+          return run("readwrite", function (s) { return s.add(rec); }).then(function (o) { if (!o) MEM.push(rec); return rec.name; });
+        });
+      });
+    }).then(null, function () { return ""; });
+  }
+  function pick() {
+    return new Promise(function (res) {
+      var inp = document.createElement("input"), done = false;
+      function fin(v) { if (!done) { done = true; res(v); } }
+      inp.type = "file"; inp.multiple = true;
+      inp.addEventListener("change", function () { fin(Array.prototype.slice.call(inp.files || [])); });
+      inp.addEventListener("cancel", function () { fin([]); });
+      inp.click();
+    });
+  }
+  function remembered() {
+    return rows().then(function (rs) {
+      return Promise.all(rs.map(function (r) { return perm(r.handle, false).then(function (g) { return { name: r.name, granted: g }; }); }));
+    }).then(null, function () { return []; });
+  }
+  function forget() {
+    MEM = [];
+    return run("readwrite", function (s) { return s.clear(); }).then(function () { return undefined; }, function () { return undefined; });
+  }
+  L.libraryFiles = { canFolder: function () { return typeof window.showDirectoryPicker === "function"; }, pick: pick, addFolder: addFolder, remembered: remembered, forget: forget, gather: gather, openAll: openAll };
+  setTimeout(function () {
+    rows().then(function (rs) {
+      return Promise.all(rs.map(function (r) { return perm(r.handle, false); })).then(function (g) {
+        if (g.indexOf(false) >= 0) return null;
+        return gather(false).then(function (fs) { return fs.length ? openAll(fs, false) : null; });
+      });
+    }).then(null, function () { /* never asks, never fails */ });
+  }, 100);
+})();
+// MODULE: LIBRARY_LOCAL_FILES - END
+
+// MODULE: LIBRARY_LOCAL_PANEL - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: the AI app's section "Offline library on this device" (aiPanels id library-files, order 26)
+(function () {
+  "use strict";
+  var L = window.Lantern;
+  if (!L || !L.el) return;
+  var el = L.el;
+  var LF = "libraryFiles", LL = "libraryLocal";
+  function ready() { return !!(window.Lantern[LF] && window.Lantern[LL]); }
+  function say(box, text, cls) { box.appendChild(el("p", { "class": cls || "muted", text: text })); }
+  function showResult(out, r) {
+    out.innerHTML = "";
+    var errs = (r && r.errors) || [], i;
+    for (i = 0; i < errs.length; i++) {
+      say(out, "Could not open " + (errs[i].name || "a file") + ": " + (errs[i].message || "unknown reason"), "danger");
+    }
+    if (r && r.books && r.books.length && !errs.length) say(out, "Opened " + r.books.length + (r.books.length === 1 ? " book." : " books."));
+  }
+  function showFail(out, e) {
+    out.innerHTML = "";
+    say(out, "Could not open the library files: " + ((e && e.message) || e), "danger");
+  }
+  function count(n) { var x = Number(n); return isFinite(x) ? x.toLocaleString("en-US") : String(n); }
+  function render(box) {
+    var host = el("div", {}), out = el("div", {}), gone = false;
+    box.appendChild(host);
+    box.appendChild(out);
+    function draw() {
+      var F = window.Lantern[LF], B = window.Lantern[LL];
+      host.innerHTML = "";
+      if (!F || !B) {
+        say(host, "The offline library reader is not in this build of Lantern.");
+        return;
+      }
+      var books = [], row = el("div", { "class": "row", style: "margin-top:6px" }), list = el("div", {});
+      try { books = B.books() || []; } catch (e) { books = []; }
+      host.appendChild(list);
+      host.appendChild(row);
+      if (books.length) {
+        say(list, "Open on this device. The AI and the Library tile can search these by title only, then read the article it picks:");
+        var ul = el("ul", { style: "margin:4px 0 8px;padding-left:22px" }), i, b;
+        for (i = 0; i < books.length; i++) {
+          b = books[i] || {};
+          ul.appendChild(el("li", { text: String(b.title || b.id || "Untitled") + " \u2014 " + count(b.articleCount) + " articles" +
+            (b.language ? " (" + b.language + ")" : "") + ", titles only" }));
+        }
+        list.appendChild(ul);
+      } else {
+        say(list, "No library is open on this device. To open one, take the .zim files from the Lantern library folder " +
+          "(Wikipedia and the other books are .zim files), then press a button below. On desktop Chrome or Edge, add the folder once and " +
+          "Lantern remembers it. On a tablet, in Safari or in Firefox, choose the .zim files again each time this page is opened. " +
+          "Nothing is uploaded: the files are read on this device.");
+      }
+      row.appendChild(el("button", { text: "Open library files...", onclick: function () {
+        out.innerHTML = "";
+        var f = window.Lantern[LF];
+        if (!f) return;
+        Promise.resolve(f.pick()).then(function (files) {
+          if (!files || !files.length) return null;
+          return f.openAll(files).then(function (r) { showResult(out, r); });
+        }).catch(function (e) { showFail(out, e); });
+      } }));
+      function more(folders) {
+        if (gone) return;
+        if (folders.can) {
+          row.appendChild(el("button", { text: "Add the library folder...", onclick: function () {
+            out.innerHTML = "";
+            var f = window.Lantern[LF];
+            if (!f) return;
+            Promise.resolve(f.addFolder()).then(function (name) {
+              if (!name) return null;
+              return f.openAll(null, true).then(function (r) { showResult(out, r); });
+            }).catch(function (e) { showFail(out, e); });
+          } }));
+        }
+        if (folders.kept) {
+          row.appendChild(el("button", { text: "Forget folders", onclick: function () {
+            out.innerHTML = "";
+            Promise.resolve(window.Lantern[LF].forget()).then(function () { draw(); })
+              .catch(function (e) { showFail(out, e); });
+          } }));
+        }
+      }
+      var can = false;
+      try { can = !!(F.canFolder && F.canFolder()); } catch (e2) { can = false; }
+      Promise.resolve(can ? F.remembered() : []).then(function (kept) {
+        more({ can: can, kept: !!(kept && kept.length) });
+      }, function () { more({ can: can, kept: false }); });
+      if (can) say(host, "Desktop Chrome or Edge: add the folder once and it is remembered. Tablet, Safari, Firefox: choose the .zim files each time.");
+      else say(host, "This browser cannot keep a folder: choose the .zim files each time this page is opened.");
+    }
+    draw();
+    if (window.Lantern[LL] && window.Lantern[LL].onChange) {
+      window.Lantern[LL].onChange(function () { if (box.isConnected !== false) draw(); });
+    }
+  }
+  var P = L.aiPanels = L.aiPanels || [];
+  P.push({ id: "library-files", title: "Offline library on this device", order: 26, render: render });
+  if (L.guide && L.guide.append) {
+    L.guide.append("ai", [["Offline library on this device",
+      "<p>The AI app can read the encyclopedia from the .zim files themselves, with no server. Press <b>Open library files...</b> and choose them, " +
+      "or on desktop Chrome or Edge press <b>Add the library folder...</b> once and Lantern remembers it. On a tablet, in Safari or in Firefox, " +
+      "choose the files each time the page is opened. Search finds titles only; the AI then reads the article it chooses.</p>"]]);
+  }
+})();
+// MODULE: LIBRARY_LOCAL_PANEL - END
+
+// MODULE: LIBRARY_LOCAL_VIEW - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.libraryView = {open, follow, close, isOpen, current}: an article shown whole, its links followed
+// Uses Lantern.libraryDoc at call time. Sanitized nodes: DOMParser (inert), then only KEEP tags, no attributes but
+// spans; a link's target goes in data-lantern-href (no href), so a tap reaches follow() and nothing navigates.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var L = window.Lantern;
+  var PFX = "lantern-library:/content/";
+  var PICS = "Pictures are not shown yet.", LEAVES = "That link leaves this library file.",
+    MISSING = "This library file has no article at that link.", NONE = "The library reader is not in this build.";
+  var KEEP = /^(p|h[1-6]|ul|ol|li|dl|dt|dd|table|thead|tbody|tfoot|tr|th|td|caption|b|i|em|strong|sup|sub|blockquote|pre|code|br|hr|a|span|div|section|small|cite|abbr|s|u|q|figure|figcaption|details|summary)$/;
+  var DROP = /^(script|style|noscript|template|head|title|iframe|frameset|object|applet|audio|video|picture|svg|math|canvas|map|form|button|select|textarea|datalist|dialog)$/;
+  var el = L.el, view = null, body = null, msg = null, titleEl = null, backBtn = null;
+  var cur = null, curDoc = null, hist = [], before = null, token = 0;
+
+  var css = document.createElement("style");
+  css.textContent = "#lantern-library-view{position:fixed;inset:0;z-index:9997;background:rgba(0,0,0,.35);display:flex;justify-content:center}" +
+    ".llv-box{display:flex;flex-direction:column;width:100%;max-width:860px;height:100%;background:var(--paper,#fafaf7);color:var(--ink,#1b2430);" +
+    "font:16px/1.55 system-ui,sans-serif}" +
+    ".llv-top{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line,#d7d7cf)}" +
+    ".llv-top h2{flex:1;margin:0;font-size:1.2em}" +
+    ".llv-note{margin:0;padding:4px 14px;font-size:.9em;opacity:.75}.llv-msg{margin:0;padding:0 14px;font-weight:600}" +
+    ".llv-body{flex:1;overflow:auto;padding:8px 16px 24px}.llv-secs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}" +
+    ".llv-body table{border-collapse:collapse;display:block;overflow:auto}.llv-body td,.llv-body th{border:1px solid var(--line,#ccc);padding:2px 6px}" +
+    ".llv-a{color:var(--accent,#1f5fa8);text-decoration:underline;cursor:pointer}";
+  if (document.head) document.head.appendChild(css);
+
+  function D() { var d = L.libraryDoc; return d && typeof d.get === "function" ? d : null; }
+  function say(t) { if (msg) msg.textContent = t || ""; }
+  function inView(n) { return !!(view && n && view.contains(n)); }
+  function keepFocus() { if (view && !inView(document.activeElement)) try { view.focus(); } catch (e) { /* none */ } }
+
+  function copy(src, out, depth) {
+    for (var n = src.firstChild; n; n = n.nextSibling) {
+      if (n.nodeType === 3) { out.appendChild(document.createTextNode(n.nodeValue)); continue; }
+      if (n.nodeType !== 1) continue;
+      var t = String(n.tagName).toLowerCase();
+      if (DROP.test(t)) continue;
+      if (!KEEP.test(t) || depth > 60) { copy(n, out, depth + 1); continue; }
+      var e = document.createElement(t);
+      if (/^(td|th)$/.test(t)) ["colspan", "rowspan"].forEach(function (k) { var v = n.getAttribute(k); if (v && /^\d{1,3}$/.test(v)) e.setAttribute(k, v); });
+      var id = n.getAttribute("id"); if (id) e.setAttribute("data-lantern-id", id);
+      if (t === "a" && n.hasAttribute("href")) {
+        e.setAttribute("data-lantern-href", n.getAttribute("href"));
+        e.setAttribute("tabindex", "0"); e.setAttribute("role", "link"); e.className = "llv-a";
+      }
+      copy(n, e, depth + 1);
+      out.appendChild(e);
+    }
+  }
+
+  function jump(sel, f) {
+    var all = body ? body.querySelectorAll(sel) : [];
+    for (var i = 0; i < all.length; i++) if (f(all[i])) { try { all[i].scrollIntoView(); } catch (e) { /* none */ } return; }
+  }
+  function toSection(name) {
+    return function () { jump("h2,h3,h4,h5,h6", function (h) { return h.textContent.replace(/\s+/g, " ").trim() === name; }); };
+  }
+
+  function build() {
+    if (view) return;
+    var a = document.activeElement;
+    before = a && a !== document.body ? a : null;
+    backBtn = el("button", { type: "button", text: "Back", onclick: back });
+    titleEl = el("h2", { id: "lantern-library-view-title", text: "Library" });
+    msg = el("p", { "class": "llv-msg", role: "status", "aria-live": "polite" });
+    body = el("div", { "class": "llv-body" });
+    view = el("div", { id: "lantern-library-view", role: "dialog", "aria-modal": "true", "aria-labelledby": "lantern-library-view-title", tabindex: "-1" }, [
+      el("div", { "class": "llv-box" }, [
+        el("div", { "class": "llv-top" }, [backBtn, titleEl, el("button", { type: "button", text: "Close", onclick: close })]),
+        el("p", { "class": "llv-note", text: PICS }), msg, body])]);
+    view.addEventListener("click", function (e) {
+      var n = e.target && e.target.nodeType === 1 ? e.target : e.target && e.target.parentNode;
+      var a = n && n.closest ? n.closest("[data-lantern-href]") : null;
+      if (!a || !inView(a)) return;
+      e.preventDefault();
+      follow(a.getAttribute("data-lantern-href"));
+    });
+    view.addEventListener("keydown", function (e) {
+      var a = e.target && e.target.getAttribute && e.target.getAttribute("data-lantern-href");
+      if (a != null && (e.key === "Enter" || e.keyCode === 13)) { e.preventDefault(); follow(a); }
+    });
+    document.body.appendChild(view);
+    backBtn.disabled = true;
+    try { view.focus(); } catch (e) { /* none */ }
+  }
+
+  function render(doc) {
+    titleEl.textContent = doc.title || doc.path;
+    while (body.firstChild) body.removeChild(body.firstChild);
+    var secs = doc.sections || [];
+    if (secs.length) {
+      var nav = el("nav", { "class": "llv-secs", "aria-label": "Sections" });
+      for (var i = 0; i < secs.length; i++) if (secs[i] && secs[i].name) nav.appendChild(el("button", { type: "button", text: String(secs[i].name), onclick: toSection(String(secs[i].name)) }));
+      body.appendChild(nav);
+    }
+    var art = el("div", { "class": "llv-art" });
+    var parsed = null;
+    try { parsed = new DOMParser().parseFromString(String(doc.html || ""), "text/html"); } catch (e) { parsed = null; }
+    if (parsed && parsed.body) copy(parsed.body, art, 0);
+    body.appendChild(art);
+    body.scrollTop = 0;
+    backBtn.disabled = !hist.length;
+    keepFocus();
+  }
+
+  function show(book, path, push) {
+    var my = ++token, d = D();
+    if (!d) { say(NONE); return Promise.resolve(false); }
+    var p;
+    try { p = Promise.resolve(d.get(book, path)); } catch (e) { p = Promise.reject(e); }
+    return p.then(function (doc) {
+      if (my !== token || !view) return false;
+      if (!doc || typeof doc !== "object") return Promise.reject(0);
+      if (push && cur && curDoc) { hist.push(curDoc); if (hist.length > 50) hist.shift(); }
+      curDoc = doc;
+      cur = { book: String(doc.book || book), path: String(doc.path || path), title: String(doc.title || doc.path || path) };
+      say("");
+      render(doc);
+      return true;
+    }).catch(function () {
+      if (my === token && view) say(MISSING);
+      return false;
+    });
+  }
+
+  function parse(href) {
+    var rest = String(href).slice(PFX.length).replace(/[?#].*$/, "").split("/");
+    try {
+      var book = decodeURIComponent(rest[0]), parts = [];
+      for (var i = 1; i < rest.length; i++) parts.push(decodeURIComponent(rest[i]));
+      var path = parts.join("/");
+      return book && path ? { book: book, path: path } : null;
+    } catch (e) { return null; }
+  }
+
+  function open(book, path) {
+    build();
+    return show(String(book), String(path), true);
+  }
+
+  function follow(href) {
+    href = String(href == null ? "" : href);
+    if (!view || !cur) return Promise.resolve(false);
+    if (href.charAt(0) === "#") { jump("[data-lantern-id]", function (n) { return "#" + n.getAttribute("data-lantern-id") === href; }); return Promise.resolve(false); }
+    if (href.indexOf(PFX) === 0) { var t = parse(href); if (t) return show(t.book, t.path, true); }
+    var d = D(), p = null;
+    try { p = d && typeof d.resolve === "function" ? d.resolve(cur.book, cur.path, href) : null; } catch (e) { p = null; }
+    if (p == null || p === "") { token++; say(LEAVES); return Promise.resolve(false); }
+    return show(cur.book, String(p), true);
+  }
+
+  function back() {
+    if (!view || !hist.length) return;
+    token++;
+    curDoc = hist.pop();
+    cur = { book: String(curDoc.book), path: String(curDoc.path), title: String(curDoc.title || curDoc.path) };
+    say("");
+    render(curDoc);
+  }
+
+  function close() {
+    token++;
+    var v = view, b = before;
+    view = body = msg = titleEl = backBtn = null;
+    cur = curDoc = before = null; hist = [];
+    if (v && v.parentNode) v.parentNode.removeChild(v);
+    if (b && b.isConnected && typeof b.focus === "function") try { b.focus(); } catch (e) { /* none */ }
+  }
+
+  document.addEventListener("click", function (e) {
+    if (e.defaultPrevented || e.button) return;
+    var n = e.target && e.target.nodeType === 1 ? e.target : e.target && e.target.parentNode;
+    var a = n && n.closest ? n.closest("a[href]") : null;
+    if (!a) return;
+    var h = a.getAttribute("href") || "";
+    if (h.indexOf(PFX) !== 0) return;
+    var t = parse(h);
+    if (!t) return;
+    e.preventDefault();
+    open(t.book, t.path);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (view && (e.key === "Escape" || e.keyCode === 27)) { e.preventDefault(); close(); }
+  });
+
+  L.libraryView = {
+    open: open, follow: follow, close: close,
+    isOpen: function () { return !!view; },
+    current: function () { return cur ? { book: cur.book, path: cur.path, title: cur.title } : null; }
+  };
+})();
+// MODULE: LIBRARY_LOCAL_VIEW - END
+
+// MODULE: LIBRARY_LOCAL_READON - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.libraryReadOn = {active, command, outlineText, run}: the AI's ARTICLE: line, only while the reader answers the library
+// C9, A1-A10 (tests/library_readon.js); hooks read at call time. Not active: nothing a model is sent changes. Active:
+// the line in words, never a filled example. No model has run on this (fakes only). Assist does not read chatCommands.
+(function () {
+  var L = window.Lantern;
+  if (!L) return;
+  var HOW = "To read on, reply with ARTICLE: and the title of a linked article, or this title, a slash and the name of a section.";
+  var UNDER = "To read more of one of these articles (its opening, its sections, its links), reply with ARTICLE: and its title.";
+  var ELSE = "Otherwise answer the QUESTION as you can.", last = null;
+  function W() { return window.Lantern || {}; }
+  function trim(s) { return String(s == null ? "" : s).trim(); }
+  function fold(s) { return trim(s).replace(/\s+/g, " ").toLowerCase(); }
+  function qt(s) { return "\u201c" + s + "\u201d"; }
+  function dash(a) { return a.map(function (n) { return "- " + n; }); }
+  function active() {
+    try {
+      var LL = W().libraryLocal, b = LL.books();
+      return !!(b && b.length > 0 && LL.endpoint && W().library.endpoint() === LL.endpoint);
+    } catch (e) { return false; }
+  }
+  function books() { try { return W().libraryLocal.books().filter(function (r) { return r && r.archive; }); } catch (e) { return []; } }
+  function argOf(reply) {
+    var m = /^[ \t*]*ARTICLE[ \t]*:[ \t*]*([^\n]*)$/im.exec(trim(reply)), a = m ? trim(m[1]) : "";
+    return !a || /^<[^>]*>$/.test(a) ? null : a;
+  }
+  function cut(t, max) {
+    t = trim(t);
+    var re = /[.!?][\x22\x27\x29\u201d\u2019]*(?=\s)/g, m, best = -1;
+    if (t.length <= max) return t;
+    while ((m = re.exec(t)) && m.index + m[0].length <= max) best = m.index + m[0].length;
+    return best > 0 ? t.slice(0, best) : t.slice(0, max).replace(/\s+\S*$/, "") + " ...";
+  }
+  function outlineText(doc, max) {
+    var out = [], seen = {}, s = ((doc && doc.sections) || []).filter(function (x) { return x && x.name && x.level < 4; }).slice(0, 40);
+    var l = ((doc && doc.links) || []).filter(function (x) { var k = x && fold(x.title); if (!k || seen[k]) return false; seen[k] = 1; return true; }).slice(0, 30);
+    if (s.length) out = ["Its sections:"].concat(s.map(function (x) { return (x.level === 3 ? "  - " : "- ") + trim(x.name); }));
+    if (l.length) out = out.concat(out.length ? [""] : [], "It links to these articles:", dash(l.map(function (x) { return trim(x.title); })));
+    var t = out.join("\n");
+    return max > 0 && t.length > max ? t.slice(0, Math.max(0, t.lastIndexOf("\n", max))) : t;
+  }
+  // A1: the first open book that has this exact title
+  function find(title) {
+    var Z = W().zimTitles, bs = books(), i = 0;
+    function next() {
+      var b = bs[i++];
+      return !b || !title ? Promise.resolve(null) : Promise.resolve().then(function () { return Z.exact(b.archive, title); }).then(function (r) {
+        return r && r[0] ? { book: b, path: r[0].path, title: r[0].title } : next();
+      }, next);
+    }
+    return next();
+  }
+  // A3: split at the last " / " when what stands before it is a title
+  function locate(a) {
+    var k = a.lastIndexOf(" / ");
+    return (k > 0 ? find(trim(a.slice(0, k))) : Promise.resolve(null)).then(function (f) {
+      return f ? { f: f, sec: trim(a.slice(k + 3)) } : find(a).then(function (g) { return g && { f: g, sec: "" }; });
+    });
+  }
+  // a link's words as the last outline showed them
+  function linked(a) {
+    var p = last && last.map[fold(a)], b = p && books().filter(function (r) { return r.id === last.book; })[0];
+    return b ? { f: { book: b, path: p, title: a }, sec: "" } : null;
+  }
+  function resolve(a) {
+    var c = trim(a.replace(/^[\x22\x27\u201c\u2018*]+|[\x22\x27\u201d\u2019*.]+$/g, ""));
+    return locate(a).then(function (x) { return x || !c || c === a ? x : locate(c); })
+      .then(function (x) { return x || linked(a) || linked(c); });
+  }
+  function suggest(term) {
+    var Z = W().zimTitles, out = [], seen = {};
+    return books().reduce(function (p, b) {
+      return p.then(function () { return out.length < 5 ? Z.suggest(b.archive, term, 5) : null; }).then(function (r) {
+        (r || []).forEach(function (d) { var t = d && trim(d.title); if (t && !seen[fold(t)] && out.length < 5) { seen[fold(t)] = 1; out.push(t); } });
+      }, function () { return null; });
+    }, Promise.resolve()).then(function () { return out; });
+  }
+  // A4: the exact name, else those that begin with the words
+  function sectionOf(secs, name) {
+    var n = fold(name), w = n.split(" ").length;
+    var hit = secs.filter(function (s) { return fold(s.name) === n; });
+    return hit.length ? hit.slice(0, 1) : secs.filter(function (s) { return fold(s.name).split(" ").slice(0, w).join(" ") === n; });
+  }
+  function plain(lines, q) { return { sources: [], prompt: [].concat(lines).join("\n") + "\n\nQUESTION: " + q }; }
+
+  function answer(doc, x, q) {
+    var b = x.f.book, title = trim(doc.title || x.f.title), secs = (doc.sections || []).filter(function (s) { return s && s.name; });
+    var path = doc.path || x.f.path, pt = title, text, outline = "", sec = null, LB = W().library, detail = false, map = {};
+    if (x.sec) {
+      var m = sectionOf(secs, x.sec), names = (m.length ? m : secs.filter(function (s) { return s.level < 4; }).slice(0, 40)).map(function (s) { return trim(s.name); });
+      if (m.length !== 1) return plain([m.length ? "More than one section of the article " + qt(title) + " begins with " + qt(x.sec) + ":" :
+        "The article " + qt(title) + " has no section named " + qt(x.sec) + "." + (names.length ? " Its sections:" : " It has no sections.")].concat(dash(names), HOW, ELSE), q);
+      sec = m[0]; pt = title + " / " + trim(sec.name);
+      text = cut(sec.text, 2400) || "This section has no text of its own.";
+    } else {
+      text = cut(doc.lead, 1200) || "This article has no text before its first section.";
+      outline = outlineText(doc);
+      (doc.links || []).forEach(function (l) { var k = l && fold(l.title); if (k && l.path && !map[k]) map[k] = l.path; });
+      last = { book: b.id, map: map };
+    }
+    try { detail = !!LB.wantsDetail(q); } catch (e) { detail = false; }
+    var out = ["LIBRARY: " + (sec ? "one section of an article" : "the opening of an article") + " from the offline encyclopedia", "", "[1] " + pt, text, ""];
+    if (outline) out.push(outline, "");
+    out = out.concat(detail ? "Answer the QUESTION in detail from passage [1]. Put [1] at the end of each sentence that uses it." :
+      ["Answer the QUESTION using only passage [1]. Reply with:", "ANSWER: <short answer, with [1] after each fact>"],
+      "QUOTE [1]: <one sentence copied exactly from passage 1>", HOW, "If none of this answers it, reply exactly: ANSWER: Not in my library.");
+    var r = plain(out, q);
+    r.sources = [{ n: 1, title: pt, book: b.id, bookTitle: b.title, path: path, text: text,
+      url: W().libraryLocal.endpoint + "content/" + b.id + "/" + String(path).split("/").map(encodeURIComponent).join("/") }];
+    r.detail = detail; r.how = "article";
+    return r;
+  }
+  function run(arg, question) {
+    var a = trim(arg), q = String(question == null ? "" : question);
+    return resolve(a).then(function (x) {
+      if (!x) return suggest(a).then(function (s) {
+        return plain(["The offline library has no article titled " + qt(a) + (s.length ? ". These titles begin with those words:" : ", and no title begins with those words.")]
+          .concat(dash(s), s.length ? "To read one, reply with ARTICLE: and its title as written above. " + ELSE :
+            "Reply LOOKUP: and a few search words to search the library, or answer the QUESTION as you can."), q);
+      });
+      return Promise.resolve().then(function () { return W().libraryDoc.get(x.f.book.id, x.f.path); }).then(function (doc) { return answer(doc, x, q); }, function () {
+        return plain("Lantern found the article " + qt(x.f.title || a) + " but could not read it. Answer the QUESTION as you can.", q);
+      });
+    }).then(null, function () { return plain("Lantern could not read the offline library just now. Answer the QUESTION as you can.", q); });
+  }
+
+  var cmd = { id: "article", verb: "ARTICLE", desc: "read on in an article of the offline library",
+    test: function (reply) { return active() ? argOf(reply) : null; },
+    run: run };
+  try { Object.defineProperty(cmd, "usage", { enumerable: true, get: function () { return active() ? "ARTICLE: <title>  (or <title> / <section>)" : ""; } }); }
+  catch (e) { cmd.usage = ""; }
+  var CMDS = L.chatCommands = L.chatCommands || [], SYS = L.chatSystem = L.chatSystem || [];
+  if (!CMDS.some(function (c) { return c && c.id === "article"; })) CMDS.push(cmd);
+  SYS.push(function () { return active() ? "To read on in an article of the offline library, reply ARTICLE: and its title, or the title, a slash and a section name." : ""; });
+  // A9: a line under a lookup that found passages
+  var prev = L.assistLookup;
+  if (typeof prev === "function") L.assistLookup = function () {
+    if (!active()) return prev.apply(this, arguments);
+    return Promise.resolve(prev.apply(this, arguments)).then(function (lk) {
+      if (!lk || typeof lk.prompt !== "string" || !lk.sources || !lk.sources.length) return lk;
+      var ls = lk.prompt.split("\n"), k = ls.length - 1, out = {}, f;
+      if (ls.indexOf(UNDER) >= 0) return lk;
+      while (k >= 0 && ls[k] === "") k--;
+      ls.splice(k >= 0 && /^QUESTION: /.test(ls[k]) ? k : ls.length, 0, UNDER);
+      for (f in lk) out[f] = lk[f];
+      out.prompt = ls.join("\n");
+      return out;
+    });
+  };
+  L.libraryReadOn = { active: active, command: cmd, outlineText: outlineText, run: run };
+})();
+// MODULE: LIBRARY_LOCAL_READON - END
 
 // MODULE: ENGINE_SWITCH - START
 // Depends: AI_APP, STARTER_TEXT, ENGINE_ONE
