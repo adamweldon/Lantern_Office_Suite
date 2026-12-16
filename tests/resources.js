@@ -67,7 +67,7 @@ function makeLlm(st, getL) {
     ready: true,
     state: function () { counts.state++; return JSON.parse(JSON.stringify(state)); },
     onChange: function (fn) { counts.onChange++; fns.push(fn); },
-    folders: { supported: function () { counts.folders++; return false; }, list: function () { counts.folders++; return Promise.resolve([]); },
+    folders: { supported: function () { counts.folders++; return false; }, list: function () { counts.foldersList = (counts.foldersList || 0) + 1; return Promise.resolve([]); },   // (1.24.59) counted apart: see others()
       add: function () { counts.folders++; return Promise.resolve(0); }, forget: function () { counts.folders++; return Promise.resolve(); } },
     check: rec("check", null), use: rec("use"), loadFiles: rec("loadFiles"), contexts: function () { counts.contexts++; return []; },
     setContext: rec("setContext"),
@@ -85,7 +85,10 @@ function makeLlm(st, getL) {
   return { llm: llm, spec: spec, counts: counts, state: state, fns: fns, atUnload: atUnload, H: H,
     fire: function () { fns.slice().forEach(function (f) { try { f(); } catch (e) {} }); } };
 }
-function others(c) { var o = {}, k; for (k in c) if (k !== "state") o[k] = c[k]; return J(o); }   // every count but state()
+// (1.24.59) and but folders.list(): LIBRARY_LOCAL_FILES looks once, a tenth of a second after the page opens, at which model folders are
+// already granted (it reads; it asks nothing, adds nothing, forgets nothing), and that look fell between this test's two counts.
+// folders.supported(), add() and forget() are still counted: a module that called those here would still fail.
+function others(c) { var o = {}, k; for (k in c) if (k !== "state" && k !== "foldersList") o[k] = c[k]; return J(o); }   // every count but state() and folders.list()
 function makeGpu(infos) {   // a stand-in navigator.gpu: requestAdapter answers by powerPreference
   var asked = [];
   return { asked: asked, gpu: {

@@ -45,6 +45,9 @@ function moduleText(name) {
 }
 var MOD = moduleText(NAME);
 if (!MOD) { console.log(NAME + " is missing from " + SRC + ": LIBRARY VIEW CHECKS FAILED"); process.exit(1); }
+// round2.md m8: LIBRARY_LOCAL_CLEAN (before LIBRARY_LOCAL_VIEW) makes the article's nodes; without it the view shows plain text.
+var CLEAN = moduleText("LIBRARY_LOCAL_CLEAN");
+if (!CLEAN) { console.log("LIBRARY_LOCAL_CLEAN is missing from " + SRC + ": LIBRARY VIEW CHECKS FAILED"); process.exit(1); }
 var CORE = (function () { var a = SOURCE.indexOf("Lantern.el = function"), b = SOURCE.indexOf("// download(name", a); return a < 0 || b < 0 ? "" : SOURCE.slice(a, b); })();
 var ES6 = /=>|\blet\s+[A-Za-z_$][\w$]*\s*[=;,]|\bconst\s+[A-Za-z_$][\w$]*\s*=|`|\basync\s+function|\bawait\s|\bclass\s+[A-Z]/;
 
@@ -83,7 +86,7 @@ doc("Dir/Sub page", "Sub page", "<p>A page in a folder.</p><p><a href=\x22../Oth
 doc("AC/DC_(band)", "AC/DC (band)", "<p>A band.</p>");
 
 function page(o) {
-  o = o || {};
+  o = o || {};   // o.noClean: load LIBRARY_LOCAL_VIEW without LIBRARY_LOCAL_CLEAN (round2.md m8)
   var vc = new jsdom.VirtualConsole(), errs = [];
   vc.on("jsdomError", function (e) { if (!/Not implemented|Could not parse CSS/.test(String(e.message))) errs.push(String(e.message).slice(0, 300)); });
   var dom = new jsdom.JSDOM("<!DOCTYPE html><html><head></head><body><button id=\x22opener\x22>Read</button><p id=\x22links\x22></p></body></html>",
@@ -110,6 +113,7 @@ function page(o) {
       href.split("/").forEach(function (s) { if (s === "..") base.pop(); else if (s !== "." && s !== "") base.push(s); });
       try { return base.map(decodeURIComponent).join("/"); } catch (e) { return null; }
     } };
+  if (!o.noClean) { try { w.eval(CLEAN); } catch (e) { errs.push("LIBRARY_LOCAL_CLEAN threw at load: " + e.message); } }   // round2.md m8: CLEAN before VIEW
   try { w.eval(MOD); } catch (e) { errs.push("module threw at load: " + e.message); }
   P.V = w.Lantern.libraryView;
   return P;
@@ -162,6 +166,10 @@ function dangers(root, nodesMode) {
   ok("0b. the module's text is ASCII only (escapes for anything else) and has no arrow function, let, const or template literal",
     !/[^\x00-\x7e]/.test(MOD) && !ES6.test(MOD.replace(/\/\/[^\n]*/g, "")), (MOD.match(/[^\x00-\x7e]/) || MOD.replace(/\/\/[^\n]*/g, "").match(ES6) || [""])[0]);
   ok("0c. under 10,000 characters", MOD.length < 10000, MOD.length);
+  // round2.md (head): each module, the new sibling LIBRARY_LOCAL_CLEAN too, stays under 10,000 characters, ASCII, ES5
+  ok("0b2. LIBRARY_LOCAL_CLEAN is ASCII only and has no arrow function, let, const or template literal",
+    !/[^\x00-\x7e]/.test(CLEAN) && !ES6.test(CLEAN.replace(/\/\/[^\n]*/g, "")), (CLEAN.match(/[^\x00-\x7e]/) || CLEAN.replace(/\/\/[^\n]*/g, "").match(ES6) || [""])[0]);
+  ok("0c2. LIBRARY_LOCAL_CLEAN under 10,000 characters", CLEAN.length < 10000, CLEAN.length);
   ok("0d. before anything is opened: isOpen() false, current() null, no view shown", V.isOpen() === false && V.current() === null && !shown(S), { isOpen: V.isOpen(), current: V.current() });
 
   // ---- 1. open
@@ -282,6 +290,19 @@ function dangers(root, nodesMode) {
   var r6 = w2.Lantern.libraryView ? await within(w2.Lantern.libraryView.open("b", "P"), 2000) : { v: false };
   w2.document.getElementById("x").dispatchEvent(new w2.MouseEvent("click", { bubbles: true, cancelable: true })); await sleep(40);
   ok("6. without Lantern.libraryDoc: open resolves false and a click on a link throws nothing", r6.v === false && !errs2.length, { r: r6, errs: errs2 });
+
+  // ---- 6b. round2.md m8 (LIBRARY_LOCAL_CLEAN split out; "without it the view falls back to plain text"): the view alone
+  var N = page({ noClean: true });
+  var r6b = N.V ? await within(N.V.open(BOOK, "Main_article"), 2000) : { v: false }; await sleep(50);
+  var nv = view(N), nf = frame(N), nd = nf ? srcdocDoc(N) : null;
+  var els6b = [nv, nd].filter(Boolean).reduce(function (acc, root) { return acc.concat(Array.prototype.slice.call(root.querySelectorAll("script,img,form,iframe,object,link,style,base,meta"))
+    .filter(function (e) { return !(e.tagName === "IFRAME" && e === nf); })
+    .map(function (e) { return e.tagName; })); }, []);
+  var onAttr = [nv, nd].filter(Boolean).some(function (root) { return Array.prototype.slice.call(root.querySelectorAll("*")).some(function (e) { return Array.prototype.slice.call(e.attributes).some(function (a) { return /^on/i.test(a.name); }); }); });
+  ok("6b. without LIBRARY_LOCAL_CLEAN an article with <script> and <img onerror> is shown as plain text: its words are there, no element of it is in the DOM, nothing ran",
+    r6b.v === true && !!nv && allText(N).indexOf("Lead text Alpha.") >= 0 && !els6b.length && !onAttr && N.w.__ran === undefined && !N.errs.length,
+    { r: r6b, els: els6b, on: onAttr, ran: N.w.__ran, errs: N.errs.slice(0, 2), text: nv && ownText(N).slice(0, 200) });
+  if (N.V) N.V.close();
 
   ok("7. no error was thrown in the page", !S.errs.length, S.errs.slice(0, 4));
   await sleep(30);

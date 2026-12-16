@@ -81,7 +81,7 @@ def run_mode(pw, mode):
     pg.goto(url)
     if not wait_js("!!(window.Lantern && Lantern.library && Lantern.aiPanels)", 60000, "the page boots"):
         b.close(); return
-    missing = ev("""() => ['libraryLocal', 'libraryFiles', 'libraryDoc', 'libraryView', 'libraryReadOn', 'zim', 'zimSource']
+    missing = ev("""() => ['libraryLocal', 'libraryFiles', 'libraryDoc', 'libraryView', 'zim', 'zimSource']
         .filter(k => !window.Lantern[k])""")
     panel_there = ev("() => (Lantern.aiPanels || []).some(p => p && p.id === 'library-files')")
     if not check("the reader is built into the page (Lantern.libraryLocal, libraryFiles, libraryDoc, libraryView, libraryReadOn, zim, zimSource; aiPanels library-files)",
@@ -211,36 +211,10 @@ def run_mode(pw, mode):
         closed = False
     check("Escape closes the view", closed)
 
-    # ---- reading on (C9)
-    act = ev("() => Lantern.libraryReadOn.active()")
-    check("libraryReadOn.active() while the reader answers", act is True, act)
-    r = ev("() => Lantern.libraryReadOn.run('Mount Everest', 'How tall is Mount Everest?').then(x => JSON.stringify(x))")
-    check("ARTICLE: Mount Everest (run directly) gives the article: its title and lead, and the question again",
-          bool(r) and "Mount Everest" in r and "8,849" in r and "How tall is Mount Everest?" in r, (r or "")[:500])
-    r = ev("() => Lantern.libraryReadOn.run('Albedo', 'What is albedo?').then(x => JSON.stringify(x))")
-    check("ARTICLE: Albedo (run directly) gives a block with \"Its sections:\" and the section names (Mount Everest has none in the fixture)",
-          bool(r) and "Its sections:" in r and "Snow and ice" in r and "Clouds" in r, (r or "")[:500])
-    if mode == "served":
-        ev("() => { if (Lantern.ai && Lantern.ai.setChoice) Lantern.ai.setChoice('server'); location.hash = 'chat'; }")
-        pg.wait_for_timeout(500)
-        n0 = len(calls)
-        replies[:] = ["ARTICLE: Albedo", "ANSWER: Albedo is the share of sunlight a surface reflects."]
-        try:
-            pg.locator("input[aria-label='Message']").fill("What is albedo?")
-            pg.locator("button", has_text="Send").first.click()
-            for _ in range(200):
-                if len(calls) - n0 >= 2: break
-                pg.wait_for_timeout(100)
-        except Exception as e:
-            check("Chat's message box and Send button", False, str(e)[:200])
-        def last(c):
-            m = (c.get("messages") or [{}])[-1].get("content")
-            return m if isinstance(m, str) else json.dumps(m)
-        sent = [last(c) for c in calls[n0:]]
-        check("Chat: the model's ARTICLE: Albedo is run and the block with \"Its sections:\" goes back to it", len(sent) >= 2 and any("Its sections:" in s and "Snow and ice" in s for s in sent[1:]),
-              [s[:300] for s in sent])
-    else:
-        print("SKIP  Chat with a scripted model: a file page has no model server to stand in for (run directly above)")
+    # ---- reading on (C9): NOT IN 1.24.59. The AI's ARTICLE: line was built, three reviews each found a wrong opening, and
+    # the lead took its three modules out (agent/orders/2026-12-15-reader/taken-out/). So the page must NOT offer it.
+    check("the AI's ARTICLE: line is not in this version (no Lantern.libraryReadOn, no chatCommands entry named ARTICLE)",
+          ev("() => !Lantern.libraryReadOn && !(Lantern.chatCommands || []).some(c => c && /ARTICLE/i.test(String(c.verb || c.id || '')))"))
 
     # ---- what went out, and what went wrong
     def allowed(u):

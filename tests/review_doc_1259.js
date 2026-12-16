@@ -4,9 +4,11 @@
 //
 // Usage: node tests/review_doc_1259.js [src/lantern.inner.html]   (or LANTERN_SRC=...)
 //
-// Each article in cases.json carries two expectations:
-//   contract -- what C7 and its decisions give, as the reviewer reads them (the reading is below). A difference
-//               between the module and this is a class (A) finding: a FAIL.
+// Each article in cases.json carries two expectations (three where the lead changed the contract):
+//   contract -- what C7 and its decisions give, as the reviewer reads them (the reading is below).
+//   m6       -- present only where it differs from contract: what the CHANGED contract gives (round2.md, part "m6",
+//               agent/orders/2026-12-15-reader/round2.md). The module must give m6 where it is present, else
+//               contract; a difference is a FAIL (class (A), or a class (B) that m6 decided the other way).
 //   human    -- what a careful person reading the page would call its lead, sections and links. Where the contract
 //               itself gives something else, the module is right by the contract and the difference is recorded as
 //               a class (B) finding: printed and counted, never a FAIL. A check that the module gives the contract's
@@ -17,7 +19,22 @@
 //   - R4 "every <h2>, <h3> and <h4> inside the root ... in document order": a heading inside a list item (an iFixit
 //     step) is a section too.
 //   - R6 "the document's <title>": the HTML title element; an inline SVG's <title> (an icon's) is not it.
-// The hrefs: 1,982 rows [from, href, contract, human, kind]; the module's resolve() must give "contract".
+// m6 (the lead's change, 2026-12-15), in short; where the reviewer's "human" and m6 differ in a detail, m6 holds:
+//   - every li a line, a nested list's items too; pre and dd are lines (a dd inside a list item too: m6 says dd is a
+//     line, so wiktionary's example sentence is a line of its own, where the reviewer had it joined with a space);
+//     a br and a block boundary are a space (in a heading's name too: the unclosed h2 is "Parts Part text One Two",
+//     the one text rule for all words); an h2-h4 inside a list item or a table cell is a section -- its table text
+//     stays left out (tables are), so the layout table's section has text "" where the reviewer wanted its paragraph.
+//   - left out of text AND links: tables, script, style, noscript, sup.reference, reference lists, .navbox,
+//     [role=navigation], nav, header, footer, .toc, .mw-editsection, .noprint, the annotation of .mwe-math-element.
+//     So an infobox's links go too (the reviewer's person kept them: recorded as (B), m6 keeps infoboxes out).
+//   - title: the <title> in the head only (title/in-body's <title> sits in the body: the path, where a person and
+//     document.title say "Real Title"; m6 holds, recorded as (B)).
+//   - each link once for every name; resolve: trim the ends and take out tabs and newlines; null only for a KNOWN
+//     scheme (any case) and "//" (and "/", unchanged); "Category:Rivers", "Help:IPA", "urn:isbn:123" are paths (the
+//     reviewer's person called them null: recorded as (B)); "../A/T" and "../C/T" from the top are T.
+// The hrefs: 1,982 rows [from, href, contract, human, kind]; the module's resolve() must give hrefs.m6[row] where
+// it is present, else "contract".
 // Hostile inputs are made here: a 5 MB article, 50,000 links, lists nested 300 deep, scripts and handlers.
 "use strict";
 var JSDOM = require("jsdom").JSDOM, VirtualConsole = require("jsdom").VirtualConsole;
@@ -62,6 +79,14 @@ function firstDiff(a, b) {
 // what kind of (B) a human/contract difference is, from what the two say
 function bKind(field, c, h, art) {
   var cs = JSON.stringify(c), hs = JSON.stringify(h);
+  // what m6 left as (B) (the lead decided these; recorded, not failed)
+  if (art.m6) {
+    if (field === "links" && c.length < h.length && c.every(function (l) { return hs.indexOf(JSON.stringify(l.path)) >= 0; })) return "m6: an infobox's links left out with the infobox (tables are left out of links)";
+    if (art.B.indexOf("dd-glued") >= 0) return "m6: a dd inside a list item is a line of its own (the reviewer joined it with a space)";
+    if (art.B.indexOf("table-heading-lost") >= 0) return "m6: a heading in a table cell is a section, its table text stays left out (text \"\")";
+    if (field === "title") return "m6: the <title> in the head only (a <title> in the body is not read)";
+    if (field === "sections" && /Part text One Two/.test(cs)) return "m6: an unclosed h2 holds its paragraph and list: its name has their words";
+  }
   if (/\{\\\\displaystyle/.test(cs)) return "math: the TeX annotation (hidden) is read as words";
   if (/citation needed/.test(cs)) return "[citation needed] tag read as words / listed as a link";
   if (/\[edit\]/.test(cs) && /"Contents"/.test(cs)) return "section names carry [edit], and an old table of contents (div.toc without role) is a section";
@@ -101,28 +126,40 @@ function bKind(field, c, h, art) {
     var d = r.v;
     ok(a.id + ": one request to raw/<book>/content/<P>, ms 10000", asked.length === 1 && asked[0].url === addr(a.book, a.path) && asked[0].ms === 10000, asked);
     ok(a.id + ": book, path and html as given", d.book === a.book && d.path === a.path && d.html === a.html);
-    var got = strip(d), diff = firstDiff(got, a.contract);
-    ok(a.id + ": as C7 says" + (a.note ? " (" + a.note + ")" : ""), !diff, diff);
-    if (diff) noteA(diff.field.replace(/\[\d+\]/, ""), { id: a.id, diff: diff });
-    var hd = firstDiff(a.contract, a.human);
+    var want = a.m6 || a.contract, got = strip(d), diff = firstDiff(got, want);
+    ok(a.id + ": as C7 " + (a.m6 ? "changed by m6 " : "") + "says" + (a.note ? " (" + a.note + ")" : ""), !diff, diff);
+    if (diff) noteA((a.m6 ? "m6: " : "") + diff.field.replace(/\[\d+\]/, ""), { id: a.id, diff: diff });
+    var hd = firstDiff(want, a.human);
     if (!hd) nHumanSame++;
     else {
       // record every field where the contract and a person differ
-      ["title", "lead"].forEach(function (f) { if (a.contract[f] !== a.human[f]) noteB(bKind(f, a.contract[f], a.human[f], a), { id: a.id, field: f, contract: a.contract[f], person: a.human[f] }); });
-      if (!eq(a.contract.sections, a.human.sections)) noteB(bKind("sections", a.contract.sections, a.human.sections, a), { id: a.id, field: "sections", first: firstDiff({ title: "", lead: "", sections: a.contract.sections, links: [] }, { title: "", lead: "", sections: a.human.sections, links: [] }) });
-      if (!eq(a.contract.links, a.human.links)) noteB(bKind("links", a.contract.links, a.human.links, a), { id: a.id, field: "links", first: firstDiff({ title: "", lead: "", sections: [], links: a.contract.links }, { title: "", lead: "", sections: [], links: a.human.links }) });
+      ["title", "lead"].forEach(function (f) { if (want[f] !== a.human[f]) noteB(bKind(f, want[f], a.human[f], a), { id: a.id, field: f, contract: want[f], person: a.human[f] }); });
+      if (!eq(want.sections, a.human.sections)) noteB(bKind("sections", want.sections, a.human.sections, a), { id: a.id, field: "sections", first: firstDiff({ title: "", lead: "", sections: want.sections, links: [] }, { title: "", lead: "", sections: a.human.sections, links: [] }) });
+      if (!eq(want.links, a.human.links)) noteB(bKind("links", want.links, a.human.links, a), { id: a.id, field: "links", first: firstDiff({ title: "", lead: "", sections: [], links: want.links }, { title: "", lead: "", sections: [], links: a.human.links }) });
     }
   }
   console.log("articles: " + arts.length + "; the contract and a person agree on " + nHumanSame);
 
   // ---------------------------------------------------------------- the hrefs
   var H = CASES.hrefs, wrong = 0, bh = {};
-  H.rows.forEach(function (row) {
+  H.rows.forEach(function (row, ri) {
     var from = H.froms[row[0]], got = LD.resolve("b", from, row[1]);
-    if (got !== row[2]) { wrong++; if (wrong <= 8) console.log("FAIL resolve(" + JSON.stringify(from) + ", " + JSON.stringify(row[1]) + ") = " + JSON.stringify(got) + ", C7: " + JSON.stringify(row[2])); noteA("resolve", { from: from, href: row[1], got: got, want: row[2] }); }
-    if (row[2] !== row[3]) { bh[row[4]] = (bh[row[4]] || 0) + 1; noteB("resolve: " + row[4], { from: from, href: row[1], contract: row[2], person: row[3] }); }
+    var m6 = H.m6 && Object.prototype.hasOwnProperty.call(H.m6, String(ri)), want = m6 ? H.m6[ri] : row[2];
+    if (got !== want) { wrong++; if (wrong <= 8) console.log("FAIL resolve(" + JSON.stringify(from) + ", " + JSON.stringify(row[1]) + ") = " + JSON.stringify(got) + ", " + (m6 ? "m6" : "C7") + ": " + JSON.stringify(want)); noteA((m6 ? "m6: " : "") + "resolve", { from: from, href: row[1], got: got, want: want }); }
+    if (want !== row[3]) { bh[row[4]] = (bh[row[4]] || 0) + 1; noteB("resolve: " + row[4] + (m6 ? " (m6: a name with a colon that is no known scheme is a path)" : ""), { from: from, href: row[1], contract: want, person: row[3] }); }
   });
-  ok("resolve gives C7's path for all " + H.rows.length + " hrefs", wrong === 0, wrong + " wrong");
+  ok("resolve gives C7's path (m6's where it changed it) for all " + H.rows.length + " hrefs", wrong === 0, wrong + " wrong");
+  // m6's own words, beyond the rows: every known scheme in any case, "//", and the old namespaces from the top
+  var m6r = [["Mount_Everest", "VIEW-SOURCE:x", null], ["Mount_Everest", "Magnet:?xt=1", null], ["Mount_Everest", "sms:1", null], ["Mount_Everest", "Wss://h/x", null],
+    ["Mount_Everest", "news:x", null], ["Mount_Everest", "ws://h", null], ["Mount_Everest", "  //example.org/x ", null], ["Mount_Everest", "../C/Lake_Baikal", "Lake_Baikal"],
+    ["AC/DC", "../../C/Caf%C3%A9_de_Flore#x", "Caf\u00e9_de_Flore"], ["Mount_Everest", "../A/Fate/stay_night", "Fate/stay_night"], ["Mount_Everest", "../I/pic.png", null],
+    ["Mount_Everest", "../-/style.css", null], ["Mount_Everest", "../../A/X", null], ["Mount_Everest", "../a/X", null], ["Mount_Everest", "../A/", null],
+    ["Topic/Sub/Page", "../../../A/X", "X"], ["Mount_Everest", "Re:Zero\n", "Re:Zero"], ["Mount_Everest", "\t ./Mount_Everest", "Mount_Everest"]];
+  m6r.forEach(function (c) {
+    var got; try { got = LD.resolve("b", c[0], c[1]); } catch (e) { got = "threw " + e.message; }
+    ok("m6: resolve(" + JSON.stringify(c[0]) + ", " + JSON.stringify(c[1]) + ") is " + JSON.stringify(c[2]), got === c[2], got);
+    if (got !== c[2]) noteA("m6: resolve", { from: c[0], href: c[1], got: got, want: c[2] });
+  });
   ok("resolve(book, from, null/undefined) is null and never throws", LD.resolve("b", "X", null) === null && LD.resolve("b", "X", undefined) === null);
 
   // ---------------------------------------------------------------- hostile and large

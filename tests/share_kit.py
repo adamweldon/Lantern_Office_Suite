@@ -129,9 +129,17 @@ BASE_BIN = bin_with(["xdg-open", "open", "hostname"])
 
 # --- the scripts: as now, and as in git -------------------------------------------------------------------------------
 NEW_SH = open(os.path.join(KIT, "start-lantern.sh"), "rb").read()
-try: OLD_SH = subprocess.run(["git", "-C", ROOT, "show", "HEAD:kit/start-lantern.sh"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30).stdout
+# (1.24.59, the lead) "As in git" meant HEAD, which was 1.24.57 only until 1.24.58 was committed: from then on the scripts
+# were compared with themselves, and part F (what changed since) failed on every later version. The scripts before share
+# mode are those of lantern-1.24.57: that branch is asked first (fetch it, as the replays' branches are), then HEAD.
+def _git_old(path):
+    for ref in ("lantern-1.24.57", "origin/lantern-1.24.57", "HEAD"):
+        r = subprocess.run(["git", "-C", ROOT, "show", ref + ":" + path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+        if r.returncode == 0 and r.stdout: return r.stdout
+    return b""
+try: OLD_SH = _git_old("kit/start-lantern.sh")
 except Exception: OLD_SH = b""
-try: OLD_BAT = subprocess.run(["git", "-C", ROOT, "show", "HEAD:kit/start-lantern.bat"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30).stdout
+try: OLD_BAT = _git_old("kit/start-lantern.bat")
 except Exception: OLD_BAT = b""
 NEW_BAT = open(os.path.join(KIT, "start-lantern.bat"), "rb").read()
 

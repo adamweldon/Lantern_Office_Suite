@@ -1,0 +1,349 @@
+// Taken out of 1.24.59 by the lead on 2026-12-16 after three reviews each found a wrong opening (agent/orders/2026-12-15-reader/round3.md and the report).
+// The three modules as they stood after round 3, for the next try to start from. Not part of Lantern.
+
+// MODULE: LIBRARY_LOCAL_READON_SAY - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.libraryReadOnSay: the texts the ARTICLE: line sends back (moved out of LIBRARY_LOCAL_READON)
+// m9, n9: what LIBRARY_LOCAL_READON reads at call time, feature-detected. The reading of the line is
+// LIBRARY_LOCAL_READON_LINE's (round3.md, R1 to R5); here are the sentences when nothing is opened (R6) and the rest:
+//   say(kind, d) -> the lines for one case, each true for it, the line to write said in words, never filled:
+//     near {title, names}: an exact title begins the argument and the rest names one of its sections;
+//     nosec {title, name, names, many}: the title is there and the section is not (or several begin so);
+//     amb {titles}: titles that differ only in capitals, none written as the argument;
+//     both {title, of, sec}: a title and a section of the outline above have that name;
+//     sentence {title}: an exact title and a verb after it; none {arg, titles}: no title (up to 5 that begin so);
+//   short(before) -> true when a full stop ends an initial or a known short form (e.g., Mt., U.S.), not a sentence;
+//   name(s) -> a listed name on one line, cut at 80 characters with three dots;
+//   note(title, section) -> what Chat tells the person Lantern read (not the model's words);
+//   watch(cmd, on) -> sync(): the entry is in Lantern.chatCommands exactly while on() (SUITE_INDEX keeps its
+//     list while the count of chatCommands holds), moved on Lantern.library and Lantern.libraryLocal onChange.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var HOW = "To read on, reply with ARTICLE: and the title of a linked article, or this title, a slash and the name of a section.";
+  var SECS = "To read one of its sections, reply with ARTICLE:, the title, a space, a slash, a space and the section's name as listed.";
+  function trim(s) { return String(s == null ? "" : s).trim(); }
+  function q(s) { return "\u201c" + s + "\u201d"; }
+  function short(before) { return /(^|[\s\x28])([A-Z]|e\.g|i\.e|etc|vs|Mt|St|Dr|Mrs?|Ms|No|U\.S|U\.K)$/.test(before); }
+  function name(s) { s = trim(String(s).replace(/\s+/g, " ")); return s.length > 80 ? s.slice(0, 80) + "..." : s; }
+  function list(a) { return (a || []).map(function (x) { return "- " + name(x); }); }
+  function say(k, d) {
+    d = d || {};
+    if (k === "near") return ["The library has the article " + q(d.title) + ". " + SECS].concat(d.names.length ? "Its sections:" : [], list(d.names),
+      "To read its opening, reply with ARTICLE: and the title alone.");
+    if (k === "nosec") return [d.many ? "More than one section of the article " + q(d.title) + " begins with " + q(name(d.name)) + ":" :
+      (d.name ? "The article " + q(d.title) + " has no section named " + q(name(d.name)) + "." : "That line names no section of the article " + q(d.title) + " after the slash.") + (d.names.length ? " Its sections:" : " It has no sections.")].concat(list(d.names), HOW);
+    if (k === "amb") return ["The library has more than one article with that title, written with other capitals:"].concat(list(d.titles),
+      "To read one, reply with ARTICLE: and its title written exactly as listed.");
+    if (k === "both") return ["Two things in the library have that name: the article " + q(d.title) + ", and the section " + q(name(d.sec)) + " of the article " + q(d.of) + ", whose outline is above.",
+      "To read the article, reply with ARTICLE: and its title alone. To read the section, reply with ARTICLE:, the title of the article above, a space, a slash, a space and the section's name as listed."];
+    if (k === "sentence") return ["Lantern read that ARTICLE: line as a sentence about the article " + q(d.title) + " and opened nothing. To read the article, reply with ARTICLE: and its title alone."];
+    if (k === "none") return ["The offline library has no article titled " + q(d.arg) + (d.titles.length ? ". These titles begin with those words:" : ", and no title begins with those words.")]
+      .concat(d.titles.map(function (t) { return "- " + t; }), d.titles.length ? "To read one, reply with ARTICLE: and its title as written above." :
+        "Reply LOOKUP: and a few search words to search the library.");
+    return [];
+  }
+  function note(title, sec) {
+    return "For the AI\x27s ARTICLE line, Lantern read " + (sec ? "the section \u201c" + sec + "\u201d of " : "") + "\u201c" + title + "\u201d in the offline library and sent it to the AI\u2026";
+  }
+  function watch(cmd, on) {
+    var L = window.Lantern, cs = L.chatCommands || [], after = cs[cs.indexOf(cmd) - 1];
+    function sync() {
+      var C = window.Lantern.chatCommands, k, j;
+      if (!C || typeof C.indexOf !== "function") return;
+      k = C.indexOf(cmd);
+      if (!on()) { if (k >= 0) C.splice(k, 1); return; }
+      if (k < 0 && !C.some(function (c) { return c && c.id === cmd.id; })) { j = after ? C.indexOf(after) : -1; C.splice(j >= 0 ? j + 1 : C.length, 0, cmd); }
+    }
+    [L.library, L.libraryLocal].forEach(function (o) { if (o && typeof o.onChange === "function") o.onChange(function () { sync(); }); });
+    sync();
+    return sync;
+  }
+  window.Lantern.libraryReadOnSay = { say: say, short: short, name: name, note: note, watch: watch, how: HOW };
+})();
+// MODULE: LIBRARY_LOCAL_READON_SAY - END
+
+// MODULE: LIBRARY_LOCAL_READON_LINE - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.libraryReadOnLine: the ARTICLE: line read as written (round3.md, R1 to R5)
+// arg(reply) -> argument|null (R1, R2, R7); find(arg, q) -> Promise<{open|amb|both|sentence|near|nosec|none}>
+// (R3 to R6); shown(q, f, doc, links): the outline sent for q; saw(title, bookId): a title it has (R2, sync).
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var MARKS = " \t>*_\x60\x22\x27\u201c\u201d\u2018\u2019-+\u2022";
+  var known = {}, nKnown = 0, last = null;
+  var NON = { "none": 1, "n/a": 1, "na": 1, "nothing": 1, "no": 1, "yes": 1, "ok": 1, "unknown": 1, "see above": 1, "-": 1, "...": 1, "?": 1 };
+  var VOC = " a an and or of the its this as above alone written space slash listed linked article articles title titles section sections name names s ";
+  var ONE = " title titles section sections name names listed ";
+  function W() { return window.Lantern || {}; }
+  function trim(s) { return (s == null ? "" : "" + s).trim(); }
+  function norm(s) { return trim(trim(s).replace(/\s+/g, " ")); }
+  function fold(s) { return norm(trim(s).replace(/_/g, " ")).toLowerCase(); }
+  function has(list, w) { return list.indexOf(" " + w + " ") >= 0; }
+  function books() { try { return W().libraryLocal.books().filter(function (b) { return b && b.archive; }); } catch (e) { return []; } }
+  function verbAt(l) {
+    var i = 0, n = l.length, c, j;
+    while (i < n) {
+      c = l.charAt(i);
+      if (MARKS.indexOf(c) >= 0) i++;
+      else if (c >= "0" && c <= "9") { for (j = i; /[0-9]/.test(l.charAt(j)); j++) { } if (l.charAt(j) !== ".") return -1; i = j + 1; }
+      else break;
+    }
+    if (l.substr(i, 7).toUpperCase() !== "ARTICLE") return -1;
+    for (i += 7; "*_\x60".indexOf(l.charAt(i) || "x") >= 0; i++) { }
+    for (; l.charAt(i) === " " || l.charAt(i) === "\t"; i++) { }
+    if (l.charAt(i) !== ":") return -1;
+    for (i++; "*_".indexOf(l.charAt(i) || "x") >= 0; i++) { }
+    return i;
+  }
+  function strip(s) {
+    var k, p, q, m, n;
+    s = trim(s);
+    for (k = 0; k < 4; k++) {
+      n = s.length; p = 0; q = n;
+      while (p < q && "*\x60".indexOf(s.charAt(p)) >= 0) p++;
+      while (q > p && "*\x60".indexOf(s.charAt(q - 1)) >= 0) q--;
+      while (p < q - 1 && s.charAt(p) === "_" && s.charAt(q - 1) === "_") { p++; q--; }
+      s = trim(s.slice(p, q));
+      m = /^(?:\x22([^\x22]*)\x22|\x27([^\x27]*)\x27|\u201c([^\u201c\u201d]*)\u201d|\u2018([^\u2018\u2019]*)\u2019|<([^<>]*)>)$/.exec(s);
+      if (m) s = trim(m.slice(1).join(""));
+      else if (p === 0 && q === n) break;
+    }
+    return s;
+  }
+  function stop(a) { return /[^.][.?]$/.test(a) ? trim(a.slice(0, -1)) : a; }
+  function words(a) {
+    var w = a.toLowerCase().split(/[^a-z]+/).filter(function (x) { return x; });
+    if (/[0-9]/.test(a) || /[^\x00-\x7f\u2018\u2019\u201c\u201d]/.test(a) || !w.length || !w.every(function (x) { return has(VOC, x); })) return false;
+    return w.length === 1 ? has(ONE, w[0]) : w.some(function (x) { return has(ONE, x) || has(" linked slash space alone written article articles ", x); });
+  }
+  function knows(t) { var r = known["~" + fold(t)]; return !!r && books().some(function (b) { return r.indexOf(b.archive) >= 0; }); }
+  function remember(archive, t) {
+    var k = "~" + fold(t);
+    if (!t || !archive) return;
+    if (nKnown > 20000) { known = {}; nKnown = 0; }
+    if (!known[k]) { known[k] = []; nKnown++; }
+    if (known[k].indexOf(archive) < 0) known[k].push(archive);
+  }
+  function saw(t, id) { books().forEach(function (b) { if (b.id === id) remember(b.archive, trim(t)); }); }
+  function verbs(a) { var re = /\s(?:is|are|was|were|has|have|had|stands|lies|means)(?![A-Za-z0-9])/g, m, out = []; while ((m = re.exec(a))) out.push(strip(a.slice(0, m.index))); return out; }
+  function use(raw) {
+    var a = strip(raw), b = fold(a.replace(/\u2026/g, "..."));
+    if (!a || a.length > 300 || NON[b] === 1 || NON[b.replace(/[.?]$/, "")] === 1 || words(a)) return null;
+    return !knows(a) && !knows(stop(a)) && verbs(a).some(knows) ? null : a;
+  }
+  function arg(reply) {
+    var ls = String(reply == null ? "" : reply).split(/\r\n?|\n/), i, k;
+    for (i = 0; i < ls.length; i++) { k = verbAt(ls[i]); if (k >= 0) return use(ls[i].slice(k)); }
+    return null;
+  }
+  // R3
+  function title(t, C) {
+    var bs = books(), i = 0, cap;
+    t = trim(t); cap = t.charAt(0).toUpperCase() + t.slice(1);
+    if (!t) return Promise.resolve(null);
+    function next() {
+      var b = bs[i++];
+      return !b ? null : Promise.resolve().then(function () { return W().zimTitles.exact(b.archive, t); }).then(function (r) {
+        var x, ts = [];
+        r = (r || []).filter(function (d) { return d && d.path != null && d.title != null; });
+        if (!r.length) return next();
+        r.forEach(function (d) { var v = trim(d.title); remember(b.archive, v); if (ts.indexOf(v) < 0) ts.push(v); });
+        x = r.filter(function (d) { return trim(d.title) === t; })[0] || r.filter(function (d) { return trim(d.title) === cap; })[0] || (ts.length === 1 ? r[0] : null);
+        return x ? { f: { book: b, path: x.path, title: trim(x.title) } } : { amb: ts };
+      }, next);
+    }
+    return C["~" + t] || (C["~" + t] = Promise.resolve().then(next));
+  }
+  function get(f, C) {
+    var k = "@" + f.book.id + "\n" + f.path;
+    C = C || {};
+    return C[k] || (C[k] = Promise.resolve().then(function () { return W().libraryDoc.get(f.book.id, f.path); }));
+  }
+  // R4
+  function sec(doc, s) {
+    var all = ((doc && doc.sections) || []).filter(function (x) { return x && x.name; }), n = fold(s).replace(/^- /, ""), h;
+    if (!n) return null;
+    h = all.filter(function (x) { return fold(x.name) === n; });
+    if (!h.length) h = all.filter(function (x) { return (fold(x.name) + " ").indexOf(n + " ") === 0; });
+    if (!h.length && /\.\.\.$/.test(n)) h = all.filter(function (x) { var v = norm(x.name); return v.length > 80 && fold(v.slice(0, 80)) === trim(n.slice(0, -3)); });
+    return h.length === 1 ? { one: h[0] } : h.length ? { many: h } : null;
+  }
+  function first(a, f) { var i = 0; function n() { return i < a.length ? Promise.resolve(f(a[i++])).then(function (r) { return r || n(); }) : Promise.resolve(null); } return n(); }
+  function at(a, s) { var out = [], k = a.indexOf(s); while (k >= 0) { out.push(k); k = a.indexOf(s, k + 1); } return out; }
+  function pair(T, S, C, keep) {
+    return title(strip(T), C).then(function (w) {
+      if (!w || w.amb) { keep.amb = keep.amb || (w && w.amb); return null; }
+      return get(w.f, C).then(function (doc) {
+        var o = sec(doc, strip(S));
+        if (o && o.one) return { f: w.f, doc: doc, sec: o.one };
+        keep.found = keep.found || { f: w.f, doc: doc, name: strip(S), many: o && o.many };
+        return null;
+      }, function () { return null; });
+    });
+  }
+  function shown(q, f, doc, links) { last = { q: String(q), f: f, doc: doc, links: links || [] }; }
+  function find(arg0, q) {
+    var C = {}, a = strip(arg0), L = last && last.q === String(q) ? last : null, o, keep = {};
+    return title(a, C).then(function (w) {
+      if (w || stop(a) === a) return w;
+      a = stop(a);
+      return title(a, C);
+    }).then(function (w) {
+      o = L && sec(L.doc, a);
+      o = o && o.one;
+      if (w && w.amb) return { amb: w.amb };
+      if (w) return o ? { both: { f: w.f, of: L.f, sec: o } } : { open: { f: w.f } };
+      return (o && /^- /.test(a) ? title(a.slice(2), C) : Promise.resolve(null)).then(function (w2) {
+        if (w2 && w2.f) return { both: { f: w2.f, of: L.f, sec: o } };
+        return first(verbs(a), function (p) { return title(p, C).then(function (x) { return x && x.f && { sentence: x.f }; }); });
+      });
+    }).then(function (r) {
+      var cuts = at(a, " / ").reverse().map(function (k) { return [k, 3]; }).concat(at(a, "/").reverse().filter(function (k) { return a.substr(k - 1, 3) !== " / "; }).map(function (k) { return [k, 1]; }));
+      return r || first(cuts, function (c) { return pair(a.slice(0, c[0]), a.slice(c[0] + c[1]), C, keep).then(function (x) { return x && { open: x }; }); });
+    }).then(function (r) {
+      return r || (o ? { open: { f: L.f, sec: o } } : L && /\.\.\.$/.test(a) ? cut(a.slice(0, -3), L, C) : null);
+    }).then(function (r) {
+      return r || near(a, C).then(function (n) { return n ? { near: n } : keep.found ? { nosec: keep.found } : keep.amb ? { amb: keep.amb } : { none: a }; });
+    });
+  }
+  // R5
+  function cut(p, L, C) {
+    var s = fold(p), ss = ((L.doc && L.doc.sections) || []).filter(function (x) { return x && x.name && x.level < 4; }).slice(0, 40);
+    var h = L.links.map(function (t) { return { t: t }; }).concat(ss.map(function (x) { return { s: x }; })).filter(function (x) {
+      var v = norm(x.t || x.s.name); return s && v.length > 80 && fold(v).indexOf(s) === 0;
+    });
+    if (h.length !== 1) return Promise.resolve(null);
+    return h[0].s ? { open: { f: L.f, sec: h[0].s } } : title(h[0].t, C).then(function (w) { return w && w.f ? { open: { f: w.f } } : null; });
+  }
+  // R6, first case (with " - ", a spaced en or em dash)
+  function near(a, C) {
+    var c = [];
+    [" - ", " \u2013 ", " \u2014 ", ":", ",", "#", ">"].forEach(function (s) { at(a, s).forEach(function (k) { if (k > 0) c.push([a.slice(0, k), a.slice(k + s.length)]); }); });
+    if (/\x29$/.test(a)) at(a, "(").forEach(function (k) { if (k > 0) c.push([a.slice(0, k), a.slice(k + 1, -1)]); });
+    if (/^section\s/i.test(a)) at(a, " of ").forEach(function (k) { c.push([a.slice(k + 4), a.slice(8, k)]); });
+    return first(c, function (x) { return pair(x[0], x[1], C, {}); });
+  }
+  window.Lantern.libraryReadOnLine = { arg: arg, find: find, shown: shown, saw: saw, get: get };
+})();
+// MODULE: LIBRARY_LOCAL_READON_LINE - END
+
+// MODULE: LIBRARY_LOCAL_READON - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.libraryReadOn = {active, command, outlineText, run}: the AI's ARTICLE: line, only while the reader answers the library
+// C9 (agent/orders/2026-12-15-reader/spec.md), round2.md m9, round3.md n9. The line is read by
+// Lantern.libraryReadOnLine (LIBRARY_LOCAL_READON_LINE: as written, or nothing opened) and the sentences sent when
+// nothing is opened are Lantern.libraryReadOnSay's; both read at call time. Without the reader of the line nothing
+// is offered or read. No model has run on this. Assist (A.solve) does not read chatCommands: owed, not built.
+(function () {
+var L = window.Lantern;
+if (!L) return;
+var HOW = "To read on, reply with ARTICLE: and the title of a linked article, or this title, a slash and the name of a section.";
+var UNDER = "To read more of one of these articles (its opening, its sections, its links), reply with ARTICLE: and its title.";
+var ELSE = "Otherwise answer the QUESTION as you can.";
+function W() { return window.Lantern || {}; }
+function SAY(k) { var S = W().libraryReadOnSay; return S && typeof S[k] === "function" ? S[k] : null; }
+function LN() { var X = W().libraryReadOnLine; return X && typeof X.arg === "function" && typeof X.find === "function" ? X : null; }
+function trim(s) { return String(s == null ? "" : s).trim(); }
+function fold(s) { return trim(s).replace(/\s+/g, " ").toLowerCase(); }
+function nm(s) { var N = SAY("name"); return N ? N(s) : trim(s); }
+function dash(a) { return a.map(function (n) { return "- " + nm(n); }); }
+function active() { try { var LL = W().libraryLocal; return LL.books().length > 0 && !!LL.endpoint && W().library.endpoint() === LL.endpoint; } catch (e) { return false; } }
+function on() { return active() && !!LN(); }
+function books() { try { return W().libraryLocal.books().filter(function (r) { return r && r.archive; }); } catch (e) { return []; } }
+function each(f) { return books().reduce(function (p, b) { return p.then(function () { return f(b); }).then(null, function () { }); }, Promise.resolve()); }
+function cut(t, max) {
+  t = trim(t);
+  var re = /[.!?][\x22\x27\x29\u201d\u2019]*(?=\s)/g, m, b = -1, F = SAY("short");
+  if (t.length <= max) return t;
+  while ((m = re.exec(t)) && m.index + m[0].length <= max) if (m[0] !== "." || !F || !F(t.slice(0, m.index))) b = m.index + m[0].length;
+  return b >= 200 ? t.slice(0, b) : t.slice(0, max).replace(/\s+\S*$/, "") + " ...";
+}
+function shownSecs(doc) { return ((doc && doc.sections) || []).filter(function (x) { return x && x.name && x.level < 4; }).slice(0, 40); }
+function links(doc) {
+  var seen = {};
+  return ((doc && doc.links) || []).map(function (x) { return x ? trim(String(x.path || x.title || "").split("#")[0].replace(/_/g, " ").replace(/\s+/g, " ")) : ""; })
+    .filter(function (k) { var f = "~" + fold(k); return k && !seen[f] && (seen[f] = 1); }).slice(0, 30);
+}
+function outlineText(doc, max) {
+  var out = [], s = shownSecs(doc), l = links(doc);
+  if (s.length) out = ["Its sections:"].concat(s.map(function (x) { return (x.level === 3 ? "  - " : "- ") + nm(x.name); }));
+  if (l.length) out = out.concat(out.length ? [""] : [], "It links to these articles:", dash(l));
+  var t = out.join("\n");
+  return max > 0 && t.length > max ? t.slice(0, Math.max(0, t.lastIndexOf("\n", max))) : t;
+}
+function suggest(term) {
+  var out = [], seen = {}, ft = fold(term);
+  return each(function (b) {
+    return out.length < 5 && W().zimTitles.suggest(b.archive, term, 5).then(function (r) {
+      (r || []).forEach(function (d) { var t = d && trim(d.title), f = fold(t); if (t && f.indexOf(ft) === 0 && !seen["~" + f] && out.length < 5) { seen["~" + f] = 1; out.push(t); } });
+    });
+  }).then(function () { return out; });
+}
+function plain(lines, q) { return { sources: [], prompt: [].concat(lines).join("\n") + "\n\nQUESTION: " + q }; }
+function said(k, d, q) { var S = SAY("say"), ls = S ? S(k, d) : []; return plain((ls.length ? ls : ["Lantern opened nothing for that ARTICLE: line."]).concat(ELSE), q); }
+function answer(doc, f, sec, q, X) {
+  var b = f.book, title = trim(doc.title || f.title), path = doc.path || f.path, pt = title, text, outline = "", N = SAY("note"), detail = false, r;
+  if (sec) { pt = title + " / " + nm(sec.name); text = cut(sec.text, 2400) || "This section has no text of its own."; }
+  else {
+    text = cut(doc.lead, 1200) || "This article has no text before its first section.";
+    outline = outlineText(doc);
+    if (typeof X.shown === "function") X.shown(q, { book: b, path: path, title: title }, doc, links(doc));
+  }
+  try { detail = !!W().library.wantsDetail(q); } catch (e) { }
+  r = plain(["LIBRARY: " + (sec ? "one section of an article" : "the opening of an article") + " from the offline encyclopedia", "", "[1] " + pt, text, ""]
+    .concat(outline ? [outline, ""] : [], detail ? "Answer the QUESTION in detail from passage [1]. Put [1] at the end of each sentence that uses it." :
+    ["Answer the QUESTION using only passage [1]. Reply with:", "ANSWER: <short answer, with [1] after each fact>"],
+    "QUOTE [1]: <one sentence copied exactly from passage 1>", HOW, "If none of this answers it, reply exactly: ANSWER: Not in my library."), q);
+  r.sources = [{ n: 1, title: pt, book: b.id, bookTitle: b.title, path: path, text: text,
+    url: W().libraryLocal.endpoint + "content/" + b.id + "/" + String(path).split("/").map(encodeURIComponent).join("/") }];
+  r.detail = detail; r.how = "article";
+  if (N) r.note = N(title, sec ? nm(sec.name) : "");
+  return r;
+}
+function run(arg, question) {
+  var q = String(question == null ? "" : question), X = LN();
+  if (!X) return Promise.resolve(said("", {}, q));
+  return X.find(String(arg == null ? "" : arg), q).then(function (x) {
+    var o = x.open || x.near || x.nosec, f = o && o.f;
+    function names(doc) { return shownSecs(doc).map(function (s) { return s.name; }); }
+    if (x.amb) return said("amb", { titles: x.amb }, q);
+    if (x.both) return said("both", { title: x.both.f.title, of: x.both.of.title, sec: x.both.sec.name }, q);
+    if (x.sentence) return said("sentence", { title: x.sentence.title }, q);
+    if (x.none != null) return suggest(x.none).then(function (s) { return said("none", { arg: x.none, titles: s }, q); });
+    return Promise.resolve(o.doc || X.get(f)).then(function (doc) {
+      var t = trim(doc.title || f.title);
+      if (x.near) return said("near", { title: t, names: names(doc) }, q);
+      if (x.nosec) return said("nosec", { title: t, name: o.name, many: !!o.many, names: o.many ? o.many.map(function (s) { return s.name; }) : names(doc) }, q);
+      return answer(doc, f, o.sec || null, q, X);
+    }, function () { return plain("Lantern found the article \u201c" + f.title + "\u201d but could not read it. " + ELSE, q); });
+  }).then(null, function () { return plain("Lantern could not read the offline library just now. " + ELSE, q); });
+}
+var cmd = { id: "article", verb: "ARTICLE", desc: "read on in an article of the offline library", run: run,
+  test: function (reply) { var X = LN(); return active() && X ? X.arg(reply) : null; } };
+Object.defineProperty(cmd, "usage", { enumerable: true, get: function () { return on() ? "ARTICLE: <title>  (or <title> / <section>)" : ""; } });
+var CMDS = L.chatCommands = L.chatCommands || [], SYS = L.chatSystem = L.chatSystem || [], sync = SAY("watch");
+if (!CMDS.some(function (c) { return c && c.id === "article"; })) CMDS.push(cmd);
+if (sync) sync = sync(cmd, on);
+SYS.push(function () { if (sync) sync(); return on() ? "To read on in an article of the offline library, reply ARTICLE: and its title, or the title, a slash and a section name." : ""; });
+var prev = L.assistLookup;
+if (typeof prev === "function") L.assistLookup = function () {
+  return !on() ? prev.apply(this, arguments) : Promise.resolve(prev.apply(this, arguments)).then(function (lk) {
+    var ls = lk && typeof lk.prompt === "string" ? lk.prompt.split("\n") : [], k = ls.length - 1, out = {}, f, X = LN();
+    if (!lk || !ls.length || !lk.sources || !lk.sources.length || ls.indexOf(UNDER) >= 0) return lk;
+    if (X && typeof X.saw === "function") lk.sources.forEach(function (s) { if (s && s.title && s.book) X.saw(s.title, s.book); });
+    while (k >= 0 && ls[k] === "") k--;
+    ls.splice(k >= 0 && /^QUESTION: /.test(ls[k]) ? k : ls.length, 0, UNDER);
+    for (f in lk) out[f] = lk[f];
+    out.prompt = ls.join("\n");
+    return out;
+  });
+};
+L.libraryReadOn = { active: active, command: cmd, outlineText: outlineText, run: run };
+})();
+// MODULE: LIBRARY_LOCAL_READON - END
+

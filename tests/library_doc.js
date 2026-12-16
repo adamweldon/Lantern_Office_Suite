@@ -6,19 +6,24 @@
 //
 // Usage: node tests/library_doc.js [src/lantern.inner.html]   (or LANTERN_SRC=...)
 //
-// HOW THIS TEST READS C7 where the contract leaves a choice (the worker builds to these readings):
+// HOW THIS TEST READS C7 where the contract leaves a choice (the worker builds to these readings), as the lead CHANGED
+// it on 2026-12-15 (agent/orders/2026-12-15-reader/round2.md, part "m6"; R3, R4, R6, R8 and R9 below say the new rules):
 //  R1 The address: Lantern.libraryLocal.endpoint + "raw/" + book + "/content/" + P, and ms 10000. P = the decoded path
 //     split on "/", each segment encodeURIComponent-encoded, joined with "/". The book id is put in as given.
 //  R2 The root read for the lead, the sections AND the links: the element #mw-content-text, else <body>. Anything
 //     outside it (a page header, a footer) is not read.
-//  R3 The readable text: the <p> and <li> elements in document order, whatever wraps them (<section>, <div>), each
-//     its textContent with runs of white space folded to one space and trimmed, one a line, joined with "\n" (no
+//  R3 The readable text: the <p>, <li>, <pre> and <dd> elements in document order, whatever wraps them (<section>,
+//     <div>), each its text with runs of white space folded to one space and trimmed, one a line, joined with "\n" (no
 //     newline at the end; a line that is empty after folding is dropped; no line is repeated or dropped otherwise).
-//     Left out, with everything inside them: <table> (any: an infobox too), <script>, <style>, <noscript>,
-//     sup.reference (so "[1]" is not read), ol.references, .references, .reflist, .mw-references-wrap, .navbox and
-//     [role=navigation]. A heading's own words are never a line of text (headings are not paragraphs or list items).
-//     No <li> in these articles holds another list, and no <dd>: the test asks nothing of them.
-//  R4 Sections: every <h2>, <h3> and <h4> inside the root (not inside a left-out element), in document order, level 2
+//     Every <li> is a line of its own, a nested list's items too (never glued to their parent's line); a <br> and a
+//     block boundary inside a line are a space. Left out, of the text AND of the links (R9), with everything inside
+//     them: <table> (any: an infobox too), <script>, <style>, <noscript>, sup.reference (so "[1]" is not read),
+//     reference lists (ol.references, .references, .reflist, .mw-references-wrap), .navbox, [role=navigation], <nav>,
+//     <header>, <footer>, .toc, .mw-editsection, .noprint, and the <annotation> of a .mwe-math-element. A heading's
+//     own words are never a line of text (headings are not paragraphs or list items). No <li> in these articles
+//     holds another list, and no <dd>: this test asks nothing of them (tests/review_doc_1259.js does).
+//  R4 Sections: every <h2>, <h3> and <h4> inside the root (not inside a left-out element -- but one inside a list item
+//     or a table cell is a section like any other), in document order, level 2
 //     to 4, name = its textContent folded and trimmed (sup.reference left out). A section's text is the readable text
 //     (R3) after its heading and before the next heading of the SAME OR A HIGHER level (a smaller or equal number;
 //     C7's sentence read as written): so an h2's text INCLUDES the paragraphs of the h3 and h4 sections under it
@@ -26,19 +31,25 @@
 //     them belongs to the section they stand in. Every heading is a section, "See also" and "References" too (the
 //     latter's list is left out, so its text may be ""). An article with no heading has sections [].
 //  R5 lead: the readable text before the first section heading ("" when the article starts with one).
-//  R6 title: the document's <title>, folded and trimmed; when it has none or it is empty, the path with "_" as " ".
+//  R6 title: the <title> in the document's head (only there: an SVG's <title> is not it), folded and trimmed; when it
+//     has none or it is empty, the path with "_" as " ".
 //  R7 html: exactly the string fetchText resolved to.
 //  R8 resolve(book, fromPath, href) (the reference resolver below is the rule, and 150 seeded hrefs are checked
-//     against it): null when href has a scheme (/^[A-Za-z][A-Za-z0-9+.-]*:/ -- so "Category:X" as written is a
-//     scheme, "./Category:X" is a path), starts with "//" or with "/"; else the query and fragment are cut at the
-//     first "?" or "#"; nothing left -> null; split on "/"; the base is fromPath's segments without its last; "."
-//     is passed over, ".." takes one off (none left to take off -> null: it leaves the book); a href whose last
+//     against it): first the spaces at both ends are trimmed and tabs and newlines taken out, as browsers do; null
+//     when href starts with a KNOWN scheme (http, https, mailto, tel, sms, geo, javascript, data, blob, file, ftp, irc,
+//     magnet, news, about, view-source, vbscript, ws, wss; in any case, then ":"), with "//" or with "/"; a bare name
+//     with a colon that is none of those ("Category:X", "Help:IPA", "X-Men:_First_Class") is a path; else the query
+//     and fragment are cut at the first "?" or "#"; nothing left -> null; split on "/"; the base is fromPath's
+//     segments without its last; "." is passed over, ".." takes one off (none left to take off -> null: it leaves the
+//     book -- except a link that climbs exactly one level above the book and then names "A" or "C", the content
+//     namespace of old files: "../A/Title" from the top is "Title"; "../I/...", "../-/..." stay null); a href whose last
 //     segment is "", "." or ".." names a folder -> null; each segment is then decodeURIComponent-decoded (one that
 //     will not decode is kept as written, e.g. "100%_pure"), and joined with "/" ("AC%2FDC" gives "AC/DC"). No
 //     other change: "Mont%20Blanc" is "Mont Blanc", not "Mont_Blanc". resolve needs no library and never fetches.
-//  R9 links: every <a href> inside the root (R2), in document order -- inside tables, the infobox, the navbox and the
-//     references too -- whose resolve() is not null and is not the article's own path; each path once (the first
-//     one's title kept); at most 400. title = the link's textContent folded and trimmed. path = the decoded path.
+//  R9 links: every <a href> inside the root (R2) and outside what R3 leaves out (so none from tables, the infobox,
+//     the navbox, the references or navigation), in document order, whose resolve() is not null and is not the
+//     article's own path; each path once, whatever its name ("__proto__" too; the first one's title kept); at most
+//     400. title = the link's textContent folded and trimmed. path = the decoded path.
 //  R10 get() with Lantern.libraryLocal absent (or without fetchText) returns a rejected Promise of an Error; it
 //     never throws. A rejection of fetchText comes back with the same name and message.
 "use strict";
@@ -140,18 +151,24 @@ var ODD = [D("Caf%C3%A9 de Flore/Menu"), "Ohm's law", "Who?", "C#", "AC/DC", D("
 ODD.forEach(function (p) { A[p] = "<html><head><title>" + p.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</title></head><body><p>Odd " + p.length + ".</p></body></html>"; });
 
 // ---------------------------------------------------------------- the reference resolver (R8)
+var KNOWN_SCHEME = /^(https?|mailto|tel|sms|geo|javascript|data|blob|file|ftp|irc|magnet|news|about|view-source|vbscript|wss?):/i;
 function refResolve(fromPath, href) {
-  href = String(href);
-  if (/^[A-Za-z][A-Za-z0-9+.\-]*:/.test(href) || href.charAt(0) === "/") return null;
+  href = String(href).replace(/[\t\n\r]/g, "").replace(/^ +| +$/g, "");
+  if (KNOWN_SCHEME.test(href) || href.charAt(0) === "/") return null;
   var cut = href.search(/[?#]/);
   if (cut >= 0) href = href.slice(0, cut);
   if (!href) return null;
   var segs = href.split("/"), last = segs[segs.length - 1];
   if (last === "" || last === "." || last === "..") return null;
-  var st = String(fromPath).split("/").slice(0, -1);
+  var st = String(fromPath).split("/").slice(0, -1), climbed = false;
   for (var i = 0; i < segs.length; i++) {
     if (segs[i] === ".") continue;
-    if (segs[i] === "..") { if (!st.length) return null; st.pop(); continue; }
+    if (segs[i] === "..") {
+      if (st.length) { st.pop(); continue; }
+      // one level above the book, then the old content namespace A or C, then a title: that title (m6)
+      if (!climbed && (segs[i + 1] === "A" || segs[i + 1] === "C") && i + 2 < segs.length) { climbed = true; i++; continue; }
+      return null;
+    }
     st.push(segs[i]);
   }
   return st.map(function (x) { try { return decodeURIComponent(x); } catch (e) { return x; } }).join("/");
@@ -268,9 +285,10 @@ function settle(p) { return Promise.resolve(p).then(function (v) { return { v: v
   ok("left out everywhere: tables, scripts, styles, references, navigation boxes, the page's header and footer",
     !/8,849|range|color|__doc|changed by|Survey 2020|a source|Navbox item|Seven Summits|Footer words|Main page|\[1\]/.test(all), all);
   ok("a heading's own words are not a line of text", !/^(Name|Climbing|First ascent|Later climbs|Records)$/m.test(all));
-  var wantLinks = [["Himalayas", "Himalayas"], ["highest", "Highest_point"], ["Nepal", "Nepal"], ["China", "China"], ["George Everest", "George_Everest"],
-    ["expedition", "1953_British_Mount_Everest_expedition"], ["K2", "K2"], ["Lhotse", "Lhotse"], ["Seven Summits", "Seven_Summits"]];
-  ok("links: in the order met, each once (first title kept), fragment and query off, none outside the content, none external or #",
+  // m6: none from the infobox table or the navbox (so Himalayas first comes from the lead, Seven Summits is gone)
+  var wantLinks = [["highest", "Highest_point"], ["Himalayas", "Himalayas"], ["Nepal", "Nepal"], ["China", "China"], ["George Everest", "George_Everest"],
+    ["expedition", "1953_British_Mount_Everest_expedition"], ["K2", "K2"], ["Lhotse", "Lhotse"]];
+  ok("links: in the order met, each once (first title kept), fragment and query off, none outside the content or in what is left out, none external or #",
     eq((doc.links || []).map(function (l) { return [l.title, l.path]; }), wantLinks), (doc.links || []).map(function (l) { return [l.title, l.path]; }));
   ok("no script of the article ran, and the page's title is untouched", w.__docScriptRan === undefined && w.document.title === "Lantern",
     { ran: w.__docScriptRan, title: w.document.title });
@@ -280,7 +298,7 @@ function settle(p) { return Promise.resolve(p).then(function (v) { return { v: v
   ok("an article at Sub/Page is asked for at .../content/Sub/Page", asked.some(function (a) { return a.url === "lantern-library:/raw/" + BOOK + "/content/Sub/Page"; }));
   var spWant = [["ex", "X"], ["why", "Sub/Y"], ["zed", "Sub/Z"], ["double", "Sub/W"], ["Caf\u00e9", D("Caf%C3%A9_de_Flore")], ["Mont Blanc one", "Mont Blanc"],
     ["Mont Blanc two", "Mont_Blanc"], ["Tokyo", D("%E6%9D%B1%E4%BA%AC")], ["Earth", D("%F0%9F%8C%8D_Earth")], ["Ohm's law", "Ohm's_law"], ["AC/DC", "AC/DC"],
-    ["IPA", "Help:IPA"], ["pure", "100%_pure"], ["leaf", "Sub/Deeper/Leaf"]];
+    ["IPA", "Help:IPA"], ["cat", "Sub/Category:Rivers"], ["pure", "100%_pure"], ["leaf", "Sub/Deeper/Leaf"]];
   var spGot = (sp.links || []).map(function (l) { return [l.title, l.path]; });
   ok("links from Sub/Page: ../, ./, plain names, fragments and queries off, percent-decoded, each once, none that leave the book",
     eq(spGot, spWant), spGot);
@@ -290,7 +308,7 @@ function settle(p) { return Promise.resolve(p).then(function (v) { return { v: v
   [["../X", "X"], ["./Y", "Sub/Y"], ["Z", "Sub/Z"], ["Z#frag", "Sub/Z"], ["W?q=1", "Sub/W"], ["../Mont%20Blanc", "Mont Blanc"], ["../Mont_Blanc", "Mont_Blanc"],
    ["../Caf%C3%A9_de_Flore", D("Caf%C3%A9_de_Flore")], ["../AC%2FDC", "AC/DC"], ["../Help:IPA", "Help:IPA"], ["../100%_pure", "100%_pure"], ["Page", "Sub/Page"],
    ["Page#x", "Sub/Page"], ["Deeper/Leaf?x#y", "Sub/Deeper/Leaf"], ["../../Outside", null], ["#top", null], ["//example.org/x", null], ["https://example.org/", null],
-   ["mailto:a@b.c", null], ["javascript:alert(1)", null], ["/content/other/X", null], ["./", null], ["Category:Rivers", null], ["", null], ["?q=1", null]
+   ["mailto:a@b.c", null], ["javascript:alert(1)", null], ["/content/other/X", null], ["./", null], ["Category:Rivers", "Sub/Category:Rivers"], ["", null], ["?q=1", null]
   ].forEach(function (c) {
     var got; try { got = LD.resolve(BOOK, "Sub/Page", c[0]); } catch (e) { got = "threw " + e.message; }
     ok("resolve(Sub/Page, " + JSON.stringify(c[0]) + ") is " + JSON.stringify(c[1]), got === c[1], got);

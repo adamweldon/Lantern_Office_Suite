@@ -29,13 +29,14 @@
 var fs = require("fs"), path = require("path"), os = require("os"), cp = require("child_process"), zlib = require("zlib"), crypto = require("crypto");
 var H = require("./lib/zim_harness.js");
 var FXD = path.join(__dirname, "fixtures", "review_zim_1259");
-var M = H.load(["ZSTD_BITS", "ZSTD_HUF", "ZSTD_SEQ", "ZSTD_FRAME", "LZMA_RC", "LZMA_DEC", "XZ_STREAM", "ZIM_SOURCE", "ZIM_CLUSTER", "ZIM_ARCHIVE", "ZIM_TITLES"]);
+// round2.md m4: ZIM_DIRENT (before ZIM_ARCHIVE) is needed by it; m5: ZIM_TITLES_WALK (before ZIM_TITLES) is used by it when present.
+var M = H.load(["ZSTD_BITS", "ZSTD_HUF", "ZSTD_SEQ", "ZSTD_FRAME", "LZMA_RC", "LZMA_DEC", "XZ_STREAM", "ZIM_SOURCE", "ZIM_CLUSTER", "ZIM_DIRENT", "ZIM_ARCHIVE", "ZIM_TITLES_WALK", "ZIM_TITLES_MORE", "ZIM_TITLES"]);
 var fails = 0, passes = 0, T0 = Date.now();
 function ok(name, cond, info) {
   if (cond) { passes++; console.log("ok   " + name); }
   else { fails++; console.log("FAIL " + name + (info === undefined ? "" : " -- " + (typeof info === "string" ? info : JSON.stringify(info)).slice(0, 700))); }
 }
-["ZIM_SOURCE", "ZIM_CLUSTER", "ZIM_ARCHIVE", "ZIM_TITLES"].forEach(function (n) { if (M.missing.indexOf(n) >= 0) { console.log("ZIM REVIEW CHECKS FAILED: no module " + n); process.exit(1); } });
+["ZIM_SOURCE", "ZIM_CLUSTER", "ZIM_DIRENT", "ZIM_ARCHIVE", "ZIM_TITLES_WALK", "ZIM_TITLES"].forEach(function (n) { if (M.missing.indexOf(n) >= 0) { console.log("ZIM REVIEW CHECKS FAILED: no module " + n); process.exit(1); } });
 if (M.errors.length) { console.log("ZIM REVIEW CHECKS FAILED: " + M.errors.join("; ")); process.exit(1); }
 var L = M.L, T = L.zimTitles;
 console.log(H.decoders(L).line);
@@ -48,6 +49,7 @@ function B(s) { return Buffer.from(s, "utf8"); }
 function sha(u) { return crypto.createHash("sha256").update(Buffer.from(u.buffer, u.byteOffset, u.byteLength)).digest("hex"); }
 function seq(list, fn) { var p = Promise.resolve(); list.forEach(function (x, i) { p = p.then(function () { return fn(x, i); }); }); return p; }
 function lowerBound(bufs, q) { var lo = 0, hi = bufs.length; while (lo < hi) { var m = (lo + hi) >> 1; if (Buffer.compare(bufs[m], q) < 0) lo = m + 1; else hi = m; } return lo; }
+// round2.md m5 fault 3: ruled a known gap, but ZIM_TITLES_WALK mended it (a table of capitals): these titles stay REQUIRED.
 function kindOf(t, kinds) {
   if (/[\u0130\u03f4\u1f88-\u1ffc]/.test(t)) return "letters whose capital is not toUpperCase of the small (\u0130, \u03f4, \u1fbc)";
   if (/^List of members of the House/.test(t)) return "sharing 70+ characters with 7+ titles, inner capitals";

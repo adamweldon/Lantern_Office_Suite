@@ -28,12 +28,14 @@
 // Usage: node tests/zim_titles.js [inner source]   (or LANTERN_SRC=...)
 "use strict";
 var H = require("./lib/zim_harness.js"), F = require("./lib/fake_zim_archive.js");
-var M = H.load(["ZSTD_BITS", "ZSTD_HUF", "ZSTD_SEQ", "ZSTD_FRAME", "LZMA_RC", "LZMA_DEC", "XZ_STREAM", "ZIM_CLUSTER", "ZIM_ARCHIVE", "ZIM_TITLES"]);
+// round2.md m4: ZIM_DIRENT (before ZIM_ARCHIVE) is needed by it; m5: ZIM_TITLES_WALK (before ZIM_TITLES) is used by it when present.
+var M = H.load(["ZSTD_BITS", "ZSTD_HUF", "ZSTD_SEQ", "ZSTD_FRAME", "LZMA_RC", "LZMA_DEC", "XZ_STREAM", "ZIM_CLUSTER", "ZIM_DIRENT", "ZIM_ARCHIVE", "ZIM_TITLES_WALK", "ZIM_TITLES_MORE", "ZIM_TITLES"]);
 var fails = 0, passes = 0;
 function ok(name, cond, info) {
   if (cond) { passes++; console.log("ok   " + name); }
   else { fails++; console.log("FAIL " + name + (info === undefined ? "" : " got " + JSON.stringify(info).slice(0, 600))); }
 }
+if (M.missing.indexOf("ZIM_TITLES_WALK") >= 0) { console.log("ZIM TITLES CHECKS FAILED: the source has no module ZIM_TITLES_WALK"); process.exit(1); } // round2.md m5
 if (M.missing.indexOf("ZIM_TITLES") >= 0) { console.log("ZIM TITLES CHECKS FAILED: the source has no module ZIM_TITLES"); process.exit(1); }
 if (M.errors.length) { console.log("ZIM TITLES CHECKS FAILED: a module threw when loaded: " + M.errors.join("; ")); process.exit(1); }
 var L = M.L, T = L.zimTitles;
@@ -84,7 +86,7 @@ function openAll(real) {
 (async function () {
   // the real archive when built, else the fake
   var real = false;
-  if (M.missing.indexOf("ZIM_ARCHIVE") < 0 && M.missing.indexOf("ZIM_CLUSTER") < 0 && L.zim && typeof L.zim.open === "function") {
+  if (M.missing.indexOf("ZIM_ARCHIVE") < 0 && M.missing.indexOf("ZIM_DIRENT") < 0 && M.missing.indexOf("ZIM_CLUSTER") < 0 && L.zim && typeof L.zim.open === "function") {
     H.decoders(L);
     var t = await settle(function () { return W(L.zim.open(H.plainSource("old_xz.zim", H.fixture("old_xz.zim")))); });
     real = t.ok && !!t.v && typeof t.v.titleAt === "function";

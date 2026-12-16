@@ -46,13 +46,14 @@
 // Usage: node tests/zim_reader.js [inner source]   (or LANTERN_SRC=...)
 "use strict";
 var H = require("./lib/zim_harness.js");
-var M = H.load(["ZSTD_BITS", "ZSTD_HUF", "ZSTD_SEQ", "ZSTD_FRAME", "LZMA_RC", "LZMA_DEC", "XZ_STREAM", "ZIM_SOURCE", "ZIM_CLUSTER", "ZIM_ARCHIVE"]);
+// round2.md m4: ZIM_DIRENT (before ZIM_ARCHIVE) is needed by it.
+var M = H.load(["ZSTD_BITS", "ZSTD_HUF", "ZSTD_SEQ", "ZSTD_FRAME", "LZMA_RC", "LZMA_DEC", "XZ_STREAM", "ZIM_SOURCE", "ZIM_CLUSTER", "ZIM_DIRENT", "ZIM_ARCHIVE"]);
 var fails = 0, passes = 0;
 function ok(name, cond, info) {
   if (cond) { passes++; console.log("ok   " + name); }
   else { fails++; console.log("FAIL " + name + (info === undefined ? "" : " got " + JSON.stringify(info).slice(0, 600))); }
 }
-var need = ["ZIM_CLUSTER", "ZIM_ARCHIVE"].filter(function (n) { return M.missing.indexOf(n) >= 0; });
+var need = ["ZIM_CLUSTER", "ZIM_DIRENT", "ZIM_ARCHIVE"].filter(function (n) { return M.missing.indexOf(n) >= 0; });
 if (need.length) { console.log("ZIM READER CHECKS FAILED: the source has no module " + need.join(", ")); process.exit(1); }
 if (M.errors.length) { console.log("ZIM READER CHECKS FAILED: a module threw when loaded: " + M.errors.join("; ")); process.exit(1); }
 var L = M.L;

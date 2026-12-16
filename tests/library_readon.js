@@ -57,6 +57,11 @@ function moduleText(name) {
 }
 var MOD = moduleText(NAME);
 if (!MOD) { console.log(NAME + " is missing from " + SRC + ": LIBRARY READON CHECKS FAILED"); process.exit(1); }
+// round2.md m9: LIBRARY_LOCAL_READON_SAY (before LIBRARY_LOCAL_READON) holds the texts and the other forms of the line.
+var SAYMOD = moduleText("LIBRARY_LOCAL_READON_SAY");
+// round3.md n9: LIBRARY_LOCAL_READON_LINE (between SAY and READON) reads the line; loaded when the source has it.
+var LINEMOD = moduleText("LIBRARY_LOCAL_READON_LINE") || "";
+if (!SAYMOD) { console.log("LIBRARY_LOCAL_READON_SAY is missing from " + SRC + ": LIBRARY READON CHECKS FAILED"); process.exit(1); }
 var CORE = (function () { var a = SOURCE.indexOf("Lantern.el = function"), b = SOURCE.indexOf("// download(name", a); return a < 0 || b < 0 ? "" : SOURCE.slice(a, b); })();
 var LIBPROMPT = (function () {
   var a = SOURCE.indexOf("LIB.prompt = function"), b = SOURCE.indexOf("// morePrompt(question", a);
@@ -151,6 +156,7 @@ function page(o) {
     words: function () { return Promise.resolve([]); } };
   L.libraryDoc = { get: function (book, p) { P.gets.push([book, p]); if (p === "Broken_Article" || p === "zzbroken") return Promise.reject(new Error("library answered 404")); var d = ART[book + "\n" + p]; return d ? Promise.resolve(JSON.parse(JSON.stringify(d))) : Promise.reject(new Error("library answered 404")); },
     resolve: function () { return null; } };
+  try { w.eval(SAYMOD); if (LINEMOD) w.eval(LINEMOD); } catch (e) { errs.push("LIBRARY_LOCAL_READON_SAY or _LINE threw at load: " + e.message); }   // round2.md m9: SAY before READON
   try { w.eval(MOD); } catch (e) { errs.push("module threw at load: " + e.message); }
   P.R = L.libraryReadOn;
   return P;
@@ -182,6 +188,11 @@ var EXAMPLES = ["Mount Everest", "Kenya", "Malaria", "Insulin", "Silver", "Paris
   ok("0e. the module's text is ASCII only (escapes for anything else) and has no arrow function, let, const or template literal",
     !/[^\x00-\x7e]/.test(MOD) && !ES6.test(MOD.replace(/\/\/[^\n]*/g, "")), (MOD.match(/[^\x00-\x7e]/) || MOD.replace(/\/\/[^\n]*/g, "").match(ES6) || [""])[0]);
   ok("0f. under 10,000 characters", MOD.length < 10000, MOD.length);
+  // round2.md (head): the new sibling LIBRARY_LOCAL_READON_SAY is held to the same: ASCII, ES5, under 10,000 characters
+  ok("0e2. LIBRARY_LOCAL_READON_SAY is ASCII only and has no arrow function, let, const or template literal",
+    !/[^\x00-\x7e]/.test(SAYMOD) && !ES6.test(SAYMOD.replace(/\/\/[^\n]*/g, "")), (SAYMOD.match(/[^\x00-\x7e]/) || SAYMOD.replace(/\/\/[^\n]*/g, "").match(ES6) || [""])[0]);
+  ok("0f2. LIBRARY_LOCAL_READON_SAY under 10,000 characters", SAYMOD.length < 10000, SAYMOD.length);
+  ok("0f3. LIBRARY_LOCAL_READON_LINE (round3.md n9) under 10,000 characters, ASCII only, ES5", LINEMOD.length < 10000 && !/[^\x00-\x7e]/.test(LINEMOD) && !ES6.test(LINEMOD.replace(/\/\/[^\n]*/g, "")), LINEMOD.length);
   ok("0g. outlineText(doc, max) gives a string", typeof R.outlineText(ART[B1 + "\nMount_Everest"], 2000) === "string");
 
   // ---- 1. active()
@@ -306,8 +317,12 @@ var EXAMPLES = ["Mount Everest", "Kenya", "Malaria", "Insulin", "Silver", "Paris
     p5.indexOf("Mount Everest") >= 0 && lead5.length > 1000 && p5.indexOf(lead5) >= 0 && p5.indexOf(LONG_LEAD.slice(0, lead5.length + 12)) < 0, { len: p5.length, start: p5.slice(0, 200) });
   var order5 = true, pos = si; names5.forEach(function (n) { var k = p5.indexOf(n, pos + 1); if (k < 0) order5 = false; else pos = k; });
   ok("5b. \x22Its sections:\x22 then the level 2 and 3 names in order (not level 4)", si >= 0 && order5 && p5.indexOf("Rock layers") < 0, { si: si, has4: p5.indexOf("Rock layers") >= 0 });
-  var order5c = true; pos = li; LINKS50.slice(0, 30).forEach(function (l) { var k = p5.indexOf(l.title, pos + 1); if (k < 0) order5c = false; else pos = k; });
-  ok("5c. \x22It links to these articles:\x22 then the first 30 link titles in order, no more", li >= 0 && order5c && LINKS50.slice(30).every(function (l) { return p5.indexOf(l.title) < 0; }), { li: li });
+  // round2.md m9 change 9: links are listed by their TARGET's title (the whole path, "_" as spaces), not by the link's words
+  function tgt(l) { return l.path.replace(/_/g, " "); }
+  function at5(t, from) { var m = new RegExp("(^|[^\\w])" + t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w])").exec(p5.slice(from)); return m ? from + m.index + m[1].length : -1; }
+  var order5c = true; pos = li; LINKS50.slice(0, 30).forEach(function (l) { var k = at5(tgt(l), pos + 1); if (k < 0) order5c = false; else pos = k; });
+  ok("5c. \x22It links to these articles:\x22 then the first 30 links by their target's title, in order, no more, and not by the link's words", li >= 0 && order5c &&
+    LINKS50.slice(30).every(function (l) { return at5(tgt(l), 0) < 0; }) && LINKS50.every(function (l) { return l.title === tgt(l) || p5.indexOf(l.title) < 0; }), { li: li, order: order5c, tail: p5.slice(li, li + 200) });
   ok("5d. a line saying how to go on, with ARTICLE: in words, and the question as the last line", /ARTICLE:/.test(p5) && !filled(p5).length && lastLine(p5) === "QUESTION: " + Q, { filled: filled(p5), last: lastLine(p5) });
   var s5 = (r5.sources || [])[0] || {};
   ok("5e. sources: one row {n: 1, title, book, bookTitle, path, url, text} with the reader's link", r5.sources && r5.sources.length === 1 && s5.n === 1 && s5.title === "Mount Everest" && s5.book === B1 &&

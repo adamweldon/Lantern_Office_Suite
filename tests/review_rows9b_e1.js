@@ -161,6 +161,7 @@ async function verifyCase(w, c) {
   }
   if (process.env.REVIEW_OUT) fs.writeFileSync(process.env.REVIEW_OUT, JSON.stringify(out, null, 1));
   if (fails) { console.log(fails + " of " + FIX.cases.length + " REVIEW ROWS9B E1 CHECKS FAIL"); process.exit(1); }
-  console.log("ALL REVIEW ROWS9B E1 CHECKS PASS (" + FIX.cases.length + ", " + opens + " open)");
-  process.exit(0);
+  // (1.24.59, the lead) process.exit() does not wait for a pipe: in one whole run of npm test 14,247 of this suite's 22,832
+  // characters arrived and the PASS line was not among them (status 0). The line is written, and the exit waits for it.
+  process.stdout.write("ALL REVIEW ROWS9B E1 CHECKS PASS (" + FIX.cases.length + ", " + opens + " open)\n", function () { process.exit(0); });
 })();
