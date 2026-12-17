@@ -198,6 +198,9 @@ Updating Lantern
    Start with "share" (start-lantern.bat share / ./start-lantern.sh share).
    Phones on the same Wi-Fi or the laptop's hotspot open the address the
    window prints, for example http://192.168.1.20:8080 -- no internet needed.
+   Each start with share makes a new join code, and only devices with it can
+   use the AI. A phone scans the code on Lantern's page on the sharing
+   computer, or types the join code that the start window prints.
 
 Notes
  - The model is picked by memory: 28 GB+ 35B-A3B, 16 GB+ 9B, 8 GB+ 4B,

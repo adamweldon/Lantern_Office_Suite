@@ -105,7 +105,7 @@ for n, t in {"uname": UNAME_MAC, "sysctl": SYSCTL, "ipconfig": IPCONFIG, "scutil
 HIDE = {"xdg-open", "open", "hostname", "curl", "uname", "sysctl", "ipconfig", "scutil", "systemd-inhibit", "caffeinate",
         "llama-server", "kiwix-serve", "nvidia-smi", "zenity", "kdialog"}
 SYS = os.path.join(TMP, "sys"); os.makedirs(SYS)
-for d in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep):
+for d in ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"] + os.environ.get("PATH", "").split(os.pathsep):   # (1.24.60) the system's own first
     if not d or not os.path.isdir(d): continue
     for n in os.listdir(d):
         f = os.path.join(d, n)
@@ -153,7 +153,7 @@ def run(script, words=(), ips=None, mac=False, en0=None, en1=None, lhn=None, env
     opened = open(os.path.join(rec, "opened.txt")).read() if os.path.exists(os.path.join(rec, "opened.txt")) else None
     argv = json.load(open(os.path.join(rec, "argv.json"))) if os.path.exists(os.path.join(rec, "argv.json")) else None
     norm = lambda s: s.decode("utf-8", "replace").replace(L, "<L>")
-    return {"out": norm(out), "err": norm(err), "rc": rc, "opened": opened and opened.replace(L, "<L>"),
+    return {"out": norm(out), "err": norm(err), "rc": rc, "opened": opened and opened.split("#join=")[0].replace(L, "<L>"),   # (1.24.60) the join code: tests/join_kit.py
             "argv": argv and [a.replace(L, "<L>") for a in argv], "L": L}
 
 # ---- the rule, written here from the spec (k2 and a1), not from the script ---------------------------------------
@@ -433,7 +433,7 @@ for ln in NEW_BAT.split(b"\r\n"):
         ok("B line %r: no %% but %%PORT%%" % s[:60], not re.search(r"%(?!PORT%)(?<!%PORT)", s.replace("%PORT%", "")), s)
 ok("B share_prep leaves without share before any change but CTXARGS/SHAREQ",
    re.search(rb'set "CTXARGS=-c 8192"\r\nset "SHAREQ="\r\nif not "%HOST%"=="0.0.0.0" exit /b 0', NEW_BAT) is not None)
-ok("B no forbidden flag in the .bat or .sh", not re.search(rb"--(tools|agent|props|ui-mcp-proxy|api-key)\b", NEW_BAT + NEW_SH))
+ok("B no forbidden flag in the .bat or .sh", not re.search(rb"--(tools|agent|props|ui-mcp-proxy|api-key)(?![-\w])", NEW_BAT + NEW_SH))
 
 STOP[0] = True
 for d in os.listdir("/proc"):

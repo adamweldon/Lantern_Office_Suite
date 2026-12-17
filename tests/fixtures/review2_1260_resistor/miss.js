@@ -1,0 +1,4 @@
+var path=require("path"),fs=require("fs");var repo=path.resolve(process.argv[2]);var T=require(path.join(repo,"tests","cards_boot.js"));
+var cases=JSON.parse(fs.readFileSync(path.join(__dirname,"inputs.json"),"utf8"));var w=T.boot(path.join(repo,"src","lantern.inner.html"));
+setTimeout(function(){var L=w.Lantern,E=L.aiElectronics,cnt={};cases.forEach(function(k){if(k.truth!=="base")return;var b=L.aiAct.find("MAKE ELECTRONICS: T\n"+k.lines.join("\n")+"\nEND")[0],pr=E.parse(b);pr.question=k.q;var p=E.circuit(pr).problems.join("|");
+if(/base resistor itself/.test(p))return;var key=k.name.replace(/^grid (\S+) .*\| /,"grid[$1] ").replace(/"[^"]*"|\b\d[\d.]*\s*k?(ohm|Ω)?\b|1 kohm/g,"V");cnt[key]=(cnt[key]||0)+1;});Object.keys(cnt).sort().forEach(function(k){console.log(cnt[k],k)});process.exit(0)},300);

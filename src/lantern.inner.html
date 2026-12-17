@@ -9,7 +9,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.59 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.60 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -213,7 +213,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.59",
+  version: "1.24.60",
   apps: {},
   order: []
 };
@@ -27062,6 +27062,204 @@ Lantern.RFB = (function () {
 })();
 // MODULE: QR_ENCODE - END
 
+// MODULE: JOIN_CODE - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.join = {state(), code(), format(c), normalize(t), use(t), forget(), bareFetch(i, o), onChange(fn)}: the join code of a shared computer, taken once from the page's own #join= and removed from the address, kept in localStorage['lantern-join'], sent as Authorization: Bearer on the page's own-origin requests only
+// (spec agent/orders/2026-12-16-join/spec.md, sections 1 and 2.) The code is never written to the console, a URL,
+// Lantern.store (a Backup) or the page. With no code kept, window.fetch calls the browser's own with the same arguments.
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var ALPHA = "ABCDEFGHJKMNPQRSTVWXYZ23456789", KEY = "lantern-join";
+  var bare = window.fetch, web = /^https?:$/.test(location.protocol);
+  var held = "", at = 0, st = "none", fromLink = false, fns = [], last = "";
+
+  function valid(c) {
+    var i;
+    if (typeof c !== "string" || c.length !== 8) return false;
+    for (i = 0; i < 8; i++) if (ALPHA.indexOf(c.charAt(i)) < 0) return false;
+    return true;
+  }
+  function normalize(t) {
+    if (typeof t !== "string") return "";
+    var c = t.toUpperCase().replace(/[\s\-]+/g, "");
+    return valid(c) ? c : "";
+  }
+  function format(c) { c = normalize(c); return c ? c.slice(0, 4) + "-" + c.slice(4) : ""; }
+  function snap() { return { state: st, fromLink: fromLink, at: at }; }
+  function tell() {
+    var s = snap(), k = s.state + "|" + s.fromLink + "|" + s.at, list, i;
+    if (k === last) return;
+    last = k; list = fns.slice();
+    for (i = 0; i < list.length; i++) { try { list[i](snap()); } catch (e) { /* a listener harms nothing */ } }
+  }
+  function setState(s) { st = s; tell(); }
+  function keep(c) {
+    held = c; at = Date.now();
+    try { localStorage.setItem(KEY, JSON.stringify({ code: c, at: at })); } catch (e) { /* kept for this page's life */ }
+  }
+  function load() {
+    try {
+      var v = JSON.parse(localStorage.getItem(KEY) || "null");
+      if (v && valid(v.code)) { held = v.code; at = +v.at || 0; }
+    } catch (e) { /* storage blocked */ }
+  }
+  function origin() { return location.protocol + "//" + location.host; }
+  function pageBase() { return location.href.replace(/[#?].*$/, "").replace(/[^\/]*$/, ""); }
+  function isReq(x) { return typeof Request === "function" && x instanceof Request; }
+
+  // (1) the code from the address, and the #join= taken out of it whatever follows
+  if (location.hash.indexOf("#join=") === 0) {
+    var fromHash = location.hash.slice(6);
+    if (web && valid(fromHash)) { keep(fromHash); fromLink = true; }
+    fromHash = "";
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* a file: page */ }
+  }
+  // (2) a kept code
+  if (web && !fromLink) load();
+  if (held) st = "held";
+  last = st + "|" + fromLink + "|" + at;
+
+  // the URL a fetch will go to, resolved as fetch resolves it (against document.baseURI)
+  function urlOf(s) {
+    try { return new URL(s, document.baseURI || location.href); } catch (e) { return null; }
+  }
+  function own(u) { return !!u && u.protocol + "//" + u.host === origin(); }
+  // a headers value that fetch would use up by reading it: any iterable but an Array or a Headers
+  function once(x) {
+    return !!x && typeof x === "object" && typeof Symbol === "function" && typeof x[Symbol.iterator] === "function" &&
+      !(x instanceof Array) && !(typeof Headers === "function" && x instanceof Headers);
+  }
+  function hasKey(h) { return h.has("authorization") || h.has("x-api-key"); }
+  // an answer from the page's own AI server: a path under the page's folder
+  function aiPath(s) {
+    var u, dir, rest;
+    try { u = new URL(s); } catch (e) { return false; }
+    if (!own(u)) return false;
+    dir = location.pathname.replace(/[^\/]*$/, "");
+    if (u.pathname.indexOf(dir) !== 0) return false;
+    rest = u.pathname.slice(dir.length);
+    return /^(v1\/|props|metrics|slots|completion|chat\/|lantern\-hub\/)/.test(rest);
+  }
+  // a promise that settles as p does: a 401 from the AI server is seen, a failure is passed on to the caller
+  // unhandled as before (p itself is never given a handler that would swallow it)
+  function watch(p, sentCode) {
+    return new Promise(function (ok, no) {
+      p.then(function (r) {
+        try {
+          if (r && r.status === 401 && aiPath(r.url || "")) {
+            if (sentCode) { if (sentCode === held) setState("refused"); }
+            else setState(held ? "refused" : "needed");
+          }
+        } catch (e) { /* the answer is handed back as it came */ }
+        ok(r);
+      }, no);
+    });
+  }
+
+  // (3) the fetch hook: only an http(s) page. Wherever it cannot be sure of the request the browser would make,
+  // it calls the saved fetch with the same arguments, untouched, and hands back its own promise.
+  if (web && typeof bare === "function") {
+    window.fetch = function fetch(input) {
+      var args = arguments, init = args[1], code = held, u, hv, h, o, p, plain;
+      function pass() { return bare.apply(window, args); }
+      // init with these headers in place of its own: init.headers is never read again
+      function as(x) {
+        o = Object.create(init);
+        Object.defineProperty(o, "headers", { value: x, enumerable: true });
+        return bare.call(window, input, o);
+      }
+      if (!args.length || (init !== undefined && init !== null && typeof init !== "object")) return pass();
+      plain = typeof input === "string" || (typeof URL === "function" && input instanceof URL);
+      // any other input is turned into a string by fetch itself: with no code kept it is not touched here
+      if (!plain && !isReq(input)) {
+        if (!code) return pass();
+        try { input = String(input); } catch (e) { return pass(); }
+      }
+      u = urlOf(isReq(input) ? input.url : String(input));
+      if (!own(u)) return pass();
+      if (init === null) init = undefined;
+      try { hv = init === undefined ? undefined : init.headers; } catch (e) { return pass(); }
+      // headers that reading uses up (an iterator, a generator): read at most once, and what was read is sent
+      if (once(hv)) {
+        if (!code) return pass();
+        try { h = new Headers(hv); } catch (e) { try { return as(hv); } catch (e2) { return Promise.reject(e); } }
+        try {
+          if (hasKey(h)) return as(h);
+          h.set("Authorization", "Bearer " + code);
+          p = as(h);
+        } catch (e) { return Promise.reject(e); }
+        return (p && typeof p.then === "function") ? watch(p, code) : p;
+      }
+      try { h = new Headers(hv === undefined && isReq(input) ? input.headers : hv); } catch (e) { return pass(); }
+      if (hasKey(h)) return pass();
+      if (!code) {
+        p = pass();
+        return (p && typeof p.then === "function") ? watch(p, "") : p;
+      }
+      try {
+        h.set("Authorization", "Bearer " + code);
+        if (init === undefined) p = isReq(input) ? bare.call(window, new Request(input, { headers: h })) : bare.call(window, input, { headers: h });
+        else p = as(h);
+      } catch (e) { return pass(); }
+      return (p && typeof p.then === "function") ? watch(p, code) : p;
+    };
+  }
+
+  var busy = null;
+  function ask(c) {
+    return new Promise(function (done) {
+      var over = false, ctl = typeof AbortController === "function" ? new AbortController() : null, tm;
+      var o = { cache: "no-store", credentials: "omit", redirect: "error", headers: { "Authorization": "Bearer " + c } };
+      if (ctl) o.signal = ctl.signal;
+      tm = setTimeout(function () {
+        over = true;
+        if (ctl) { try { ctl.abort(); } catch (e) { /* nothing */ } }
+        done("down");
+      }, 6000);
+      try {
+        bare.call(window, pageBase() + "v1/models", o).then(function (r) {
+          if (over) return;
+          over = true; clearTimeout(tm);
+          if (r.status === 200) {
+            keep(c); fromLink = false; setState("held");
+            try {
+              var ai = window.Lantern.ai;
+              if (ai && typeof ai.detect === "function") ai.detect();
+            } catch (e) { /* the AI tile looks again on its own */ }
+            done("ok");
+          } else done(r.status === 401 ? "refused" : "down");
+        }, function () { if (!over) { over = true; clearTimeout(tm); done("down"); } });
+      } catch (e) { over = true; clearTimeout(tm); done("down"); }
+    });
+  }
+
+  window.Lantern.join = {
+    state: snap,
+    code: function () { return held; },
+    format: format,
+    normalize: normalize,
+    use: function (t) {
+      var c = normalize(t), p;
+      if (!c) return Promise.resolve("bad");
+      if (!web || typeof bare !== "function") return Promise.resolve("down");
+      p = (busy || Promise.resolve()).then(function () { return ask(c); }, function () { return ask(c); });
+      busy = p;
+      return p;
+    },
+    forget: function () {
+      held = ""; at = 0; fromLink = false;
+      try { localStorage.removeItem(KEY); } catch (e) { /* nothing kept there */ }
+      setState("none");
+    },
+    bareFetch: function (i, o) { return bare.apply(window, arguments); },
+    onChange: function (fn) { if (typeof fn === "function") fns.push(fn); }
+  };
+})();
+// MODULE: JOIN_CODE - END
+
+
 // ===========================================================================
 // ===========================================================================
 // MODULE: AI_GUARD - START
@@ -35815,9 +36013,12 @@ Lantern.RFB = (function () {
 // MODULE: ENGINE_SWITCH - END
 
 // MODULE: SHARE_CARD - START
-// Depends: AI_APP, SHARE_ADDRESS, QR_ENCODE
+// Depends: AI_APP, SHARE_ADDRESS, QR_ENCODE, JOIN_CODE
 // Exports: NONE
 // Boundary: the AI tile's section share: on the sharing computer the address and its QR code with the warning; on a device served by another computer, that; else how to start sharing
+// A keyed server (its v1/models answers 401 without a key): the address is shown, with its join code, only when this
+// page load took the code from its own #join= and the page's own server takes it. Nothing is asked of the address:
+// the code is never sent where it is not yet confirmed. An open server: as 1.24.58 (spec 2026-12-16-join, section 4).
 (function () {
   "use strict";
   if (!window.Lantern) return;
@@ -35825,37 +36026,43 @@ Lantern.RFB = (function () {
   if (typeof L.el !== "function") return;
   function say(box, t, cls) { box.appendChild(L.el("p", { "class": cls || "muted", text: t })); }
   function mono(box, t) { box.appendChild(L.el("div", { "class": "la-mono", text: t })); }
-  function code(box, text) {
+  function big(box, t) { box.appendChild(L.el("p", { text: t, style: "font-size:1.5em;font-weight:600;word-break:break-all;user-select:text;margin:6px 0" })); }
+  function join() { var j = window.Lantern.join; return j && typeof j.state === "function" && typeof j.code === "function" ? j : null; }
+  function code(box, text, label) {
     var m = null, n, k, px, x, y, c, g;
     try { m = window.Lantern.qr && typeof window.Lantern.qr.matrix === "function" ? window.Lantern.qr.matrix(text) : null; } catch (e) { m = null; }
     if (!m || !m.length) return;
     n = m.length + 8; k = Math.max(1, Math.ceil(160 / n)); px = n * k;
     c = document.createElement("canvas"); c.width = px; c.height = px;
-    c.setAttribute("data-share-qr", "1"); c.setAttribute("role", "img"); c.setAttribute("aria-label", "QR code for " + text);
+    c.setAttribute("data-share-qr", "1"); c.setAttribute("role", "img"); c.setAttribute("aria-label", "QR code for " + label);
     c.style.cssText = "display:block;width:" + px + "px;height:" + px + "px;max-width:none;margin:8px 0;background:#fff;image-rendering:pixelated";
     g = c.getContext("2d"); if (!g) return;
     g.fillStyle = "#ffffff"; g.fillRect(0, 0, px, px); g.fillStyle = "#000000";
     for (y = 0; y < m.length; y++) for (x = 0; x < m[y].length; x++) if (m[y][x]) g.fillRect((x + 4) * k, (y + 4) * k, k, k);
     box.appendChild(c);
   }
+  function ownBase() { return String(location.href).split("#")[0].split("?")[0].replace(/[^\/]*$/, ""); }
   function pageBase() {
     var b = "";
     try { b = L.ai && typeof L.ai.base === "function" ? String(L.ai.base() || "") : ""; } catch (e) { b = ""; }
-    if (!b) b = String(location.href).split("#")[0].split("?")[0].replace(/[^\/]*$/, "");
-    return b;
+    return b || ownBase();
   }
-  function ask(url, wantJson) {
+  // want: "status" (any answer: its status), "ok" (200), "id" (200 and data[0].id). bare: the fetch with no code added.
+  function ask(url, want, bare) {
     return new Promise(function (ok, no) {
-      var ac = null, done = false, tm, o = { cache: "no-store", credentials: "omit", redirect: "error" };
-      function end(f, v) { if (done) return; done = true; clearTimeout(tm); f(v); }
+      var ac = null, done = false, tm, o = { cache: "no-store", credentials: "omit", redirect: "error" }, f, j = join();
+      function end(fn, v) { if (done) return; done = true; clearTimeout(tm); fn(v); }
       try { if (typeof AbortController === "function") { ac = new AbortController(); o.signal = ac.signal; } } catch (e) { ac = null; }
       tm = setTimeout(function () { try { if (ac) ac.abort(); } catch (e) {} end(no, new Error("timeout")); }, 2500);
       try {
-        fetch(url, o).then(function (r) {
+        f = bare && j && typeof j.bareFetch === "function" ? j.bareFetch(url, o) : fetch(url, o);
+        f.then(function (r) {
+          if (want === "status") return end(ok, r ? r.status : 0);
           if (!r || r.status !== 200) throw new Error("status");
-          return wantJson ? r.json() : "";
+          return want === "id" ? r.json() : "";
         }).then(function (v) {
-          if (!wantJson) return end(ok, "");
+          if (done) return;
+          if (want !== "id") return end(ok, "");
           var d = v && v.data, id = d && d[0] && d[0].id;
           if (typeof id !== "string" || !id) throw new Error("id");
           end(ok, id);
@@ -35863,45 +36070,193 @@ Lantern.RFB = (function () {
       } catch (e) { end(no, e); }
     });
   }
-  function confirmed(a) {
+  function openCheck(a) {
     var b = pageBase();
-    return Promise.all([ask(b + "metrics", false), ask(a + "v1/models", true), ask(b + "v1/models", true)]).then(function (r) { return r[1] === r[2]; });
+    return Promise.all([ask(b + "metrics", "ok", true), ask(a + "v1/models", "id", true), ask(b + "v1/models", "id", true)]).then(function (r) { return r[1] === r[2] ? "open" : false; });
+  }
+  // "open", "keyed" (confirmed, with the code) or false
+  function confirmed(a) {
+    var own = ownBase();
+    return ask(own + "v1/models", "status", true).then(function (s) {
+      var j, st, c;
+      if (s !== 401) return openCheck(a);
+      j = join(); if (!j) return false;
+      try { st = j.state(); c = String(j.code() || ""); } catch (e) { return false; }
+      if (!st || st.fromLink !== true || !c) return false;
+      return ask(own + "v1/models", "id", false).then(function () {
+        var s2 = null; try { s2 = j.state(); } catch (e) {}
+        return s2 && s2.fromLink === true && String(j.code() || "") === c ? "keyed" : false;
+      });
+    });
   }
   function shown(box, a) {
-    box.appendChild(L.el("p", { text: a, style: "font-size:1.5em;font-weight:600;word-break:break-all;user-select:text;margin:6px 0" }));
-    code(box, a);
+    big(box, a);
+    code(box, a, a);
     say(box, "Check that it is the address Lantern\u2019s start window printed.");
     say(box, "Other phones, tablets and computers on this Wi-Fi can open this address in a browser and use this computer\u2019s AI.");
     say(box, "Anyone on this Wi-Fi can use this computer\u2019s AI while Lantern\u2019s start window is open. Questions and answers cross the network unencrypted: do not type names or medical details.");
     say(box, "Keep this computer awake and plugged in while others use it.");
   }
+  function shownKeyed(box, a) {
+    var j = join(), c = "", t = "";
+    try { c = String(j.code() || ""); t = typeof j.format === "function" ? String(j.format(c) || "") : ""; } catch (e) { c = ""; }
+    if (!c || !t) return false;
+    big(box, a);
+    code(box, a.split("#")[0] + "#join=" + c, a);
+    big(box, "Join code: " + t);
+    say(box, "Check that it is the address Lantern\u2019s start window printed, with the same join code.");
+    say(box, "Other phones, tablets and computers on this Wi-Fi can scan this code, or open the address and type the join code, and use this computer\u2019s AI.");
+    say(box, "Only devices with the join code can use this computer\u2019s AI while Lantern\u2019s start window is open. The code and the questions and answers cross the network unencrypted: it keeps out passers-by, not someone set on listening. Do not type names or medical details.");
+    say(box, "Keep this computer awake and plugged in while others use it.");
+    return true;
+  }
   function render(box) {
-    var a = "", h = String(location.hostname || ""), wait, seq = 0;
+    var a = "", h = String(location.hostname || ""), wait, seq = 0, j, st = null;
     try { a = window.Lantern.share && typeof window.Lantern.share.address === "function" ? String(window.Lantern.share.address() || "") : ""; } catch (e) { a = ""; }
+    box.shareSeq = (box.shareSeq || 0) + 1; seq = box.shareSeq;
     if (a) {
-      box.shareSeq = (box.shareSeq || 0) + 1; seq = box.shareSeq;
       wait = L.el("p", { "class": "muted", text: "Checking the address..." });
       box.appendChild(wait);
       function finish(ok) {
         if (box.shareSeq !== seq || !document.documentElement.contains(box)) return;
         while (box.firstChild) box.removeChild(box.firstChild);
-        if (ok === true) shown(box, a);
-        else say(box, "Lantern could not confirm the sharing address from this page, so it is not shown. Use the address in Lantern\u2019s start window.");
+        if (ok === "open") return shown(box, a);
+        if (ok === "keyed" && shownKeyed(box, a)) return;
+        while (box.firstChild) box.removeChild(box.firstChild);
+        say(box, "Lantern could not confirm the sharing address from this page, so it is not shown. Use the address in Lantern\u2019s start window.");
       }
       try { confirmed(a).then(function (ok) { finish(ok); }, function () { finish(false); }); } catch (e) { finish(false); }
     } else if (location.protocol === "http:" && h !== "127.0.0.1" && h !== "localhost" && h !== "[::1]" && h !== "::1") {
       say(box, "This Lantern was opened at " + location.host + ", not at this computer\u2019s own address. If that is another computer, the questions you ask its AI and the answers cross the network unencrypted: do not type names or medical details.");
       say(box, "What you save here is kept in this browser, under that address.");
+      j = join();
+      try { st = j ? j.state() : null; } catch (e) { st = null; }
+      if (st && st.state === "held") {
+        say(box, "This device joined with a code.");
+        box.appendChild(L.el("button", { type: "button", text: "Type a new join code", onclick: function () {
+          var p = window.Lantern.joinPrompt;
+          if (p && typeof p.open === "function") { try { p.open(); } catch (e) {} }
+        } }));
+      }
     } else {
       say(box, "One strong computer can answer for the phones, tablets and computers on the same Wi-Fi. On that computer, start Lantern with the word share:");
       mono(box, "Mac or Linux, in the kit folder: ./start-lantern.sh share");
       mono(box, "Windows, in the kit folder: start-lantern.bat share");
       say(box, "Sharing is off unless it is started this way.");
+      say(box, "Each start with share makes a new join code; phones get it from the code on this computer\u2019s screen.");
     }
   }
   P.push({ id: "share", title: "Share this computer\u2019s AI", order: 45, render: render });
 })();
 // MODULE: SHARE_CARD - END
+
+// MODULE: JOIN_PROMPT - START
+// Depends: JOIN_CODE
+// Exports: NONE
+// Boundary: Lantern.joinPrompt = {open(), shown()}: the bar #lantern-join that asks for the join code when the page's own server refuses without one or refuses the one kept, and takes a typed code
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var L = window.Lantern, bar = null, sayEl = null, mainEl = null, inEl = null, goEl = null, hidden = true;
+  var pending = 0, okTimer = 0, lastState = "";
+  var WITHOUT = "Without it, everything in Lantern works here except the shared computer\u2019s AI.";
+  var W = {
+    needDev: "This shared computer asks for its join code. Scan the code on its screen again, or type the code shown under it.",
+    needOwn: "Lantern\u2019s AI here asks for the join code. Type the code that Lantern\u2019s start window shows.",
+    refDev: "The join code this device kept is no longer right: the shared computer was started again and has a new one. Scan its code again, or type the new code.",
+    refOwn: "The join code this page kept is no longer right. Type the code that Lantern\u2019s start window shows now.",
+    bad: "A join code has 8 letters and numbers, like ABCD-EFGH. Check it and try again.",
+    refused: "The shared computer did not take that code. Check it on its screen and try again.",
+    down: "The shared computer does not answer. It may be asleep or switched off. Try again in a moment.",
+    ok: "Joined. This device can use the shared computer\u2019s AI now."
+  };
+  function joinApi() { var j = L.join; return j && typeof j.state === "function" && typeof j.use === "function" ? j : null; }
+  function curState() { var j = joinApi(), s = ""; try { s = j ? String(j.state().state || "") : ""; } catch (e) { s = ""; } return s; }
+  function here() { var h = String(location.hostname || ""); return h === "127.0.0.1" || h === "localhost" || h === "[::1]" || h === "::1"; }
+  function words(state) {
+    if (state === "refused") return here() ? W.refOwn : W.refDev;
+    return here() ? W.needOwn : W.needDev;
+  }
+  function setSay(t) { if (sayEl) sayEl.textContent = t; }
+  function cancelTimer() { if (okTimer) { clearTimeout(okTimer); okTimer = 0; } }
+  function hide() {
+    cancelTimer(); hidden = true;
+    if (bar) bar.style.display = "none";
+  }
+  function go() {
+    var text = inEl ? inEl.value : "", j = joinApi();
+    if (!j || !goEl) return;
+    cancelTimer(); pending++; goEl.disabled = true; setSay("Checking...");
+    var p;
+    try { p = j.use(text); } catch (e) { p = Promise.resolve("down"); }
+    p.then(function (r) { return r; }, function () { return "down"; }).then(function (r) {
+      pending--; if (pending > 0) return;
+      goEl.disabled = false;
+      if (r === "ok") {
+        setSay(W.ok);
+        if (inEl) inEl.value = "";
+        okTimer = setTimeout(function () { okTimer = 0; hide(); }, 4000);
+      } else setSay(r === "bad" ? W.bad : r === "refused" ? W.refused : W.down);
+    });
+  }
+  function build() {
+    if (bar) return;
+    var host = document.body || document.documentElement, row, later;
+    if (typeof L.el !== "function" || !host) return;
+    mainEl = L.el("p", { text: "" });
+    mainEl.style.cssText = "margin:0 0 4px";
+    var w2 = L.el("p", { text: WITHOUT }); w2.style.cssText = "margin:0 0 6px;opacity:.85";
+    inEl = L.el("input", { id: "lantern-join-code", type: "text", placeholder: "ABCD-EFGH" });
+    inEl.setAttribute("inputmode", "text"); inEl.setAttribute("autocapitalize", "characters");
+    inEl.setAttribute("autocomplete", "off"); inEl.spellcheck = false; inEl.setAttribute("maxlength", "12");
+    inEl.setAttribute("aria-label", "Join code");
+    inEl.style.cssText = "flex:1 1 7em;min-width:0;box-sizing:border-box;padding:6px 8px;border-radius:6px;border:1px solid #6b7280;background:#111827;color:#f9fafb;font:14px/1.2 ui-monospace,monospace;letter-spacing:.08em";
+    goEl = L.el("button", { type: "button", text: "Join" }); goEl.setAttribute("data-join", "go");
+    later = L.el("button", { type: "button", text: "Not now" }); later.setAttribute("data-join", "later");
+    goEl.style.cssText = later.style.cssText = "padding:6px 12px;border-radius:6px;border:1px solid #9ca3af;background:#374151;color:#f9fafb;font:13px system-ui,sans-serif;cursor:pointer";
+    row = L.el("div", {}); row.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;align-items:center";
+    row.appendChild(inEl); row.appendChild(goEl); row.appendChild(later);
+    sayEl = L.el("p", { id: "lantern-join-say", text: "" });
+    sayEl.setAttribute("role", "status"); sayEl.setAttribute("aria-live", "polite"); sayEl.style.cssText = "margin:6px 0 0;min-height:0";
+    bar = L.el("div", { id: "lantern-join" });
+    bar.setAttribute("role", "dialog"); bar.setAttribute("aria-label", "Join code");
+    bar.style.cssText = "position:fixed;left:4vw;right:4vw;top:6px;box-sizing:border-box;padding:8px 12px;border-radius:8px;font:13px/1.35 system-ui,sans-serif;background:#1f2937;color:#f9fafb;box-shadow:0 2px 8px rgba(0,0,0,.35);z-index:2147483001;max-height:60vh;overflow:auto;display:none";
+    bar.appendChild(mainEl); bar.appendChild(w2); bar.appendChild(row); bar.appendChild(sayEl);
+    goEl.onclick = go;
+    later.onclick = function () { hide(); };
+    inEl.onkeydown = function (ev) { if (ev && (ev.key === "Enter" || ev.keyCode === 13)) { if (ev.preventDefault) ev.preventDefault(); go(); } };
+    host.appendChild(bar);
+  }
+  function show(state, focus) {
+    build(); if (!bar) return;
+    var fresh = hidden;
+    mainEl.textContent = words(state);
+    if (fresh) { setSay(""); cancelTimer(); }
+    hidden = false; bar.style.display = "block";
+    if (focus && inEl) { try { inEl.focus(); } catch (e) {} }
+  }
+  function changed() {
+    var s = curState();
+    if (s === lastState) return;
+    lastState = s;
+    if (s === "needed" || s === "refused") show(s, false);
+    else if (s === "held") { if (!okTimer && !pending) hide(); }
+    else hide();
+  }
+  window.Lantern.joinPrompt = {
+    open: function () {
+      var s = curState();
+      show(s === "refused" ? "refused" : "needed", true);
+    },
+    shown: function () { return !!bar && !hidden && bar.style.display !== "none"; }
+  };
+  var j = joinApi();
+  if (!j || typeof j.onChange !== "function") return;
+  try { j.onChange(changed); } catch (e) {}
+  lastState = "";
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", changed); else changed();
+})();
+// MODULE: JOIN_PROMPT - END
 
 // MODULE: RESOURCE_PROMPT - START
 // Depends: AI_APP, RESOURCE_NEEDS, RESOURCE_CHIP

@@ -1,0 +1,65 @@
+// MODULE: AI_ENERGY_COST - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.aiEnergyCost = {parse(question) -> null or {card: 'energy-cost'|'energy-cost-two', values: {slot: number}, expected: number}}; adds the cards energy-cost and energy-cost-two to Lantern.assistCards and, where parse fits, keeps total-cost from being offered (its when wrapped in place). Sets Lantern.aiEnergyCost (a property of Lantern, tested for before use).
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var L = window.Lantern;
+  // (e1, 2026-12-16) What one or two appliances cost to run: watts, hours a day, days and a price per kWh,
+  // read only from a WHOLE plain question (every sentence matched from first word to last); else no card
+  // and total-cost stays as it was. kW, kWh given or asked, three appliances, a count, a week, a condition,
+  // a standing charge or two prices all fall outside the sentences, so nothing is offered for them.
+  var N = "(\\d+(?:\\.\\d+)?)", NAME = "((?:[a-z]+ ){1,2})", CUR = "[a-z]+";
+  var APP = "an? " + N + "(?: ?w| watts?) " + NAME, HRS = N + " hours? a day";
+  var PRICE = "[.,]? electricity costs " + N + " (" + CUR + ") per kwh[.,]? ";
+  var ASK = "(?:what|how much) (?:does|do) (?:it|that|they|these|those|both) cost over " + N + " days?(?:,? in (" + CUR + "))?";
+  var ONE = new RegExp("^" + APP + "runs? (?:for )?" + HRS + PRICE + ASK + "$");
+  var EACH = new RegExp("^" + APP + "and " + APP + "each runs? (?:for )?" + HRS + PRICE + ASK + "$");
+  var SEP = new RegExp("^" + APP + "runs? (?:for )?" + HRS + " and " + APP + "runs? (?:for )?" + HRS + PRICE + ASK + "$");
+  // (2026-12-17, after review) a thing that could make or store power is not a load: no card; nor a watt-hour rating
+  var SOURCE = /\b(?:generators?|gensets?|alternators?|dynamos?|turbines?|windmills?|wind|hydro|solar|panels?|batter(?:y|ies)|inverters?|ups|cells?|engines?|plants?|stations?|sources?|suppl(?:y|ies)|banks?|power)\b|\d(?: ?w| watts?) hours?\b/;
+  // (2026-12-17, second review) the free words before 'runs' and the currency word must be a name: no word of a
+  // closed class (negation, frequency, degree, pronoun, joining word) and no word in -ly; else no card
+  var NOTNAME = /^(?:[a-z]+ly|not|no|never|nor|none|nothing|neither|seldom|sometimes?|often|always|ever|once|twice|thrice|again|still|also|only|just|even|too|almost|rather|quite|mostly|less|more|longer|already|soon|now|then|usually|that|which|who|whom|whose|what|where|when|while|if|unless|so|it|this|these|those|they|he|she|we|you|i|and|or|but|both|either|each|every|all|some|any|few|many|most|several|per|to|for|at|in|on|of|by|from|up|over|under|about|around|nearly|roughly|max|min|maybe|perhaps|can|could|may|might|must|should|would|will|shall|does|do|did|is|are|was|were|be|been|has|have|had|extra|other|another|half|quarter|double|triple)$/;
+  function names(w) { w = String(w || "").split(" "); for (var i = 0; i < w.length; i++) if (w[i] && NOTNAME.test(w[i])) return false; return true; }
+  // ", in <word>" is taken only when it is the price's own currency word (singular or plural)
+  function same(a, b) { return !b || a === b || a + "s" === b || b + "s" === a; }
+  function trim(q) { return String(q || "").toLowerCase().replace(/\s+/g, " ").replace(/^\s+|[\s?.!]+$/g, ""); }
+  // parse(question) -> {card, values, expected} or null
+  function parse(q) {
+    var t = trim(q), m, v, card, e, n;
+    if (SOURCE.test(t)) return null;
+    if (m = t.match(ONE)) { card = "energy-cost"; v = { watts: m[1], hours: m[3], days: m[6], price: m[4] }; n = m[2]; m = m.slice(5); }
+    else if (m = t.match(EACH)) { card = "energy-cost-two"; v = { watts1: m[1], hours1: m[5], watts2: m[3], hours2: m[5], days: m[8], price: m[6] }; n = m[2] + m[4]; m = m.slice(7); }
+    else if (m = t.match(SEP)) { card = "energy-cost-two"; v = { watts1: m[1], hours1: m[3], watts2: m[4], hours2: m[6], days: m[9], price: m[7] }; n = m[2] + m[5]; m = m.slice(8); }
+    else return null;
+    if (!names(n + m[0]) || !same(m[0], m[2])) return null;
+    for (var k in v) { if (!/^\d+(\.\d+)?$/.test(v[k]) || !(+v[k] > 0) || +v[k] > 1e6 || /\.\d{4}/.test(v[k])) return null; v[k] = +v[k]; }
+    e = card === "energy-cost" ? v.watts * v.hours : v.watts1 * v.hours1 + v.watts2 * v.hours2;
+    return { card: card, values: v, expected: e * v.days / 1000 * v.price };
+  }
+  function offer(id) { return function (q) { var p = parse(q); return !!p && p.card === id; }; }
+  var cards = L.assistCards = L.assistCards || [], KW = ["cost", "costs", "price", "electricity", "kwh", "watts", "appliance", "bill"];
+  var mk = [{ id: "energy-cost", ask: "What does one appliance cost to run, from its watts, hours a day, days and the price per kWh?",
+      slots: [{ k: "watts", label: "Power", unit: "W" }, { k: "hours", label: "Hours a day", unit: "hours" }, { k: "days", label: "Days", unit: "days" }, { k: "price", label: "Price per kWh", unit: "" }],
+      compose: "={watts}*{hours}*{days}/1000*{price}" },
+    { id: "energy-cost-two", ask: "What do two appliances cost to run together, from each one's watts and hours a day, the days and the price per kWh?",
+      slots: [{ k: "watts1", label: "First power", unit: "W" }, { k: "hours1", label: "First hours a day", unit: "hours" }, { k: "watts2", label: "Second power", unit: "W" }, { k: "hours2", label: "Second hours a day", unit: "hours" }, { k: "days", label: "Days", unit: "days" }, { k: "price", label: "Price per kWh", unit: "" }],
+      compose: "=({watts1}*{hours1}+{watts2}*{hours2})*{days}/1000*{price}" }];
+  mk.forEach(function (c, i) {
+    if (cards.some(function (x) { return x.id === c.id; })) return;
+    c.kw = KW; c.when = offer(c.id); c.pre = "Energy in kWh is watts times hours divided by 1000; the cost is that times the price per kWh.";
+    c.out = "the cost, in the currency of the price";
+    cards.unshift(c);
+  });
+  // total-cost is not offered where an energy card fits (its when wrapped in place)
+  cards.forEach(function (c) {
+    if (c.id !== "total-cost" || c.whenWas) return;
+    var old = c.when;
+    c.whenWas = true;
+    c.when = function (q) { if (parse(q)) return false; return typeof old === "function" ? !!old(q) : old && old.test ? old.test(q) : true; };
+  });
+  L.aiEnergyCost = { parse: parse };
+})();
+// MODULE: AI_ENERGY_COST - END

@@ -110,7 +110,7 @@ NOTHERE = ("caffeinate", "systemd-inhibit", "scutil", "nvidia-smi")
 # the system's programs without those: one folder of links to every program on PATH but them (a folder such as
 # /usr/bin that holds systemd-inhibit cannot be left out whole)
 SYS_BIN = os.path.join(tmp, "sys-bin"); os.makedirs(SYS_BIN)
-for d in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep):
+for d in ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"] + os.environ.get("PATH", "").split(os.pathsep):   # (1.24.60) the system's own first
     if not d or not os.path.isdir(d): continue
     for n in os.listdir(d):
         f = os.path.join(d, n)
@@ -183,10 +183,11 @@ def run(L, words, env=None, path=None, timeout=40):
         os.remove(kp)
     wait(lambda: os.path.exists(OPENED), 1)
     url = open(OPENED).read().strip().splitlines()[-1] if os.path.exists(OPENED) and open(OPENED).read().strip() else ""
+    url, _, join = url.partition("#join=")   # (1.24.60) the join code, last in the address: tests/join_kit.py checks it
     rec = [json.loads(l) for l in open(os.path.join(L, "argv.jsonl"))] if os.path.exists(os.path.join(L, "argv.jsonl")) else []
     caff = open(CAFF).read().splitlines() if os.path.exists(CAFF) else []
     inh = open(INHIB).read().splitlines() if os.path.exists(INHIB) else []
-    return {"out": out, "url": url, "argv": rec[0]["argv"] if rec else None, "pid": rec[0]["pid"] if rec else None,
+    return {"out": out, "url": url, "join": join, "argv": rec[0]["argv"] if rec else None, "pid": rec[0]["pid"] if rec else None,
             "servers": len(rec), "ended": ended, "caff": caff, "inhibit": inh, "port": e["PORT"], "libport": e["LIBRARY_PORT"]}
 
 def even(r, L):
@@ -204,7 +205,7 @@ def argv_has(a, seq):
     return a is not None and any(a[i:i + len(seq)] == seq for i in range(len(a) - len(seq) + 1))
 def flag_val(a, f):
     return [a[i + 1] for i in range(len(a) - 1) if a[i] == f] if a else []
-FORBIDDEN = ("--tools", "--agent", "-ag", "--props", "--ui-mcp-proxy", "--webui-mcp-proxy", "--api-key", "--api-key-file")
+FORBIDDEN = ("--tools", "--agent", "-ag", "--props", "--ui-mcp-proxy", "--webui-mcp-proxy", "--api-key")   # (1.24.60) --api-key-file: share only, below
 ALL_ARGV = []
 def note(r):
     if r["argv"] is not None: ALL_ARGV.append(r["argv"])
@@ -243,7 +244,7 @@ def part_a():
         ok("%s: llama-server's argv equals git's" % name, eo["argv"] == en["argv"], [eo["argv"], en["argv"]])
         ok("%s: every printed line equals git's" % name, eo["out"] == en["out"], "\n--- git:\n" + eo["out"] + "\n--- now:\n" + en["out"])
         ok("%s: the opened address equals git's" % name, eo["url"] == en["url"] and en["url"] != "", [eo["url"], en["url"]])
-        ok("%s: no share= in the address, no caffeinate, no systemd-inhibit" % name, "share=" not in en["url"] and not rn["caff"] and not rn["inhibit"], rn)
+        ok("%s: no share= in the address, no caffeinate, no systemd-inhibit" % name, "share=" not in en["url"] and not rn["join"] and not rn["caff"] and not rn["inhibit"], rn)
         if en["argv"]:
             ok("%s: -c 8192, and none of --metrics, --no-slots, -np" % name, flag_val(en["argv"], "-c") == ["8192"]
                and not set(en["argv"]) & {"--metrics", "--no-slots", "-np", "--parallel"}, en["argv"])
@@ -419,7 +420,7 @@ def part_d():
     # round 3: share= only when the port is written as a number 1 to 65535 with no leading zero (the page refuses others)
     for pv, good in (("0", False), ("08080", False), ("080", False), ("65536", False), ("99999", False), ("1", True), ("65535", True), ("9123", True)):
         r = note(run(L, ["share"], {"FAKE_IPS": "192.168.1.20", "PORT": pv, "LANTERN_UI": "1"}))
-        url = (re.findall(r"^@@URL (.*)$", r["out"], re.M) or [""])[-1]
+        url = (re.findall(r"^@@URL (.*)$", r["out"], re.M) or [""])[-1].split("#join=")[0]   # (1.24.60) the join code: tests/join_kit.py
         if good:
             ok("share, PORT=%s: share=http://192.168.1.20:%s/ and the code line" % (pv, pv),
                url.endswith("&share=http://192.168.1.20:%s/" % pv) and url.count("share=") == 1
@@ -451,7 +452,8 @@ def part_e():
     bad = [a for a in ALL_ARGV if set(a) & set(FORBIDDEN)]
     ok("no argv holds --tools, --agent, --props, --ui-mcp-proxy, --api-key (or their other names)", not bad, bad[:3])
     text = NEW_SH.decode("latin1") + NEW_BAT.decode("latin1")
-    ok("neither script names those flags", not re.search(r"--(tools|agent|props|ui-mcp-proxy|webui-mcp-proxy|api-key)\b", text), "")
+    ok("neither script names those flags", not re.search(r"--(tools|agent|props|ui-mcp-proxy|webui-mcp-proxy|api-key)(?![-\w])", text), "")
+    ok("(1.24.60) --api-key-file only in a share argv (--host 0.0.0.0)", not [a for a in ALL_ARGV if "--api-key-file" in a and flag_val(a, "--host") != ["0.0.0.0"]], "")
     hosts = [flag_val(a, "--host") for a in ALL_ARGV if "--metrics" not in a]
     ok("every start without the share flags listens on 127.0.0.1 only", all(h == ["127.0.0.1"] for h in hosts), hosts)
 
@@ -509,7 +511,7 @@ def part_f():
        'if defined LANTERN_SHARE_SLOTS for %%n in (1 2 3 4 5 6 7 8) do if "!LANTERN_SHARE_SLOTS!"=="%%n" set "SS=%%n"' in sub
        and any("is not a whole number from 1 to 8, so Lantern uses !NP!." in l for l in sub) and 'if defined SS set "NP=!SS!"' in sub, st)
     ok(".bat :share_prep: SHAREQ is &share=http://!SHAREIP!:%PORT%/ only when an address was found",
-       'if defined SHAREIP set "SHAREQ=&share=http://!SHAREIP!:%PORT%/"' in sub, st)
+       any(('if defined SHAREIP set "SHAREQ=&share=http://!SHAREIP!:%PORT%/' + j + '"') in sub for j in ("", "#join=!JOIN!")), st)   # (1.24.60) or with the join code
     ok(".bat: the address opened ends &engine=server!SHAREQ!", nl[i_open].endswith("'&engine=server!SHAREQ!')\""), nl[i_open][-80:])
     ok(".bat: the server line takes !CTXARGS! where -c 8192 stood", nl[i_srv] == '"%BIN%" -m "!M!" !MMARG! --path "%SITE%" --host %HOST% --port %PORT% !CTXARGS! %NGL% !LWARGS!', nl[i_srv])
     ok(".bat :share_prep: the same sentence as start-lantern.sh for the slots",

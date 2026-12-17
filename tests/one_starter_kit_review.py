@@ -501,6 +501,13 @@ def run_start(case):
         # gets --metrics --no-slots -np N -c 8192*N, the address opened ends &share=http://<first IPv4 the page takes>:<port>/,
         # and share's own lines are printed. Those are taken off here (each in exactly that shape); the rest of
         # share's path is held to the old script's as before (tests/share_kit.py holds the share mode itself).
+        def unjoin(u): return re.sub(r"#join=[A-Z2-9]{8}$", "", u)   # (1.24.60) the join code, last in the address: tests/join_kit.py holds it
+        new["opened"] = [unjoin(u) for u in new["opened"]]   # (1.24.60)
+        new["out"] = "\n".join(("@@URL " + unjoin(l[6:])) if l.startswith("@@URL ") else l for l in new["out"].split("\n"))   # (1.24.60)
+        def unkey(a):   # (1.24.60) --api-key-file <path>: the join code's way in, share only
+            a = list(a); i = a.index("--api-key-file") if "--api-key-file" in a else -1   # (1.24.60)
+            return a[:i] + a[i + 2:] if i >= 0 else a   # (1.24.60)
+        new["llama"] = [unkey(a) for a in new["llama"]]   # (1.24.60)
         def unshare_url(u): return re.sub(r"&share=http://\d{1,3}(?:\.\d{1,3}){3}:\d+/$", "", u)
         new["opened"] = [unshare_url(u) for u in new["opened"]]
         new["out"] = "\n".join(("@@URL " + unshare_url(l[6:])) if l.startswith("@@URL ") else l for l in new["out"].split("\n"))
@@ -512,7 +519,8 @@ def run_start(case):
         new["llama"] = [unshare_argv(a) for a in new["llama"]]
         SHARE_LINES = ("Sharing: the AI answers up to ", "Lantern's page on this computer shows ", "Keep this computer awake and plugged in while others use it",
                        "This computer is kept from sleeping while Lantern shares", "This Mac is kept awake while Lantern shares", "LANTERN_SHARE_SLOTS=",
-                       "Phones on this network, by this Mac's name: ", "Lantern's page shows no code to scan for these addresses: ")
+                       "Phones on this network, by this Mac's name: ", "Lantern's page shows no code to scan for these addresses: ",
+                       "Join code for phones and tablets: ")   # (1.24.60)
         new["out"] = "\n".join(l for l in new["out"].split("\n") if not l.startswith(SHARE_LINES))
     if old is not None:
         o_url = norm_url(old["opened"][-1]) if old["opened"] else ""

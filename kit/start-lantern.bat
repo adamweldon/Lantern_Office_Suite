@@ -389,6 +389,17 @@ rem SHAREQ hands the page the first address printed for phones; it may show it a
 set "CTXARGS=-c 8192"
 set "SHAREQ="
 if not "%HOST%"=="0.0.0.0" exit /b 0
+rem (1.24.60) the join code: 8 of the 30 letters and numbers below, drawn by .NET's RandomNumberGenerator
+rem ^(a byte under 240, then mod 30^), new at each start, in a file the server reads ^(--api-key-file^), never
+rem on its command line. No code made: this start does not share; the server listens on this computer only.
+set "JOIN="
+for /f "delims=" %%c in ('powershell -NoProfile -Command "try { $a='ABCDEFGHJKMNPQRSTVWXYZ23456789'; $g=[Security.Cryptography.RandomNumberGenerator]::Create(); $b=New-Object byte[] 1; $s=''; while ($s.Length -lt 8) { $g.GetBytes($b); if ($b[0] -lt 240) { $s += $a[$b[0] %% 30] } }; [IO.File]::WriteAllText((Join-Path $env:TEMP 'lantern-join.txt'), $s + [char]10); $s } catch { }" 2^>nul') do set "JOIN=%%c"
+if defined JOIN if "!JOIN:~7!"=="" set "JOIN="
+if defined JOIN if not "!JOIN:~8!"=="" set "JOIN="
+if not defined JOIN echo Lantern could not make a join code on this computer, so it does not share: it starts for this computer only.
+if not defined JOIN set "HOST=127.0.0.1"
+if not defined JOIN set "CTXARGS=-c 8192"
+if not defined JOIN exit /b 0
 set "NP=2"
 if /I not "!MNAME:35B-A3B=!"=="!MNAME!" if !MEM! GEQ 36000 set "NP=4"
 set "SS="
@@ -397,9 +408,13 @@ if defined LANTERN_SHARE_SLOTS if not defined SS echo LANTERN_SHARE_SLOTS=!LANTE
 if defined SS set "NP=!SS!"
 set /a SHARECTX=8192*NP
 set "CTXARGS=--metrics --no-slots -np !NP! -c !SHARECTX!"
+rem The Temp folder named by delayed expansion: a name with an ampersand, a caret, brackets or a space reaches the server whole.
+set "CTXARGS=!CTXARGS! --api-key-file "!TEMP!\lantern-join.txt""
 echo Sharing: the AI answers up to !NP! questions at once, each with room for 8192 tokens; more wait their turn.
-if defined SHAREIP set "SHAREQ=&share=http://!SHAREIP!:%PORT%/"
+if defined SHAREIP set "SHAREQ=&share=http://!SHAREIP!:%PORT%/#join=!JOIN!"
+if not defined SHAREIP set "SHAREQ=#join=!JOIN!"
 if defined SHAREIP echo Lantern's AI tile on this computer may show that address as a code that phones can scan.
+echo Join code for phones and tablets: !JOIN:~0,4!-!JOIN:~4,4! ^(a new one each time Lantern starts with share^)
 echo This window does not keep Windows awake: keep this computer plugged in, and set its sleep to Never in its power settings while others use it.
 exit /b 0
 

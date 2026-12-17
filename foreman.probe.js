@@ -383,5 +383,28 @@
     held(missing === 'library answered 404', 'a book that is not open must reject with "library answered 404", got: ' + missing);
     return r;
   });
+  // (1.24.60) join: the join code of a shared computer (agent/orders/2026-12-16-join/spec.md). The foreman opens the page as
+  // a file (tools/foreman.mjs, pathToFileURL), so the state is "none" and nothing is kept; normalize and format of three fixed inputs.
+  // A stub and no module record the same words ("not built"): the stub's normalize gives "" for everything.
+  // To go after the 'share' section in foreman.probe.js; add "join" to the header's list of keys.
+  await section('join', async () => {
+    const j = L.join, p = L.joinPrompt;
+    if (!j || typeof j.state !== 'function' || typeof j.normalize !== 'function' || typeof j.format !== 'function') return notBuilt('join');
+    const n = [j.normalize(' abcd-2345 '), j.normalize('ABCD 2345'), j.normalize('ABCDO345')];
+    if (n[0] !== 'ABCD2345') return notBuilt('join');
+    const st = j.state() || {};
+    const r = {
+      state: String(st.state), fromLink: st.fromLink === true, code: j.code(),
+      normalize: n, format: [j.format('ABCD2345'), j.format('abc'), j.format('')],
+      prompt: !!(p && typeof p.open === 'function' && typeof p.shown === 'function'),
+      bar: !!document.getElementById('lantern-join'),
+      bare: typeof j.bareFetch === 'function', onChange: typeof j.onChange === 'function',
+    };
+    held(r.state === 'none' && r.code === '' && r.fromLink === false, 'Lantern.join on a page no keyed server serves: ' + JSON.stringify(st) + ', code "' + r.code + '"');
+    held(r.normalize[1] === 'ABCD2345' && r.normalize[2] === '', 'Lantern.join.normalize: ' + JSON.stringify(r.normalize));
+    held(r.format[0] === 'ABCD-2345' && r.format[1] === '' && r.format[2] === '', 'Lantern.join.format: ' + JSON.stringify(r.format));
+    held(r.bar === false, 'the join bar #lantern-join is on a page that was never refused');
+    return r;
+  });
   return out;
 })()

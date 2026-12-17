@@ -287,6 +287,37 @@ if [ -z "${LANTERN_UI:-}" ] && command -v curl >/dev/null 2>&1 && port_busy "$PO
     PORT=$NEWPORT
   fi
 fi
+# (1.24.60) share: the join code, made before anything says the AI is shared: 8 of ABCDEFGHJKMNPQRSTVWXYZ23456789
+# from /dev/urandom (a byte under 240, then mod 30: no letter likelier than another), new at each start; the server
+# reads it from a file only its owner can read (--api-key-file, an absolute path: the script cds below), never from
+# its command line (which every user of the computer can read through ps). CODE and KEYF are never exported (a
+# caller's exported CODE would hand the code to every program started here); every stop that can be caught (the
+# window closed, Ctrl+C, TERM, the end) removes the file.
+if [ -n "$SHARE" ]; then
+  unset CODE KEYF JOIN
+  CODE=""; KEYF=""
+  for try in 1 2 3; do
+    CODE=$(od -An -tu1 -N64 /dev/urandom 2>/dev/null | awk '{ for (i = 1; i <= NF; i++) if ($i < 240 && n < 8) { c = c substr("ABCDEFGHJKMNPQRSTVWXYZ23456789", $i % 30 + 1, 1); n++ } } END { if (n == 8) print c }' 2>/dev/null)
+    case "$CODE" in [A-Z2-9][A-Z2-9][A-Z2-9][A-Z2-9][A-Z2-9][A-Z2-9][A-Z2-9][A-Z2-9]) break ;; *) CODE="" ;; esac
+  done
+  if [ -n "$CODE" ]; then
+    # (a stop by signal is then the stop it was before, the file removed first: dash runs no EXIT trap on one)
+    trap 'rm -f "$KEYF"' EXIT
+    for sig in HUP INT TERM; do trap 'rm -f "$KEYF"; trap - '$sig'; kill -'$sig' $$' $sig; done
+    KEYF=$(umask 077; mktemp "${TMPDIR:-/tmp}/lantern-join.XXXXXX" 2>/dev/null) || KEYF=""
+    case "$KEYF" in
+      /*|'') ;;
+      *) KD=$(pwd -P 2>/dev/null) && [ -f "$KD/$KEYF" ] && KEYF="$KD/$KEYF" || { rm -f "$KEYF"; KEYF=""; } ;;
+    esac
+    if [ -n "$KEYF" ] && [ -f "$KEYF" ]; then
+      ( umask 077; printf '%s\n' "$CODE" > "$KEYF" ) 2>/dev/null || CODE=""
+    else CODE=""; fi
+  fi
+  if [ -z "$CODE" ]; then
+    echo "Lantern could not make a join code on this computer, so it does not share. Start Lantern again without the word share."
+    exit 1
+  fi
+fi
 echo "Open http://127.0.0.1:$PORT/ (this window must stay open; Ctrl+C stops it)"
 if [ "$HOST" = 0.0.0.0 ]; then
   if [ "$OS" = mac ]; then IPS=$(ipconfig getifaddr en0 2>/dev/null; ipconfig getifaddr en1 2>/dev/null)
@@ -315,6 +346,7 @@ if [ -n "$SHARE" ]; then
     if [ -z "$SHAREIP" ] && printf '%s\n' "$ip" | grep -Eq "^(10\\.$OCT|172\\.(1[6-9]|2[0-9]|3[01])|192\\.168|169\\.254)\\.$OCT\\.$OCT\$"; then SHAREIP=$ip; fi
   done
   set +f
+  echo "Join code for phones and tablets: ${CODE%????}-${CODE#????} (a new one each time Lantern starts with share)"
   case "$PORT" in
     [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]) ;;
     [1-9][0-9][0-9][0-9][0-9]) [ "$PORT" -le 65535 ] || SHAREIP="" ;;
@@ -375,9 +407,9 @@ echo "Keep this window open: closing it stops Lantern's AI."
 # shellcheck disable=SC2086
 if [ -n "$SHARE" ] && [ -n "$MMPROJ" ]; then
   # share: the count of who waits (/metrics), not each slot's details (/slots), the slots and their context
-  "$BIN" -m "$M" --mmproj "$MMPROJ" --path "$SITE" --host "$HOST" --port "$PORT" --metrics --no-slots -np "$NP" -c "$SHARECTX" $NGL $LWARGS &
+  "$BIN" -m "$M" --mmproj "$MMPROJ" --path "$SITE" --host "$HOST" --port "$PORT" --metrics --no-slots -np "$NP" -c "$SHARECTX" --api-key-file "$KEYF" $NGL $LWARGS &
 elif [ -n "$SHARE" ]; then
-  "$BIN" -m "$M" --path "$SITE" --host "$HOST" --port "$PORT" --metrics --no-slots -np "$NP" -c "$SHARECTX" $NGL $LWARGS &
+  "$BIN" -m "$M" --path "$SITE" --host "$HOST" --port "$PORT" --metrics --no-slots -np "$NP" -c "$SHARECTX" --api-key-file "$KEYF" $NGL $LWARGS &
 elif [ -n "$MMPROJ" ]; then
   "$BIN" -m "$M" --mmproj "$MMPROJ" --path "$SITE" --host "$HOST" --port "$PORT" -c 8192 $NGL $LWARGS &
 else
@@ -404,8 +436,13 @@ if [ -n "$LWPY" ]; then
   WPID=$!; LWQ="&watch=${LANTERN_WATCH_PORT:-8082}"
 fi
 # On the way out, stop the servers and wait for them, so the address is free
-# again at once (Lantern's window restarts on it to share with phones).
-trap 'kill $PID $KPID $WPID $APID 2>/dev/null; wait' INT TERM EXIT
+# again at once (Lantern's window restarts on it to share with phones). share (1.24.60): the join code file removed
+# first (the server read it as it started), and on HUP too, which then stops the script as before (dash runs no
+# EXIT trap on an untrapped HUP).
+if [ -n "$SHARE" ]; then
+  trap 'rm -f "$KEYF"; kill $PID $KPID $WPID $APID 2>/dev/null; wait; rm -f "$KEYF"' INT TERM EXIT
+  trap 'rm -f "$KEYF"; trap - HUP; kill -HUP $$' HUP
+else trap 'kill $PID $KPID $WPID $APID 2>/dev/null; wait' INT TERM EXIT; fi
 # Open Lantern as soon as the server answers (503 while the model loads):
 # the page shows a progress bar and connects by itself when the model is
 # ready. It is told the model's name and size and when the server started.
@@ -426,7 +463,7 @@ VBYTES=0
 [ -n "$MMPROJ" ] && VBYTES=$(ls -ln "$MMPROJ" 2>/dev/null | awk '{print $5}')
 URL="http://127.0.0.1:$PORT/?kit=1&model=$(basename "$M" | sed 's/ /%20/g')&bytes=${MBYTES:-0}&vbytes=${VBYTES:-0}${LWQ}&t=$T0&engine=server"
 if [ -n "$SHARE" ]; then
-  URL="$URL$SHAREQ"
+  URL="$URL$SHAREQ#join=$CODE"
   # said only when the program that keeps it awake is still running a moment after it started
   if [ -n "$APID" ] && sleep 1 && kill -0 "$APID" 2>/dev/null; then
     if [ "$OS" = mac ]; then echo "This Mac is kept awake while Lantern shares (caffeinate). Closing its lid can still put it to sleep: keep it open and plugged in."

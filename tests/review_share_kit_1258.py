@@ -156,7 +156,7 @@ for n, t in STANDINS.items(): wexec(os.path.join(SB, n), t)
 HIDE = set(STANDINS) | {"nvidia-smi", "llama-server", "kiwix-serve", "zenity", "kdialog"}
 SYS_BIN = os.path.join(TMP, "sys")
 os.makedirs(SYS_BIN)
-for d in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep):
+for d in ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"] + os.environ.get("PATH", "").split(os.pathsep):   # (1.24.60) the system's own first
     if not d or not os.path.isdir(d) or d.startswith(TMP): continue
     for n in os.listdir(d):
         f = os.path.join(d, n)
@@ -252,7 +252,7 @@ def run(L, words, env=None, path=None, sig=None, shell="sh", linger=None, port=N
     left_now = [c for _, c in procs_matching([L])]
     res.update({"out": out.decode("utf-8", "replace"), "err": err.decode("utf-8", "replace"), "rc": rc, "ended": ended,
                 "argv": servers[0]["argv"] if servers else None, "pid": servers[0]["pid"] if servers else None,
-                "nservers": len(servers), "url": [u for u in rd("opened.txt").splitlines() if u], "caff": rd("caff.txt"),
+                "nservers": len(servers), "url": [u.split("#join=")[0] for u in rd("opened.txt").splitlines() if u], "caff": rd("caff.txt"),   # (1.24.60) the join code: tests/join_kit.py
                 "inhibit": rd("inhibit.txt"), "left": left_now, "port": e["PORT"], "libport": e["LIBRARY_PORT"],
                 "wport": e["LANTERN_WATCH_PORT"], "L": L, "kiwix": rd("kiwix.txt")})
     return res
@@ -279,11 +279,14 @@ def even(r):
         for k, v in (("port", "<PORT>"), ("libport", "<LIBPORT>"), ("wport", "<WPORT>")): s = s.replace(r[k], v)
         s = re.sub(r"(kill )\d+", r"\1<PID>", s)
         return re.sub(r"([?&]t=)\d+", r"\1<T>", s)
-    return {"out": f(r["out"]), "err": f(r["err"]), "url": [f(u) for u in r["url"]], "rc": r["rc"],
-            "argv": [f(a) for a in r["argv"]] if r["argv"] else None, "nservers": r["nservers"], "kiwix": f(r["kiwix"])}
+    a = list(r["argv"] or [])   # (1.24.60) the join code: tests/join_kit.py checks it
+    if "--api-key-file" in a: i = a.index("--api-key-file"); del a[i:i + 2]
+    out = re.sub(r"(?m)^Join code for phones and tablets: [A-Z0-9]{4}-[A-Z0-9]{4} \(a new one each time Lantern starts with share\)\n", "", r["out"])
+    return {"out": f(out), "err": f(re.sub(r"(?m)#join=[A-Z0-9]{8}$", "", r["err"])), "url": [f(u) for u in r["url"]], "rc": r["rc"],
+            "argv": [f(x) for x in a] if r["argv"] else None, "nservers": r["nservers"], "kiwix": f(r["kiwix"])}
 
 def fv(a, flag): return [a[i + 1] for i in range(len(a) - 1) if a[i] == flag] if a else []
-FORBIDDEN = {"--tools", "--agent", "-ag", "--props", "--ui-mcp-proxy", "--webui-mcp-proxy", "--api-key", "--api-key-file",
+FORBIDDEN = {"--tools", "--agent", "-ag", "--props", "--ui-mcp-proxy", "--webui-mcp-proxy", "--api-key",
              "--slot-save-path", "--slots", "-kvu", "--kv-unified"}
 ALL_SHARE_ARGV = []
 
@@ -755,7 +758,7 @@ def part_b():
     ok("B share_prep sets CTXARGS to '-c 8192' and clears SHAREQ before it leaves when not sharing",
        re.search(r'set "CTXARGS=-c 8192"\r\nset "SHAREQ="\r\nif not "%HOST%"=="0.0.0.0" exit /b 0\r\n', sp) is not None, sp[:400])
     ok("B share_prep: --metrics --no-slots -np !NP! -c !SHARECTX!", 'set "CTXARGS=--metrics --no-slots -np !NP! -c !SHARECTX!"' in sp, sp)
-    ok("B share_prep: no forbidden flag", not any(f in sp for f in ("--tools", "--agent", "--props", "--ui-mcp-proxy", "--api-key")), sp)
+    ok("B share_prep: no forbidden flag", not any(f in sp for f in ("--tools", "--agent", "--props", "--ui-mcp-proxy")) and not re.search(r"--api-key(?![-\w])", sp), sp)
     ok("B share_prep: LANTERN_SHARE_SLOTS compared only as one of 1..8, by delayed expansion (no %LANTERN_SHARE_SLOTS%)",
        "for %%n in (1 2 3 4 5 6 7 8) do if \"!LANTERN_SHARE_SLOTS!\"==\"%%n\"" in sp and "%LANTERN_SHARE_SLOTS%" not in sp, sp)
     ok("B share_prep: 4 slots only for a 35B-A3B with 36000 MB or more", 'if /I not "!MNAME:35B-A3B=!"=="!MNAME!" if !MEM! GEQ 36000 set "NP=4"' in sp, sp)

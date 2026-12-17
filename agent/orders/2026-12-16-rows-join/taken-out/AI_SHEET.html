@@ -1,0 +1,423 @@
+// MODULE: AI_SHEET - START
+// Depends: AI_ACTIONS (Lantern.aiActions hook), SHEET (Lantern.sheetDocs:
+//          compute, create, open) -- feature-detected
+// Exports: Lantern.aiSheet = {table(block)} (for tests); adds the SHEET
+//          action to Lantern.aiActions
+// ===========================================================================
+// MAKE SHEET: the AI writes a table, one row a line, cells split by | ,
+// formulas starting with = (=B2*C2, =SUM(D2:D4)). The sheet engine does the
+// arithmetic -- the same engine the person uses -- so the numbers are right
+// by construction; Lantern checks what can still go wrong: a formula that
+// fails, one that reads an empty cell (usually an off-by-one row), or a
+// result that is not a number. The person opens it in Sheets to keep it.
+(function () {
+  var L = window.Lantern;
+  if (!L) return;
+  var ACTS = window.Lantern.aiActions = window.Lantern.aiActions || [];
+  var MAXR = 60, MAXC = 26;   // (1.24.29) the columns a sheet has, A to Z (a quiz of twelve questions has fourteen)
+  function colName(i) { return String.fromCharCode(65 + i); }
+  // "1,500" -> 1500; "$1.50" -> 1.50; "12%" stays text (the model should
+  // write 0.12); anything else stays as written.
+  function cellValue(t) {
+    t = String(t).replace(/^\s+|\s+$/g, "");
+    var bm = /^\*\*([\s\S]*)\*\*$/.exec(t);
+    if (bm && /[^*]/.test(bm[1])) t = bm[1];   // bold, but not a rating of ***** (round 3 of the reviews)
+    // (1.24.29, the third reviewer) spaces go, but not inside quotes: =B2&" x "&A2 keeps " x "
+    if (/^=/.test(t)) return t.split("\x22").map(function (p, q) { return q % 2 ? p : p.replace(/\s+/g, ""); }).join("\x22");
+    var m = /^[\$\u20ac\u00a3\u20a6]?\s*(-?\d{1,3}(,\d{3})+(\.\d+)?|-?\d+(\.\d+)?)$/.exec(t);
+    if (m) return m[1].replace(/,/g, "");
+    return t;
+  }
+  function refsIn(f) {
+    var out = [], re = /\$?([A-Z])\$?(\d{1,3})(?::\$?([A-Z])\$?(\d{1,3}))?/g, m;
+    var body = f.replace(/\x22[^\x22]*\x22/g, "");
+    while ((m = re.exec(body))) {
+      if (/[A-Za-z_]/.test(body.charAt(m.index - 1) || "") || /[a-z\x28]/.test(body.charAt(m.index + m[0].length) || "")) continue;   // part of a name like LOG10(
+      if (m[3]) {
+        for (var r = Math.min(+m[2], +m[4]); r <= Math.max(+m[2], +m[4]); r++)
+          for (var c = Math.min(m[1].charCodeAt(0), m[3].charCodeAt(0)); c <= Math.max(m[1].charCodeAt(0), m[3].charCodeAt(0)); c++)
+            out.push({ ref: String.fromCharCode(c) + r, range: true });
+      } else out.push({ ref: m[1] + m[2], range: false });
+    }
+    return out;
+  }
+  // (1.24.60 after review) put = [{i, j, f}]: the try of handed lines -- the same table with those cells
+  // written as the lines; it returns every problem, and never tries a line itself
+  function table(block, put) {
+    var rows = [], problems = [];
+    // (1.24.29, the third reviewer) a row begun with | where the header row is not (a markdown table's are) has an
+    // empty first cell: "| Total | =SUM([C3PO])" is the total row of a table whose first column is empty there
+    var md = block.lines.length && /^\s*\|/.test(block.lines[0]) && /\|\s*$/.test(block.lines[0]), headN = 0;
+    block.lines.forEach(function (line) {
+      if (/^\|?\s*:?-{2,}/.test(line)) return;   // a markdown rule line
+      var t = (md ? line.replace(/^\s*\|/, "") : line.replace(/^\s+/, "")).replace(/\|\s*$/, "");
+      var cells = t.indexOf("|") >= 0 ? t.split("|") : t.indexOf("\t") >= 0 ? t.split("\t") : [t];
+      // (the fourth reviewer) every data row begun with | under a header that is not: the | is the row's border, not
+      // an empty first cell, when the row would then have more cells than the header
+      if (!md && rows.length && /^\|/.test(t) && cells.length > headN) cells = cells.slice(1);
+      if (!rows.length) headN = cells.length;
+      // **bold** written round a cell is its look, not its content (**=SUM([Cost])** is a total)
+      rows.push(cells.map(function (x) { x = x.replace(/^\s+|\s+$/g, ""); var bm = /^\*\*([\s\S]+)\*\*$/.exec(x); return bm && /[^*]/.test(bm[1]) ? bm[1] : x; }));
+    });
+    if (!rows.length) return { problems: ["the table is empty: one row a line, cells split by |"], plan: null };
+    (put || []).forEach(function (q) { if (rows[q.i]) { while (rows[q.i].length <= q.j) rows[q.i].push(""); rows[q.i][q.j] = q.f; } });
+    var ncol = Math.max.apply(null, rows.map(function (r) { return r.length; }));
+    if (rows.length > MAXR) problems.push("keep it to " + MAXR + " rows or fewer");
+    if (ncol > MAXC) problems.push("keep it to " + MAXC + " columns or fewer");
+    if (ncol < 2 && rows.length > 1) problems.push("split the cells with | , like: Bread | 2 | 1.50");
+    var cells = {}, formulas = [], named = 0;
+    // [Name] in a formula (1.18.0): the cell in this row under the header
+    // Name; SUM([Name]) (or AVERAGE, MIN, MAX, COUNT) the rows above under
+    // it. The AI names the columns; Lantern writes the cell names, so a
+    // formula copied down a column can never point at the wrong row.
+    var heads = (rows[0] || []).map(function (h) { return String(h).replace(/\*\*/g, "").replace(/^\s+|\s+$/g, "").toLowerCase(); });
+    // (1.24.6) A header's symbol in brackets names its column too --
+    // "Celsius (C)" is [C] -- and so does a column's name written with no
+    // [ ] at all, when it is exactly a header or its symbol: the 2B wrote
+    // =([C]*9/5)+32 on 1.24.4 and =C*1.8+32 on 1.24.5 under the header
+    // "Celsius (C)", and Lantern answered "not a column" and "gives an
+    // error". Lantern says which column it took the name for.
+    var syms = heads.map(function (h) { var m = /\x28\s*([a-z\u00b0][a-z0-9\u00b0\/]{0,5})\s*\x29\s*$/.exec(h); return m ? m[1] : ""; }), said = [], took = {};
+    function exact(n) {
+      var k = heads.indexOf(n), hits = [];
+      if (k >= 0) return k;
+      syms.forEach(function (sy, j) { if (sy && sy === n) hits.push(j); });
+      return hits.length === 1 ? hits[0] : -1;
+    }
+    function colOf(name) {
+      var n = String(name).replace(/^\s+|\s+$/g, "").toLowerCase(), k = exact(n);
+      if (k < 0) heads.forEach(function (h, j) { if (k < 0 && h && (h.indexOf(n) === 0 || n.indexOf(h) === 0) && Math.min(h.length, n.length) >= 3) k = j; });
+      // (1.24.29, the third reviewer) a short name a header begins with, and goes on past without a digit, is that
+      // column: [Q4] for "Q4 sales", [B2] for "B2 shelf", [C3] for "C3PO" -- but [C2] is not "C20"
+      if (k < 0 && n.length >= 2) heads.forEach(function (h, j) { if (k < 0 && h && h.length > n.length && h.indexOf(n) === 0 && !/[0-9]/.test(h.charAt(n.length))) k = j; });
+      return k;
+    }
+    // a bare name outside quotes that is exactly a header or its symbol: [name]
+    function bracket(f) {
+      return f.split("\x22").map(function (part, q) {
+        if (q % 2) return part;   // inside quotes
+        // (1.24.29, the third reviewer) and inside [ ]: a name already in brackets is left whole
+        return part.split(/(\x5B[^\x5D]*\x5D)/).map(function (seg) { return /^\x5B/.test(seg) ? seg : bare(seg); }).join("");
+      }).join("\x22");
+    }
+    function bare(part) {
+      return part.replace(/(^|[^A-Za-z0-9_\x5B.])([A-Za-z][A-Za-z_]*)(?![A-Za-z0-9_\x28\x5D:])/g, function (m, pre, name) {
+        var k = /^(pi|e|ans|true|false)$/i.test(name) ? -1 : exact(name.toLowerCase());
+        if (k < 0) return m;
+        if (!took[name]) { took[name] = 1; said.push("read " + name + " in the formulas as the column \u201c" + rows[0][k] + "\u201d"); }
+        return pre + "[" + name + "]";
+      });
+    }
+    var cellHeads = heads.some(function (h) { return /^\$?[a-z]{1,2}\$?[0-9]{1,4}$/.test(h); });
+    // a summary row of a column: the aggregate alone (=SUM([Cost])), not a line worked from one (=SUM([Cost])*0.2, VAT)
+    var SUMMARY = /^\s*=\s*(SUM|AVERAGE|AVG|MIN|MAX|COUNT|COUNTA|MEDIAN)\s*\x28\s*\x5B[^\x5D]+\x5D\s*\x29\s*$/i;
+    // (round 3 of the reviews) functions that take several columns as this row's cells (=AVERAGE([Test 1],[Test 2])); the
+    // rest (SUMIF, COUNTIFS, RANK, CORREL, PERCENTILE ...) take each named column whole
+    var ROWWISE = /^(SUM|AVERAGE|AVG|MIN|MAX|PRODUCT|MEDIAN|COUNT|COUNTA)$/i;
+    var AGG = /\b(STDEV\.S|STDEV\.P|VAR\.S|VAR\.P|PERCENTILE\.INC|PERCENTILE\.EXC|QUARTILE\.INC|QUARTILE\.EXC|RANK\.EQ|RANK\.AVG|MODE\.SNGL|SUMPRODUCT|COUNTBLANK|COUNTIFS|COUNTIF|SUMIFS|SUMIF|AVERAGEIFS|AVERAGEIF|MAXIFS|MINIFS|PERCENTILE|QUARTILE|CORREL|PEARSON|SLOPE|INTERCEPT|FORECAST|MEDIAN|STDEVP|STDEV|VARP|VAR|MODE|PRODUCT|LARGE|SMALL|RANK|MATCH|INDEX|COUNTA|COUNT|SUM|AVERAGE|AVG|MIN|MAX)\s*\x28/gi;
+    // aggregates(s, fn): each call of a function that takes a range, its arguments (brackets inside kept whole) given to
+    // fn(name, args) and written back as fn returns them
+    function aggregates(s, fn) {
+      var out = "", at = 0, m;
+      AGG.lastIndex = 0;
+      while ((m = AGG.exec(s))) {
+        if (/[A-Za-z0-9_.]$/.test(s.slice(0, m.index)) || (s.slice(0, m.index).match(/\x22/g) || []).length % 2) continue;
+        var p = m.index + m[0].length, depth = 0, start = p, args = [], e = -1;
+        for (var inq = false; p < s.length; p++) {
+          var ch = s.charAt(p);
+          if (inq) { if (ch === "\x22") inq = false; continue; }
+          if (ch === "\x22") inq = true;
+          else if (ch === "\x28") depth++;
+          else if (ch === "\x29") { if (!depth) { args.push(s.slice(start, p)); e = p; break; } depth--; }
+          else if (ch === "," && !depth) { args.push(s.slice(start, p)); start = p + 1; }
+        }
+        if (e < 0) break;
+        out += s.slice(at, m.index) + m[0] + fn(m[1], args).join(",") + ")";
+        at = e + 1; AGG.lastIndex = at;
+      }
+      return out + s.slice(at);
+    }
+    function byName(raw, i, j) {
+      if (!/^\s*=/.test(raw)) return raw;
+      var raw0 = raw;
+      raw = bracket(raw);
+      if (raw.indexOf("[") < 0) return raw;
+      var here = colName(j) + (i + 1), f = raw.replace(/^\s+/, "");
+      // (1.24.29, the 1.24.28 runs) [B2] where no column is called B2 is the cell B2, as the 4B wrote =[B2]*[C2] for
+      // =B2*C2 (and [B2:B4] the cells B2 to B4), and Lantern says what it read. (The third reviewer: only where nothing
+      // else can be meant.) The cell must be inside the table ([AA2], [Wk1] and [CO2] past its columns are names, not
+      // cells); no header may be a cell's name or begin with this one ("C3PO", "B2 shelf", "Q4 sales", bins "A1", "B2");
+      // and a formula copied down from row 2 that still uses row 2's cells goes back with the line for its own row.
+      // Anything else goes back as before: "names [X], which is not a column".
+      var rowsRead = [], CELL = /^\s*(\$?)([A-Za-z]{1,2})(\$?)0*([0-9]{1,4})\s*$/;
+      // a cell-like header ("A1", "B2" bins) named in this formula: then a cell-like name beside it is a column the
+      // table lacks ([C3] beside [A1] and [B2]), not a cell; a range ([B2:E2]) under headers Q1 to Q4 is still cells
+      var headNamed = cellHeads && (f.match(/\x5B[^\x5D]+\x5D/g) || []).some(function (b) { var n = b.slice(1, -1).replace(/^\s+|\s+$/g, "").toLowerCase(); return /^\$?[a-z]{1,2}\$?[0-9]{1,4}$/.test(n) && heads.indexOf(n) >= 0; });
+      // (1.24.60, make-sheet-excel on 1.24.58-59) every name a row's label in the first column, not a column or a cell
+      // (=SUM([Labour],[Parts])): back once, with the line that uses those rows' cells in this column
+      var rowLine = null, rowNames = [];
+      outside(f, function (s) { s.replace(/\x5B([^\x5D]+)\x5D/g, function (m, n) { rowNames.push(n); return m; }); return s; });
+      if (j > 0 && rowNames.length && rowNames.every(function (n) {
+        if (colOf(n) >= 0 || String(n).split(":").map(function (x) { return CELL.exec(x); }).every(inTable)) return false;
+        var at = -1, c = 0, key = String(n).replace(/^\s+|\s+$/g, "").toLowerCase();
+        for (var r = 1; r < rows.length; r++) if (String(rows[r][0] == null ? "" : rows[r][0]).replace(/\*\*/g, "").replace(/^\s+|\s+$/g, "").toLowerCase() === key) { c++; at = r; }
+        var v = c === 1 && at !== i && rows[at][j] != null ? String(rows[at][j]).replace(/^\s+|\s+$/g, "") : "";
+        return v !== "" && (/^=/.test(v) || (cellValue(v) === v && /^-?[0-9]+(\.[0-9]+)?$/.test(v)));   // a plain number, as typed
+      })) rowLine = outside(f, function (s) { return s.replace(/\x5B([^\x5D]+)\x5D/g, function (m, n) {
+        var key = String(n).replace(/^\s+|\s+$/g, "").toLowerCase();
+        for (var r = 1; r < rows.length; r++) if (String(rows[r][0] == null ? "" : rows[r][0]).replace(/\*\*/g, "").replace(/^\s+|\s+$/g, "").toLowerCase() === key) return colName(j) + (r + 1);
+        return m;
+      }); }).replace(/\s+$/, "");
+      var rowFall = [];   // the messages as 1.24.59 wrote them, if the line is not handed
+      function inTable(p) { return !!p && p[2].length === 1 && p[2].toUpperCase().charCodeAt(0) - 65 < ncol && +p[4] >= 1 && +p[4] <= rows.length; }
+      function cellIn(name) {
+        var parts = String(name).split(":");
+        if (parts.length > 2 || colOf(name) >= 0 || (headNamed && parts.length === 1)) return null;
+        var ps = parts.map(function (x) { return CELL.exec(x); });
+        if (!ps.every(inTable)) return null;
+        var t = ps.map(function (p) { return p[1] + p[2].toUpperCase() + p[3] + (+p[4]); }).join(":");
+        ps.forEach(function (p) { if (!p[3]) rowsRead.push(+p[4]); });
+        if (!took["[" + name + "]"]) { took["[" + name + "]"] = 1; said.push("read [" + name + "] as the cell" + (ps.length > 1 ? "s " : " ") + t); }
+        return t;
+      }
+      // the formula outside its quoted texts ("see [B2]" stays as it was written)
+      function outside(s, fn) { return s.split("\x22").map(function (part, q) { return q % 2 ? part : fn(part); }).join("\x22"); }
+      // a column's name inside a function that takes a range is the column above (SUM([Cost]), and from 1.24.29 --
+      // the fourth reviewer -- MEDIAN, COUNTA, COUNTIF([Score],">=60"), SUMPRODUCT([Qty],[Price]), RANK's second ...)
+      function columnRange(name, k) {
+        // (the third reviewer) summary rows stacked under the data (Average, Lowest, Highest, How many) each take the
+        // data alone; (the fourth) a SUM under an earlier SUM of the column (Subtotal, VAT, Total) starts at that one,
+        // which stands for the rows above it
+        var last = i, first = 2;
+        while (last > 1 && rows[last - 1] && SUMMARY.test(String(rows[last - 1][j] || ""))) last--;
+        if (last < 2) last = i;
+        // (round 3 of the reviews) an earlier total of the column, by name (=SUM([Cost])) or plainly (=SUM(D2:D4)): when only
+        // lines worked out from it lie between (VAT, a discount), the total starts at it (subtotal + VAT); when typed
+        // rows lie between (February's under January's total), after it (February's own)
+        var L0 = colName(k), PLAIN = new RegExp("^\\s*=\\s*SUM\\s*\\x28\\s*\\$?" + L0 + "\\$?[0-9]+\\s*:\\s*\\$?" + L0 + "\\$?[0-9]+\\s*\\x29\\s*$", "i");
+        for (var r = last - 1; r >= 1; r--) {
+          var cr0 = String(rows[r] && rows[r][k] || "");
+          if ((SUMMARY.test(cr0) && /^\s*=\s*SUM/i.test(cr0) && colOf(cr0.replace(/^[^\x5B]*\x5B|\x5D[\s\S]*$/g, "")) === k) || PLAIN.test(cr0)) {
+            // a Subtotal, or one with a line worked from it below (Tax, VAT), is the bill so far: Shipping typed under
+            // it is added to it. Only typed rows under a total that is not a subtotal are a new section (Feb's rows)
+            var typed = false, worked = false, sub = (rows[r] || []).some(function (x) { return /\bsub\s*-?\s*total/i.test(String(x || "")); });
+            for (var r2 = r + 1; r2 < last; r2++) { var c2 = String(rows[r2] && rows[r2][k] || ""); if (c2 !== "" && !/^\s*=/.test(c2)) typed = true; else if (/^\s*=/.test(c2)) worked = true; }
+            first = typed && !worked && !sub ? r + 2 : r + 1;
+            break;
+          }
+        }
+        return colName(k) + first + ":" + colName(k) + last;
+      }
+      // (round 3 of the reviews) a column named in a row of the data (=RANK([Score],[Score]) beside a score, a share of the
+      // total =[Cost]/SUM([Cost]), written in each row) is the whole column, as Excel reads [Score] in a table: from row 2 down to the last
+      // row of the data, above any total. Under a heading of a running total (So far, To date, Running, Cumulative)
+      // it is the rows down to this one, and Lantern says so
+      function dataRange(name, k) {
+        if (k === j || i < 1 || rows[i] == null || rows[i][k] == null || String(rows[i][k]) === "") return null;
+        // a row of the data: the same formula is in the row above or below it (a total or a count stands alone)
+        function same(r) { return r >= 1 && rows[r] && rows[r][j] != null && String(rows[r][j]).replace(/\s+/g, "") === String(raw0).replace(/\s+/g, ""); }
+        if (!same(i - 1) && !same(i + 1)) return null;
+        if (/so\s*far|to\s*date|running|cumulative/i.test(String(rows[0][j] || ""))) {
+          if (!took["run" + k]) { took["run" + k] = 1; said.push("read [" + name + "] under \u201c" + rows[0][j] + "\u201d as the rows down to each one"); }
+          return colName(k) + "$2:" + colName(k) + (i + 1);
+        }
+        var end = i;
+        for (var r3 = i + 1; r3 < rows.length; r3++) {
+          var c3 = String(rows[r3] && rows[r3][k] || "");
+          if (c3 === "" || /^\s*=\s*(SUM|AVERAGE|AVG|MIN|MAX|COUNT|COUNTA|MEDIAN|SUBTOTAL)\s*\x28/i.test(c3)) break;
+          end = r3;
+        }
+        return colName(k) + "$2:" + colName(k) + "$" + (end + 1);
+      }
+      f = aggregates(f, function (fn, args) {
+        // several columns named in one call are this row's cells (=AVERAGE([Test 1],[Test 2]), =MAX([P1],[P2],[P3])),
+        // but SUMPRODUCT's are its columns
+        var named = args.filter(function (a) { var m = /^\s*\x5B([^\x5D]+)\x5D\s*$/.exec(a); return m && colOf(m[1]) >= 0; }).length;
+        if (named > 1 && ROWWISE.test(fn)) return args;
+        return args.map(function (a, n) {
+          // RANK's and MATCH's first value is this row's (=RANK([Score],[Score]), =MATCH([Item],[Item],0))
+          if (/^(RANK|MATCH)/i.test(fn) && n === 0) return a;
+          // and a criterion is this row's value (=COUNTIF([Item],[Item]): how often this row's item comes)
+          if (/^(COUNTIF|SUMIF|AVERAGEIF)$/i.test(fn) ? n === 1 : /^COUNTIFS$/i.test(fn) ? n % 2 === 1 : /^(SUMIFS|AVERAGEIFS|MAXIFS|MINIFS)$/i.test(fn) ? n >= 2 && n % 2 === 0 : false) return a;
+          return outside(a, function (part) { return part.replace(/\x5B([^\x5D]+)\x5D/g, function (m, name) {
+            var k = colOf(name);
+            if (k < 0) return m;   // a cell's name, or no column: read below
+            var dr = dataRange(name, k);
+            if (dr) return dr;
+            if (i < 2) { problems.push(here + " (" + raw + ") adds up [" + name + "] above it, but there are no rows above it"); return m; }
+            return columnRange(name, k);
+          }); });
+        });
+      });
+      f = outside(f, function (s) { return s.replace(/\b(AVG)\s*\x28/gi, "AVERAGE(").replace(/\x5B([^\x5D]+)\x5D/g, function (m, name) {
+        var k = colOf(name), cr = k < 0 ? cellIn(name) : null;
+        if (cr) return cr;
+        if (k < 0) { (rowLine ? rowFall : problems).push(here + " (" + raw + ") names [" + name + "], which is not a column (the columns are " + rows[0].join(", ") + ")"); return m; }
+        return colName(k) + (i + 1);
+      }); });
+      if (rowLine) problems.push({ hand: here + " (" + raw + ") names rows, not columns: write " + here + " as " + rowLine, fall: rowFall, i: i, j: j, here: here, line: rowLine });
+      // (the third reviewer) row 2's formula copied down that still reads row 2's cells by name ([B2]*[Unit Price] in
+      // every row): back, with this row's own line, once a column
+      var two = rows[1] && rows[1][j] != null ? String(rows[1][j]).replace(/\s+/g, "") : "";
+      if (i >= 2 && rowsRead.length && rowsRead.every(function (r) { return r === 2; }) && two === String(raw0).replace(/\s+/g, "") && !firstCopy[colName(j)]) {
+        firstCopy[colName(j)] = 1;
+        var movedC = [], mine = f.replace(/(^|[^A-Za-z0-9$])([A-Z])2(?![0-9])/g, function (m, pre, c) { movedC.push(c.charCodeAt(0) - 65); return pre + c + (i + 1); });
+        if (!movedC.some(function (q) { return q === j || rows[i][q] == null || String(rows[i][q]) === ""; }))
+        problems.push(here + " (" + raw0 + ") is row 2\u2019s formula copied down, and still uses row 2\u2019s cells: for row " + (i + 1) + " write " + mine + ", and the same for each row below it");
+      }
+      named++;
+      return f;
+    }
+    var firstCopy = {};
+    rows.forEach(function (r, i) {
+      r.forEach(function (raw, j) {
+        if (raw === "" || j >= MAXC) return;
+        raw = i ? byName(raw, i, j) : raw;
+        var ref = colName(j) + (i + 1), v = cellValue(raw);
+        cells[ref] = v;
+        if (/^=/.test(v)) formulas.push(ref);
+      });
+    });
+    var values = L.sheetDocs && L.sheetDocs.compute ? L.sheetDocs.compute(cells) : {};
+    // (the fourth reviewer) functions that work with text: =UPPER(A2), =LEN(A2), =LEFT(A2,1), =COUNTA(A2:A6)
+    var TEXTFN = /\b(UPPER|LOWER|PROPER|LEFT|RIGHT|MID|LEN|TRIM|CLEAN|CONCAT|CONCATENATE|TEXTJOIN|TEXT|SUBSTITUTE|REPLACE|REPT|FIND|SEARCH|EXACT|VALUE|CODE|CHAR|COUNTA|COUNTBLANK|COUNTIF|COUNTIFS|ISTEXT|ISNUMBER|ISBLANK|T|N|VLOOKUP|HLOOKUP|XLOOKUP|LOOKUP|INDEX|CHOOSE)\s*\x28|^=\s*\$?[A-Z]{1,2}\$?[0-9]{1,4}\s*$/i;
+    formulas.forEach(function (ref) {
+      var v = values[ref], f = cells[ref];
+      if (f.indexOf("[") >= 0) return;   // a column it names that is not there: said above
+      if (v === "#ERR" || v === "#CYCLE" || (typeof v === "number" && !isFinite(v)) || (typeof v !== "number" && v != null && /^#/.test(String(v))))
+        problems.push(ref + " (" + f + ") gives " + (v === "#CYCLE" ? "a loop: it depends on itself" : "an error"));
+      // (1.24.29, the third reviewer) a formula that works with text -- a word in quotes, or & joining -- may give text
+      // and read text: =IF(B2>5,"bulk","single"), =B2&" x "&A2, =IF(A2="Milk",B2*2,B2)
+      else if (typeof v !== "number" && !/\x22[^\x22]+\x22|&/.test(f) && !TEXTFN.test(f)) problems.push(ref + " (" + f + ") does not give a number");
+      refsIn(f.slice(1)).forEach(function (x) {
+        if (!x.range && (cells[x.ref] == null || cells[x.ref] === "")) problems.push(ref + " (" + f + ") uses " + x.ref + ", which is empty");
+        else if (!x.range && typeof values[x.ref] !== "number" && values[x.ref] != null && !/^=/.test(cells[x.ref]) && !/\x22|&/.test(f) && !TEXTFN.test(f))
+          problems.push(ref + " (" + f + ") uses " + x.ref + ", which is text (\u201c" + cells[x.ref] + "\u201d), not a number");
+      });
+    });
+    // (1.24.29, the third and fourth reviewers) a formula copied down unchanged (=B2*C2 in rows 3 and 4 too, =[B2]*[$B$5])
+    // still uses the row it came from: back, with this row's own line, once a column. And a running total that adds
+    // to its own column two rows up (=D2+B4-C4 under =D2+B3-C3): its line, the row above's
+    // (round 3 of the reviews) both ends of a range (=SUM(B2:D2) is =SUM(B3:D3) in row 3, not =SUM(B2:D3)), in either case
+    // (=b2*c2), and not a line that would read its own cell (a second total of one sum, =C2 for the rate above) or a
+    // cell left empty (=B2*D2 where D2 holds the one rate)
+    function up(s) { return String(s).split("\x22").map(function (p, q) { return q % 2 ? p : p.toUpperCase(); }).join("\x22"); }
+    formulas.forEach(function (ref) {
+      var c = ref.charAt(0), row = +ref.slice(1), above = c + (row - 1), f = up(cells[ref]), g = cells[above];
+      if (row < 3 || firstCopy[c] || typeof g !== "string" || g.charAt(0) !== "=") return;
+      g = up(g);
+      var REL = /(^|[^A-Za-z0-9_$])(\$?[A-Z])([0-9]{1,3})(?![0-9\x28])/g, rel = [];
+      f.replace(REL, function (m, pre, cl, r) { rel.push(+r); return m; });
+      if (f === g && rel.length && rel.every(function (r) { return r < row; })) {
+        var src = Math.max.apply(null, rel), moved = [], fix = f.replace(REL, function (m, pre, cl, r) { var nr = +r + row - src; moved.push(cl.replace("$", "") + nr); return pre + cl + nr; });
+        if (refsIn(fix.slice(1)).some(function (y) { return y.ref === ref; }) || moved.some(function (q) { return cells[q] == null || cells[q] === ""; })) return;
+        firstCopy[c] = 1;
+        problems.push(ref + " (" + f + ") is the formula of row " + (row - 1) + " copied down unchanged, and uses row " + src + " instead of its own: for row " + row + " write " + fix + ", and the same for each row below it");
+        return;
+      }
+      var own = new RegExp("(^|[^A-Za-z0-9_$])" + c + "([0-9]{1,3})(?![0-9\\x28:])", "g"), mf = [], mg = [], t;
+      while ((t = own.exec(f))) mf.push(+t[2]);
+      while ((t = own.exec(g))) mg.push(+t[2]);
+      if (mf.length === 1 && mg.length === 1 && mg[0] === row - 2 && mf[0] === row - 2 && f.replace(own, "$1#") === g.replace(own, "$1#").replace(/([A-Z])([0-9]{1,3})/g, function (m, cl, r) { return cl + (+r + 1); })) {
+        firstCopy[c] = 1;
+        problems.push(ref + " (" + f + ") adds to " + c + (row - 2) + ", two rows up, where the row above adds to the row above it: write " + f.replace(own, function (m, pre) { return pre + c + (row - 1); }));
+      }
+    });
+    // a column of formulas where one row looks at another row than the rest
+    // do (copied down and not changed): said, with the formula to write
+    var cols = {};
+    formulas.forEach(function (ref) {
+      var row = +ref.slice(1), rs = refsIn(cells[ref].slice(1)).filter(function (x) { return !x.range; });
+      if (!rs.length) return;
+      var offs = rs.map(function (x) { return +x.ref.slice(1) - row; }), same = offs.every(function (o) { return o === offs[0]; });
+      if (!same) return;
+      (cols[ref.charAt(0)] = cols[ref.charAt(0)] || []).push({ ref: ref, row: row, off: offs[0], f: cells[ref] });
+    });
+    Object.keys(cols).forEach(function (k) {
+      var list = cols[k];
+      if (list.length < 3 || firstCopy[k]) return;
+      var zero = list.filter(function (x) { return x.off === 0; });
+      if (zero.length < list.length - 1 || zero.length === list.length) return;
+      list.filter(function (x) { return x.off !== 0; }).forEach(function (x) {
+        var fix = x.f.replace(/(^|[^A-Za-z_])([A-Z])(\d{1,3})(?![\d\x28])/g, function (m, pre, c2, r2) { return pre + c2 + (+r2 - x.off); });
+        // (the fourth reviewer) VAT, a tip or the pay under a total reads the total on purpose (=D5*0.2 under
+        // =SUM(D2:D4)): not a slip, and the line it would be told to write reads its own cell
+        if (refsIn(fix.slice(1)).some(function (y) { return y.ref === x.ref; }) || refsIn(x.f.slice(1)).some(function (y) { return /^=/.test(String(cells[y.ref] || "")); })) return;
+        problems.push(x.ref + " (" + x.f + ") uses row " + (x.row + x.off) + ", but the rows around it use their own row: write " + fix + " (or name the columns, like =[Qty]*[Price], and Lantern picks the row)");
+      });
+    });
+    // a line is handed only when the table with it in that cell has no problem there and none new anywhere, and
+    // every cell it reads holds a number (a typed one as cellValue reads it); else the messages of 1.24.59
+    function flat(ok) { var out = []; problems.forEach(function (p) { if (typeof p === "string") out.push(p); else if (ok(p)) out.push(p.hand); else out.push.apply(out, p.fall); }); return out; }
+    var whole = flat(function () { return true; });
+    if (put) return { all: whole, cells: cells, values: values };
+    // lines handed together are tried together (a Tax line reading the Total line), until every one left passes
+    var hand = problems.filter(function (p) { return typeof p !== "string"; }), more = hand.length;
+    while (more) {
+      var lines = hand.map(function (p) { return { i: p.i, j: p.j, f: p.line }; }), t = null;
+      try { t = table(block, lines); } catch (e) { t = null; }
+      var keep = hand.filter(function (p) {
+        if (!t || !t.all || t.all.some(function (x) { return x.indexOf(p.here + " (") === 0 || whole.indexOf(x) < 0; })) return false;
+        return refsIn(p.line.slice(1)).every(function (x) { var c = t.cells[x.ref], v = t.values[x.ref];
+          return c != null && typeof v === "number" && isFinite(v) && (/^=/.test(c) || /^-?[0-9]+(\.[0-9]+)?$/.test(c)); });
+      });
+      more = keep.length && keep.length < hand.length;
+      hand = keep;
+    }
+    problems = flat(function (p) { return hand.indexOf(p) >= 0; });
+    var uniq = [];
+    problems.forEach(function (p) { if (uniq.indexOf(p) < 0) uniq.push(p); });
+    problems = uniq.slice(0, 6);
+    var plan = { cells: cells, values: values, rows: rows.length, cols: Math.min(ncol, MAXC), formulas: formulas.length };
+    if (said.length) plan.said = said.slice();
+    var title = block.title || "Table";
+    return {
+      problems: problems, plan: plan, summary: rows.length + " rows, " + formulas.length + " formula" + (formulas.length === 1 ? "" : "s") + " worked out by the sheet" + (said.length ? ". Lantern " + said.join("; ") : ""),
+      openLabel: "Open in Sheets",
+      preview: function () {
+        var el = L.el, tb = el("table", { style: "border-collapse:collapse;margin-top:6px;font-size:14px" });
+        for (var i = 0; i < Math.min(rows.length, 30); i++) {
+          var tr = el("tr", {});
+          for (var j = 0; j < plan.cols; j++) {
+            var ref = colName(j) + (i + 1), v = values[ref], raw = cells[ref];
+            var shown = v == null ? "" : typeof v === "number" ? (L.fmtNum ? L.fmtNum(Number(v.toPrecision(10))) : String(v)) : String(v);
+            tr.appendChild(el(i === 0 ? "th" : "td", { text: shown, title: raw && /^=/.test(raw) ? ref + ": " + raw : ref,
+              style: "border:1px solid var(--line);padding:3px 8px;" + (typeof v === "number" ? "text-align:right;" : "") +
+                (raw && /^=/.test(raw) ? "background:#f0f9ff;" : "") }));
+          }
+          tb.appendChild(tr);
+        }
+        var wrap = el("div", { style: "overflow-x:auto" }, [tb]);
+        if (formulas.length) wrap.appendChild(el("div", { "class": "muted", style: "font-size:12px;margin-top:4px", text: "Shaded cells are formulas, worked out by the sheet (hover to see them)." }));
+        return wrap;
+      },
+      png: null,
+      // (1.24.28) an Excel file of it straight away, its formulas kept
+      extra: L.xlsx && L.xlsx.save ? [{ label: "Save .xlsx", title: "Download it as an Excel file", run: function () {
+        L.xlsx.save({ title: title, cells: cells }, values, L.sheetDocs && L.sheetDocs.logical ? function (raw) { return L.sheetDocs.logical(raw, cells); } : null);
+      } }] : [],
+      open: function () { if (L.sheetDocs && L.sheetDocs.create) L.sheetDocs.open(L.sheetDocs.create(title, cells)); }
+    };
+  }
+  window.Lantern.aiSheet = { table: table };
+  if (!ACTS.some(function (a) { return a.id === "sheet"; })) ACTS.push({
+    id: "sheet", kind: "SHEET", kinds: ["SHEET", "TABLE", "SPREADSHEET", "EXCEL", "XLSX"], title: "a table", also: "Save .xlsx makes an Excel file", againHint: "fewer rows help",
+    match: function (q) { return /\b(table|sheet|spreadsheet|budget|list\b.*\b(total|cost|price|sum)|totals?\b.*\b(each|list|items?)|column|excel|xlsx|workbook)/i.test(q); },
+    prompt: [
+      "MAKE SHEET: <title>   -- a table; the sheet works out every formula. Lantern shows it with Open in Sheets and Save .xlsx: this is how you make an Excel file (.xlsx).",
+      "One row a line, cells split by | . Row 1 is the header. Plain numbers, no units in number cells.",
+      "A formula starts with = and names columns in [ ]: =[Qty]*[Price] uses this row\u2019s cells; =SUM([Cost]) adds up the rows above.",
+      "Cell names work too: =B2*C2, =SUM(D2:D4), =ROUND(B2/3,2).",
+      "END",
+      "For example:",
+      "MAKE SHEET: Paint for two rooms",
+      "Room | Wall area m2 | Litres per m2 | Litres",
+      "Hall | 24 | 0.1 | =[Wall area m2]*[Litres per m2]",
+      "Kitchen | 30 | 0.1 | =[Wall area m2]*[Litres per m2]",
+      "Total | | | =SUM([Litres])",
+      "END"],
+    build: function (block) { return table(block); }
+  });
+})();
+// ===========================================================================
+// MODULE: AI_SHEET - END

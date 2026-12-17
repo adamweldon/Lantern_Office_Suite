@@ -4,7 +4,7 @@
 // file store. Requests to a model server's API (/v1/...) and to Lantern's starter (/lantern-setup/) are never cached.
 // With ?coi=1 it also adds cross-origin isolation headers, which lets the
 // engine use several CPU threads on hosts that cannot send them (GitHub Pages).
-var VERSION = "1.24.59-7f1d6775";
+var VERSION = "1.24.60-88df17bb";
 var CACHE = "lantern-" + VERSION;
 var COI = new URL(self.location.href).searchParams.get("coi") === "1";
 var CORE = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png",
@@ -31,11 +31,22 @@ function isolate(res) {
   h.set("Cross-Origin-Resource-Policy", "same-origin");
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
+// (join code) a join code must never be written into the cache. A fragment (#join=...) is never sent to a server,
+// so it is no part of a key; and a request that carries a key (Authorization, X-Api-Key) is stored, if at all,
+// under its plain address with no headers. Fetched with a key, only the page's own shell files (CORE) are kept.
+function plain(u) { var i = u.indexOf("#"); return i < 0 ? u : u.slice(0, i); }
+function keyed(req) { var h = req.headers; return !!h && (h.has("Authorization") || h.has("X-Api-Key")); }
+function shell(u) {
+  for (var i = 0; i < CORE.length; i++) if (plain(new URL(CORE[i], self.location.href).href) === u) return true;
+  return false;
+}
+function keyOf(req) { var u = plain(req.url); return u !== req.url || keyed(req) ? u : req; }
 function keep(req, res) {
+  if (keyed(req) && !shell(plain(req.url))) return res;
   // (1.24.22) not what its server says must not be kept: Lantern's starter's status (Cache-Control: no-store)
   if (res && res.ok && res.type === "basic" && !/no-store/i.test(res.headers.get("Cache-Control") || "")) {
-    var copy = res.clone();
-    caches.open(CACHE).then(function (c) { c.put(req, copy); });
+    var copy = res.clone(), k = keyOf(req);
+    caches.open(CACHE).then(function (c) { c.put(k, copy); });
   }
   return res;
 }
@@ -46,7 +57,7 @@ function page(req) {
     var done = false;
     function fallback() {
       if (done) return;
-      caches.match(req).then(function (hit) { return hit || caches.match("index.html"); }).then(function (hit) {
+      caches.match(keyOf(req)).then(function (hit) { return hit || caches.match("index.html"); }).then(function (hit) {
         if (!done && hit) { done = true; resolve(hit); }
       });
     }
@@ -65,6 +76,6 @@ self.addEventListener("fetch", function (e) {
   // never heard that its AI had come, and asked a model file instead) -- Lantern's starter is always asked itself
   if (/\/lantern-setup\//.test(url.pathname)) return;
   var p = req.mode === "navigate" ? page(req) :
-    caches.match(req).then(function (hit) { return hit || fetch(req).then(function (res) { return keep(req, res); }); });
+    caches.match(keyOf(req)).then(function (hit) { return hit || fetch(req).then(function (res) { return keep(req, res); }); });
   e.respondWith(p.then(isolate));
 });

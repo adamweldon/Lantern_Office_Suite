@@ -1,0 +1,68 @@
+// MODULE: AI_SUPPLY_DAYS - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.aiSupplyDays = {parse(question) -> null or {values: {stored, people, each}, expected: number}}; adds the card supply-days to Lantern.assistCards. Sets Lantern.aiSupplyDays (a property of Lantern, tested for before use).
+// ===========================================================================
+// How many days a store lasts (water-days failed the 4B on 1.24.56/57 and the
+// 2B on 1.24.58/59: =5*40, =2000/40*5; no card was shown). Lantern supplies
+// the line (design rule 4), only for a WHOLE plain question: one count of
+// users, one amount each a day, one store in the SAME unit, asking the days.
+// Anything else (a leak, a total a day, rain, two tanks, half full, another
+// unit, per week) gets no card, and every reply is left as written.
+// ===========================================================================
+(function () {
+  "use strict";
+  if (!window.Lantern) return;
+  var NUM = "(\\d+(?:\\.\\d+)?)";
+  var UN = "(litres?|liters?|l|kg|kilograms?|kilos?|g|grams?|gallons?)";
+  var VERB = "(?:uses?|drinks?|eats?|needs?|consumes?)";
+  var DAY = "(?:per|a|each) day";
+  var STORE = "(?:an? |the )?" + NUM + " ?" + UN + " [a-z]+(?: of ([a-z]+))?";
+  var ASK = "(?:how many days (?:will|does|do|would) " + STORE + " last|how long, in days, (?:will|does|do|would) " + STORE + " last)";
+  // 'per <x> per day' only where <x> is one member of the group counted: the singular of the group's own noun,
+  // or a member word that its group word can hold (never the group, a container, or a part such as adult)
+  var FIRST = [
+    "(?:an? |the )?([a-z]+) of " + NUM + "(?: ([a-z]+))? " + VERB + " " + NUM + " ?" + UN + "(?: of ([a-z]+))? per ([a-z]+) per day",
+    NUM + " [a-z]+ each " + VERB + " " + NUM + " ?" + UN + "(?: of ([a-z]+))? " + DAY,
+    "there (?:are|is) " + NUM + " [a-z]+ and each " + VERB + " " + NUM + " ?" + UN + "(?: of ([a-z]+))? " + DAY
+  ];
+  var RES = FIRST.map(function (f) { return new RegExp("^" + f + "[.;,]? " + ASK + "$"); });
+  var PEO = "person head ", MEM = { group: PEO, camp: PEO, family: PEO, household: PEO, crew: PEO + "worker ",
+    team: PEO + "worker horse ox mule ", herd: "head cow goat sheep horse camel pig ", flock: "head chicken hen sheep duck goose bird " };
+  function member(grp, noun, x) {
+    if (noun) return x === "head" || noun === x + "s" || noun === x + "es" || noun === x || (noun === "people" && x === "person");
+    return !!MEM[grp] && (" " + MEM[grp]).indexOf(" " + x + " ") >= 0;
+  }
+  var KIN = { l: "l", litre: "l", litres: "l", liter: "l", liters: "l", kg: "kg", kilogram: "kg", kilograms: "kg", kilo: "kg", kilos: "kg", g: "g", gram: "g", grams: "g", gallon: "gal", gallons: "gal" };
+  function trim(q) { return String(q || "").toLowerCase().replace(/\s+/g, " ").replace(/^\s+|[\s?.!]+$/g, ""); }
+  // parse(question) -> {values: {stored, people, each}, expected} or null
+  function parse(q) {
+    var t = trim(q), m = null, i;
+    for (i = 0; i < RES.length && !m; i++) m = t.match(RES[i]);
+    if (!m) return null;
+    var one = i === 1; // the loop has stepped past the template that matched
+    // groups: template 1 has group, people, noun, each, unit, thing, per-word; 2 and 3 have people, each, unit, thing;
+    // then the store's number, unit and thing (either of the two asks)
+    var g = m.slice(1), o = one ? 3 : 0, a = one ? 7 : 4;
+    var s = g[a] !== undefined ? a : a + 3;
+    if (one && !member(g[0], g[2], g[6])) return null;
+    var people = +g[o > 0 ? 1 : 0], each = +g[o > 0 ? 3 : 1], ue = g[o > 0 ? 4 : 2], te = g[o > 0 ? 5 : 3];
+    var stored = +g[s], us = g[s + 1], ts = g[s + 2];
+    // the store holds what is used: a plain container, or 'of' the same thing as is used
+    if (ts !== undefined && ts !== te) return null;
+    if (!(people > 0) || !(each > 0) || !(stored > 0) || /\.\d{3}/.test(g[o > 0 ? 1 : 0] + " " + g[o > 0 ? 3 : 1] + " " + g[s])) return null;
+    if (!KIN[ue] || KIN[ue] !== KIN[us]) return null;
+    return { values: { stored: stored, people: people, each: each }, expected: stored / (people * each) };
+  }
+  var cards = window.Lantern.assistCards = window.Lantern.assistCards || [];
+  if (!cards.some(function (c) { return c.id === "supply-days"; })) cards.push({ id: "supply-days",
+    ask: "How many days does a store last, from how many use it and how much each uses a day?",
+    kw: ["days", "last", "lasts", "tank", "drum", "barrel", "container", "sack", "person", "each", "stored", "supply", "water"],
+    when: function (q) { return !!parse(q); },
+    pre: "Days = stored amount \u00f7 (people \u00d7 amount each a day), all in the same unit.",
+    slots: [{ k: "stored", label: "Amount stored", unit: "" }, { k: "people", label: "People or animals", unit: "" },
+            { k: "each", label: "Amount each uses a day", unit: "" }],
+    compose: "={stored}/({people}*{each})", out: "days" });
+  window.Lantern.aiSupplyDays = { parse: parse };
+})();
+// MODULE: AI_SUPPLY_DAYS - END

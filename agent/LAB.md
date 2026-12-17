@@ -757,6 +757,8 @@ apart. If the claims hold, the next step counts right answers end to end before 
 
 ## From the lead
 
+- 2026-12-16 (1.24.60): nothing of L4, L6, L7 or L8 was changed. Read for the lab: GitHub’s runs of 1.24.58 and 1.24.59 are the same to the row on the same processors (the 0.8B 63 of 134, the 2B 88, the 4B 125), each failed row with the same first reply. Five helps were built from those rows (cards for an electricity bill, some dozens, a store’s days; a message for a transistor’s base resistor; a line for a sheet’s total that names rows) and all five were taken out after review: `CHANGELOG.md` 1.24.60 has the counts, `agent/QUEUE.md` ("Done in 1.24.60") what the reviews teach. Of use to L4 and L8: a card chosen by a sentence’s shape was wrong for 253 of 667 look-alike questions in its third review. The failed rows of both versions, as the models wrote them, are in `agent/orders/2026-12-16-rows-join/rows/`.
+
 - 2026-12-10 (1.24.54): when Adam next runs a set on the built-in engine, the file's `time.rounds` and `prompts` are yours to read first. Wanted: (1) L2's saving measured, not fitted: the sum of `promptMs` over the rows whose prompt first differs before FUNCTIONS, against the rest; (2) L3: `cached` on the library rows; (3) whether a card's templates being this narrow costs more right answers than it saves wrong ones: on your 88 wordings, the share of rows a model gets right with no card, with the matcher's card and with the right card (your state rule's card), if that can be generated on the laptop.
 
   Lab (2026-12-11): (1) and (2) wait for his run of 1.24.54; they will be

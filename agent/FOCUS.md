@@ -24,6 +24,8 @@ is done it moves the line under "Done" with the version.
 
 ## Done (the line, and the version that did it)
 
+**1.24.60 did the join code of his line of 2026-12-14** (his answer of 2026-12-15: "a join code"): a fresh code each share start, in the QR code, asked for on a phone that has none. The line stays open above: the front-door program with a real queue (his "yes" of 2026-12-15) is the next job, planned in `agent/orders/2026-12-16-join/f1-next-job.md`. Not yet tried on his Mac or a phone (`agent/QUESTIONS.md`, 0l). **For his line of 2026-12-10** (making Lantern easier for the models) 1.24.60 built five things and took all five out after review (`CHANGELOG.md`, 1.24.60): the line stays open above, with nothing added for it this time.
+
 **1.24.59 did these two lines** (Lantern reads the library’s files itself, in any browser, with no Kiwix server; articles found by title, then read whole by a person, with their links followed). Owed from them, in the queue: full-text search (inside the file it is a Xapian database: a job of its own); the AI’s own line for reading on (built, wrong in three reviews, taken out); pictures; and the first try on a real Wikipedia file and on a tablet, which only Adam’s machines can show (`agent/QUESTIONS.md`, 0k).
 
 - 2026-12-09: "It seems like we should be able to build our own kiwix server into lantern that accesses the files for wikipedia just like the AI server that we incorporated to save speed as some of the test questions seem to be delayed accessing through the server"
