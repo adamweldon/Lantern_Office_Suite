@@ -36054,7 +36054,7 @@ Lantern.RFB = (function () {
     try { b = L.ai && typeof L.ai.base === "function" ? String(L.ai.base() || "") : ""; } catch (e) { b = ""; }
     return b || ownBase();
   }
-  // want: "status" (any answer: its status), "ok" (200), "id" (200 and data[0].id). bare: the fetch with no code added.
+  // want: "both" (any answer: {s: status, id: data[0].id or ""}), "ok" (200), "id" (200 and data[0].id). bare: no code added.
   function ask(url, want, bare) {
     return new Promise(function (ok, no) {
       var ac = null, done = false, tm, o = { cache: "no-store", credentials: "omit", redirect: "error" }, f, j = join();
@@ -36064,29 +36064,31 @@ Lantern.RFB = (function () {
       try {
         f = bare && j && typeof j.bareFetch === "function" ? j.bareFetch(url, o) : fetch(url, o);
         f.then(function (r) {
-          if (want === "status") return end(ok, r ? r.status : 0);
+          if (want === "both" && (!r || r.status !== 200)) return end(ok, { s: r ? r.status : 0, id: "" });
           if (!r || r.status !== 200) throw new Error("status");
-          return want === "id" ? r.json() : "";
+          return want === "ok" ? "" : want === "both" ? r.json().then(null, function () { return null; }) : r.json();
         }).then(function (v) {
           if (done) return;
-          if (want !== "id") return end(ok, "");
+          if (want === "ok") return end(ok, "");
           var d = v && v.data, id = d && d[0] && d[0].id;
+          if (want === "both") return end(ok, { s: 200, id: typeof id === "string" ? id : "" });
           if (typeof id !== "string" || !id) throw new Error("id");
           end(ok, id);
         }).then(null, function (e) { end(no, e); });
       } catch (e) { end(no, e); }
     });
   }
-  function openCheck(a) {
-    var b = pageBase();
-    return Promise.all([ask(b + "metrics", "ok", true), ask(a + "v1/models", "id", true), ask(b + "v1/models", "id", true)]).then(function (r) { return r[1] === r[2] ? "open" : false; });
+  // o: the bare answer of this page's own v1/models, used as the own answer when the page base is that same place
+  function openCheck(a, o) {
+    var b = pageBase(), mine = o ? (o.s === 200 && o.id ? Promise.resolve(o.id) : Promise.reject(new Error("own"))) : ask(b + "v1/models", "id", true);
+    return Promise.all([ask(b + "metrics", "ok", true), ask(a + "v1/models", "id", true), mine]).then(function (r) { return r[1] === r[2] ? "open" : false; });
   }
   // "open", "keyed" (confirmed, with the code) or false
   function confirmed(a) {
     var own = ownBase();
-    return ask(own + "v1/models", "status", true).then(function (s) {
+    return ask(own + "v1/models", "both", true).then(function (o) {
       var j, st, c;
-      if (s !== 401) return openCheck(a);
+      if (o.s !== 401) return openCheck(a, pageBase() === own ? o : null);
       j = join(); if (!j) return false;
       try { st = j.state(); c = String(j.code() || ""); } catch (e) { return false; }
       if (!st || st.fromLink !== true || !c) return false;
