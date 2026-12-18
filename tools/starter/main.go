@@ -257,11 +257,11 @@ func main() {
 	log.Printf("Lantern starter %s: Lantern %s in %s", starterVersion, siteVersion(s.site), root)
 	s.memMB = memMB()
 
-	ln, err := listenTCP(fmt.Sprintf("127.0.0.1:%d", *flagPort))
+	ln, err := listenTCP(fmt.Sprintf("%s:%d", bindHost(), *flagPort))
 	// another program (not a Lantern) has the address: the next spare one, unless one was asked for
 	for i := 0; err != nil && !portSet && i < len(spare); i++ {
 		var e2 error
-		if ln, e2 = listenTCP(fmt.Sprintf("127.0.0.1:%d", spare[i])); e2 == nil {
+		if ln, e2 = listenTCP(fmt.Sprintf("%s:%d", bindHost(), spare[i])); e2 == nil {
 			log.Printf("127.0.0.1:%d is taken by another program: Lantern is at 127.0.0.1:%d", *flagPort, spare[i])
 			*flagPort, err = spare[i], nil
 		}
@@ -272,10 +272,10 @@ func main() {
 	s.plan()
 	go s.worker()
 	go s.idleWatch()
-	srv := &http.Server{Handler: s, ReadHeaderTimeout: 30 * time.Second}
-	go func() { _ = srv.Serve(ln) }()
-	if !*flagNoBrowser {
-		openBrowser(fmt.Sprintf("http://127.0.0.1:%d/", *flagPort))
+	srv := shareServer(&http.Server{Handler: s, ReadHeaderTimeout: 30 * time.Second})
+	go func() { _ = srv.Serve(shareListener(ln)) }()
+	if u := shareAnnounce(s); !*flagNoBrowser {
+		openBrowser(u)
 	}
 	if s.haveEngine() && s.anyModel() != "" {
 		s.startEngine()
@@ -663,7 +663,7 @@ func (s *Starter) worker() {
 		busy := s.busyLocked()
 		s.awake = busy
 		s.mu.Unlock()
-		if !busy {
+		if !busy && !*flagShare { // --share keeps the computer awake while it runs
 			setAwake(false)
 		}
 		if restart || (err == nil && j.ID == "engine") {
@@ -1034,7 +1034,7 @@ func (s *Starter) idleWatch() {
 		idle := time.Since(s.lastSeen)
 		busy := s.busyLocked()
 		s.mu.Unlock()
-		if !busy && idle > *flagIdle && !*flagReady {
+		if !busy && idle > *flagIdle && !*flagReady && !*flagShare {
 			s.stop(fmt.Sprintf("no Lantern page for %s and nothing downloading", idle.Round(time.Minute)))
 			return
 		}
@@ -1065,6 +1065,10 @@ func ownOrigin(o string) bool {
 }
 
 func (s *Starter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if *flagShare { // the front door (share.go)
+		s.serveShared(w, r)
+		return
+	}
 	if !ownHost(r.Host) || (strings.HasPrefix(r.URL.Path, "/lantern-setup/") && r.Method != "GET" && !ownOrigin(r.Header.Get("Origin"))) {
 		http.Error(w, "Lantern answers only its own pages", http.StatusForbidden)
 		return

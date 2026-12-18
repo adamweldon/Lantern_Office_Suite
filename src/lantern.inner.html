@@ -9,7 +9,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.60 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.61 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -213,7 +213,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.60",
+  version: "1.24.61",
   apps: {},
   order: []
 };
@@ -87009,6 +87009,8 @@ Lantern.RFB = (function () {
 // the right shelf over questions whose shelf is known (tests/fixtures/catalog_labels.json; tools/calibrate_catalog.js
 // counts them again and tests/catalog_1238.js fails when the counts no longer hold). The person sees the percentage;
 // the model sees a word (sure, likely, unsure), because a small model copies a number it is shown.
+// A recipe card the shelves below do not list may name its own shelf (card.shelf, a shelf that exists: 1.24.61); the
+// table below always comes first.
 // It runs only with the library prompt (AI tile, Prompt size: Library). The other prompts are as they were, and Lantern
 // Bench runs both, so that the numbers decide.
 (function () {
@@ -87151,7 +87153,8 @@ Lantern.RFB = (function () {
       if (fam) add("3.3", "letters");
       var cards = [];
       try { cards = A && A.match ? A.match(q) : []; } catch (e3) { cards = []; }
-      for (i = 0; i < cards.length; i++) add(RECIPE[cards[i].id], cards.length === 1 ? "card-one" : "card-many");
+      // (1.24.61) a card not in the shelves\u2019 recipe table may name its own shelf (card.shelf, a shelf that exists)
+      for (i = 0; i < cards.length; i++) add(RECIPE[cards[i].id] || (typeof cards[i].shelf === "string" && BYID[cards[i].shelf] ? cards[i].shelf : ""), cards.length === 1 ? "card-one" : "card-many");
       if (!out.length) {
         var picked = [];
         try { picked = L.aiPrompt && L.aiPrompt.pick ? L.aiPrompt.pick(q, []) : []; } catch (e4) { picked = []; }
@@ -95834,6 +95837,93 @@ Lantern.RFB = (function () {
 })();
 // ===========================================================================
 // MODULE: AI_POWER_AMPS - END
+
+// MODULE: AI_ENERGY_COST - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.aiEnergyCost = {parse(question) -> null or {card: 'energy-cost'|'energy-cost-two', values: {slot: number}, expected: number}}; adds the cards energy-cost and energy-cost-two (each with shelf '2.1' and index false) to Lantern.assistCards and, where parse fits, keeps total-cost from being offered (its when wrapped in place).
+// (1.24.61, order e1) What one or two appliances cost to run. Last night's card matched a sentence's shape with free
+// words in it, and a review found 253 of 667 questions given a wrong line. This one reads the WHOLE question as a closed
+// grammar: every word is one listed below, every number is one of the card's blanks with its own unit, nothing is left
+// over; anything else gets no energy card and the cards as before (CLAUDE.md rule 7: when unsure, offer nothing).
+// Left out on purpose: led (a "60 W" LED is often its equivalent rating), motor, speaker, generator, any source of
+// power, kW, Wh, minutes, a week, a count, a condition, a fee, a second price, a third appliance.
+(function () {
+  "use strict";
+  var L = window.Lantern;
+  if (!L || L.aiEnergyCost) return;
+  var N = "(\\d+(?:\\.\\d+)?)";
+  var NAME = "(?:water pump|rice cooker|sewing machine|ceiling fan|desk lamp|table lamp|grain mill|washing machine|bulb|lamp|light|fan|" +
+    "heater|radio|television|tv|fridge|refrigerator|freezer|kettle|iron|laptop|computer|printer|router|modem|pump|charger|blender|toaster|microwave|cooker)";
+  // a currency: its words, singular and plural the same (penny = pence)
+  var CURS = { dollar: "dollar", dollars: "dollar", cent: "cent", cents: "cent", euro: "euro", euros: "euro", pound: "pound", pounds: "pound",
+    pence: "pence", penny: "pence", shilling: "shilling", shillings: "shilling", rupee: "rupee", rupees: "rupee", naira: "naira",
+    cedi: "cedi", cedis: "cedi", peso: "peso", pesos: "peso", kwacha: "kwacha", rand: "rand", franc: "franc", francs: "franc", birr: "birr",
+    yen: "yen", yuan: "yuan", dinar: "dinar", dinars: "dinar", dirham: "dirham", dirhams: "dirham", taka: "taka" };
+  var CUR = "(" + Object.keys(CURS).join("|") + ")";
+  var APP = "an? " + N + " ?(?:w|watt|watts) " + NAME;
+  var HRS = "(?:for )?" + N + " (?:hour|hours) (?:a|per) day";
+  var PRICE = "\\. electricity costs " + N + " " + CUR + " per kwh\\. ";
+  var OVER = " cost over " + N + " (?:day|days)(?:, in " + CUR + ")?";
+  var ASK1 = "(?:what|how much) (?:does it|does that)" + OVER;
+  var ASK2 = "(?:what|how much) (?:does that|do they both|do they|do these|do those|do both)" + OVER;
+  var ONE = new RegExp("^" + APP + " runs " + HRS + PRICE + ASK1 + "$");
+  var EACH = new RegExp("^" + APP + " and " + APP + " each run " + HRS + PRICE + ASK2 + "$");
+  var SEP = new RegExp("^" + APP + " runs " + HRS + " and " + APP + " runs " + HRS + PRICE + ASK2 + "$");
+  function norm(q) { return String(q || "").toLowerCase().replace(/\s+/g, " ").replace(/^ | $/g, "").replace(/[?.!]$/, ""); }
+  // parse(question) -> {card, values, expected} or null
+  function parse(q) {
+    var t = norm(q), m, card, v, k, i, n, cur, ask;
+    if ((m = ONE.exec(t))) { card = "energy-cost"; v = { watts: m[1], hours: m[2], days: m[5], price: m[3] }; cur = m[4]; ask = m[6]; }
+    else if ((m = EACH.exec(t))) { card = "energy-cost-two"; v = { watts1: m[1], hours1: m[3], watts2: m[2], hours2: m[3], days: m[6], price: m[4] }; cur = m[5]; ask = m[7]; }
+    else if ((m = SEP.exec(t))) { card = "energy-cost-two"; v = { watts1: m[1], hours1: m[2], watts2: m[3], hours2: m[4], days: m[7], price: m[5] }; cur = m[6]; ask = m[8]; }
+    else return null;
+    if (ask && CURS[ask] !== CURS[cur]) return null;
+    // a number that could be read two ways gets no card: four or more decimals; a leading zero (060, 00.15); and one to
+    // three digits, a point, exactly three (1.200, 1.000), a thousands mark in much of the world. A comma, 1e3, +5,
+    // .5 and 30. are outside N already; 5.0 and 30.0 can mean only 5 and 30, and pass.
+    for (i = 1; i < m.length; i++) if (m[i] && (/\.\d{4}/.test(m[i]) || /^0\d/.test(m[i]) || /^[1-9]\d{0,2}\.\d{3}$/.test(m[i]))) return null;
+    for (k in v) { n = +v[k]; if (!(n > 0)) return null; v[k] = n; }
+    for (k in v) {
+      if (/^hours/.test(k) && v[k] > 24) return null;
+      if (/^watts/.test(k) && v[k] > 10000) return null;
+    }
+    if (v.days !== Math.floor(v.days) || v.days > 3660) return null;
+    var wh = card === "energy-cost" ? v.watts * v.hours : v.watts1 * v.hours1 + v.watts2 * v.hours2;
+    return { card: card, values: v, expected: wh * v.days / 1000 * v.price };
+  }
+  L.aiEnergyCost = { parse: parse };
+  var cards = L.assistCards;
+  if (!cards || typeof cards.push !== "function") return;
+  // kw: words no other card has (so no other card's fit moves); "hours" is a generic word in Assist's match
+  var KW = ["electricity", "kwh", "runs", "day", "days"], PRE = "Energy in kWh is watts times hours a day times days, divided by 1000. The cost is that energy times the price per kWh.";
+  function offer(id) { return function (q) { var p = null; try { p = parse(q); } catch (e) { p = null; } return !!p && p.card === id; }; }
+  [{ id: "energy-cost", ask: "What does one appliance cost to run, from its watts, its hours a day, the days and the price per kWh?",
+      slots: [{ k: "watts", label: "Power", unit: "W" }, { k: "hours", label: "Hours a day", unit: "hours" }, { k: "days", label: "Days", unit: "days" },
+        { k: "price", label: "Price per kWh", unit: "" }],
+      compose: "={watts}*{hours}*{days}/1000*{price}" },
+    { id: "energy-cost-two", ask: "What do two appliances cost to run, from each one\u2019s watts and hours a day, the days and the price per kWh?",
+      slots: [{ k: "watts1", label: "First power", unit: "W" }, { k: "hours1", label: "First hours a day", unit: "hours" }, { k: "watts2", label: "Second power", unit: "W" },
+        { k: "hours2", label: "Second hours a day", unit: "hours" }, { k: "days", label: "Days", unit: "days" }, { k: "price", label: "Price per kWh", unit: "" }],
+      compose: "=({watts1}*{hours1}+{watts2}*{hours2})*{days}/1000*{price}" }].forEach(function (c) {
+    if (cards.some(function (x) { return x && x.id === c.id; })) return;
+    c.kw = KW; c.when = offer(c.id); c.pre = PRE; c.out = "the cost, in the currency of the price"; c.shelf = "2.1"; c.index = false;
+    cards.push(c);
+  });
+  // total-cost (AI_RECIPES) is not offered where an energy card fits: its when wrapped in place, the same object
+  cards.forEach(function (c) {
+    if (!c || c.id !== "total-cost") return;
+    var old = c.when;
+    if (typeof old !== "function" && !(old && typeof old.test === "function")) return;
+    c.when = function (q) {
+      var p = null; try { p = parse(q); } catch (e) { p = null; }
+      if (p) return false;
+      return typeof old === "function" ? old(q) : old.test(q);
+    };
+  });
+})();
+// MODULE: AI_ENERGY_COST - END
+
 // ===========================================================================
 // ===========================================================================
 // MODULE: PLACES_DATA - START

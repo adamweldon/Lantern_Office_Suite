@@ -12,6 +12,7 @@
 // messages (1.24.56: the words sent back for a number that is not in the question).
 // share (1.24.58: the QR code, Lantern.aiQueue, the AI app's Share section).
 // libraryLocal (1.24.59: Lantern's own reader of the library's files: the zstd and xz decoders, the answerer, the AI app's section).
+// energy_card (1.24.61: the electricity-bill card, its shelf, out of the index).
 // Facts recorded are stable ones (names, counts, booleans); timings never.
 (async () => {
   const L = window.Lantern, out = { __fail: [] };
@@ -404,6 +405,24 @@
     held(r.normalize[1] === 'ABCD2345' && r.normalize[2] === '', 'Lantern.join.normalize: ' + JSON.stringify(r.normalize));
     held(r.format[0] === 'ABCD-2345' && r.format[1] === '' && r.format[2] === '', 'Lantern.join.format: ' + JSON.stringify(r.format));
     held(r.bar === false, 'the join bar #lantern-join is on a page that was never refused');
+    return r;
+  });
+  // (1.24.61) energy_card: the electricity-bill card read as a closed grammar (order e1, AI_ENERGY_COST and one addition in
+  // LIBRARY_CATALOG's route(); tests/energy_bill_card.js): a fair question gets it on shelf 2.1, a trap keeps total-cost,
+  // and the card is not in the search index. Ids, a shelf and a count only.
+  await section('energy_card', async () => {
+    const fair = 'A 60 W lamp runs 5 hours a day. Electricity costs 0.15 dollars per kWh. What does it cost over 30 days?';
+    const trap = 'A 60 W equivalent lamp runs 5 hours a day. Electricity costs 0.15 dollars per kWh. What does it cost over 30 days?';
+    const ids = (q) => L.assist.match(q).map((x) => x.id);
+    const rt = L.catalog && typeof L.catalog.route === 'function' ? L.catalog.route(fair) : null;
+    const r = {
+      fair: ids(fair), trap: ids(trap), shelf: rt ? rt.shelf + '/' + rt.ev : null,
+      indexed: L.suite && L.suite.entries ? L.suite.entries().filter((e) => e.kind === 'recipe' && /^energy-cost/.test(e.id)).length : null,
+    };
+    held(r.fair.join() === 'energy-cost', 'the fair electricity question is given ' + r.fair.join());
+    held(r.trap.join() === 'total-cost', 'a 60 W equivalent lamp is given ' + r.trap.join());
+    held(r.shelf === '2.1/card-one', 'the fair electricity question is routed to ' + r.shelf);
+    held(r.indexed === 0, r.indexed + ' energy cards are in the search index');
     return r;
   });
   return out;
