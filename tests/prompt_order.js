@@ -55,16 +55,22 @@ setTimeout(function () {
     console.log("recorded " + full.off.length + " prompts twice and " + short.length + " short prompts to " + FIX); process.exit(0);
   }
   var BASE = JSON.parse(fs.readFileSync(FIX, "utf8"));
+  // (mended by the lead, 1.24.61) the electricity-bill questions are given the electricity-bill card in place of total-cost
+  // (AI_ENERGY_COST, meant; tests/energy_bill_card.js holds which questions get it). A question is let off the three comparisons of its
+  // RECIPES lines with 1.24.56 only while its one card is that card; everything from QUESTION on, the fixed start and the NEED pair hold for it.
+  var MEANT = {};
+  ["a", "b"].forEach(function (set) { items(set).forEach(function (it) { var c = A.match(it.q); if (c.length === 1 && /^energy-cost(-two)?$/.test(c[0].id)) MEANT[set + ":" + it.id] = 1; }); });
+  ok("(1.24.61) only the electricity-bill questions are let off: " + Object.keys(MEANT).join(", "), Object.keys(MEANT).sort().join() === "a:power-bill,b:fridge-bill-b", Object.keys(MEANT));
   ["off", "on"].forEach(function (k) {
     var ps = full[k], tag = " (library " + k + ")";
     ok("152 formula prompts of sets a and b" + tag, ps.length === 152 && ps.every(function (x) { return /^You are a careful calculation assistant/.test(x.p) && fnEnd(x.p) > 5000; }), ps.length);
     // (a)
-    var badLines = ps.filter(function (x) { var b = BASE.full[k][x.id]; return !b || b.lines !== sha(lines(x.p)); }).map(function (x) { return x.id; });
+    var badLines = ps.filter(function (x) { var b = BASE.full[k][x.id]; return !b || b.lines !== sha(lines(x.p)); }).filter(function (x) { return !MEANT[x.id]; }).map(function (x) { return x.id; });
     ok("(a) every prompt holds exactly the lines 1.24.56 gave it" + tag, !badLines.length, badLines.slice(0, 6));
     var badTail = ps.filter(function (x) { var b = BASE.full[k][x.id]; return !b || b.tail !== sha(tail(x.p)); }).map(function (x) { return x.id; });
     ok("(a) from QUESTION on, every prompt is 1.24.56's" + tag, !badTail.length, badTail.slice(0, 6));
     var two = ps.filter(function (x) { return L.aiQuestionNumbers(x.q).length >= 2; }), few = ps.filter(function (x) { return L.aiQuestionNumbers(x.q).length < 2; });
-    var badWhole = two.filter(function (x) { return BASE.full[k][x.id].whole !== sha(x.p); }).map(function (x) { return x.id; });
+    var badWhole = two.filter(function (x) { return BASE.full[k][x.id].whole !== sha(x.p); }).filter(function (x) { return !MEANT[x.id]; }).map(function (x) { return x.id; });
     ok("(a) a question with two numbers or more has 1.24.56's prompt whole (" + two.length + ")" + tag, two.length > 40 && !badWhole.length, badWhole.slice(0, 6));
     var badBlank = few.filter(function (x) { var n = x.p.split("\n").filter(function (y) { return y === ""; }).length - BASE.full[k][x.id].blanks; return n < 0 || n > 1; }).map(function (x) { return x.id; });
     ok("(a) the others gain at most one blank line (" + few.length + ")" + tag, few.length > 80 && !badBlank.length, badBlank.slice(0, 6));
@@ -84,7 +90,7 @@ setTimeout(function () {
     }).map(function (x) { return x.id; });
     ok("(c) the NEED pair is shown only for fewer than two numbers, once, first after FUNCTIONS" + tag, !badPlace.length, badPlace.slice(0, 6));
   });
-  var badShort = short.filter(function (x) { return BASE.short[x.id] !== sha(x.p); }).map(function (x) { return x.id; });
+  var badShort = short.filter(function (x) { return BASE.short[x.id] !== sha(x.p); }).filter(function (x) { return !MEANT[x.id]; }).map(function (x) { return x.id; });
   ok("(d) the short prompt is 1.24.56's for all " + short.length, short.length === 152 && !badShort.length, badShort.slice(0, 6));
   console.log(passes + " passed, " + fails + " failed");
   if (!fails) console.log("ALL PROMPT ORDER CHECKS PASS");
