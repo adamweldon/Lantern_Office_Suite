@@ -1,0 +1,174 @@
+// MODULE: WRITER_CONTENTS - START
+// Depends: CORE, WRITER
+// Exports: NONE
+// Boundary: Adds the entry 'contents' to Lantern.writerTools after 'Jump between headings', and one Lantern.writerEditHooks function (a tap on a contents line goes to its heading); exports nothing.
+// ===========================================================================
+// Contents (order w3, 2026-12-18; mended w3b): a linked, nested list of the
+// page's H1-H3, or the one list there brought up to date in place. THE list:
+// a top-level UL/OL whose every item is exactly one link to # (a heading of
+// this page, or an id nothing has: Import drops ids and classes), with the
+// class lp-toc, two items or more, or a Contents line just above it. Nesting
+// by a stack: a heading's parent is the nearest earlier one of a higher level.
+// Ids: a heading keeps its own when nothing else in the document has it (wr-
+// ids are Writer's); one Import dropped comes back from the old list's
+// words-to-link pairs; the rest are lp-h-(largest number used, links too, +1).
+// The list goes in by one api.exec where the browser allows it (Undo takes it
+// back in one), never inside a list, quote or cell. No guide section (the
+// lead, 2026-12-19). By hand only: this tool owes its door (agent/DOORS.md).
+(function () {
+  var L = window.Lantern;
+  if (!L) return;
+  var box = null;
+  function esc(s) { return L.esc ? L.esc(s) : String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  function words(h) { return String(h.textContent || "").replace(/\s+/g, " ").replace(/^ | $/g, ""); }
+  function isPH(n) { return !!n && /^(P|H[1-6])$/.test(n.nodeName); }
+  function empty(n) { return n.nodeName === "P" && !words(n) && !n.querySelector("img"); }
+  function oneLink(li) {
+    var a = null, k;
+    for (k = li.firstChild; k; k = k.nextSibling) {
+      if (k.nodeType === 3 && !/\S/.test(k.nodeValue)) continue;
+      if (k.nodeType === 1 && /^(UL|OL|BR)$/.test(k.nodeName)) continue;
+      if (a || k.nodeName !== "A") return null;
+      a = k;
+    }
+    return a && /^#./.test(a.getAttribute("href") || "") && words(a) ? a : null;
+  }
+  function ours(page, l) {
+    var lis = l.getElementsByTagName("li"), i, a, t, p = l.previousElementSibling;
+    for (i = 0; i < lis.length; i++) {
+      a = oneLink(lis[i]);
+      if (!a) return false;
+      t = document.getElementById(a.getAttribute("href").slice(1));
+      if (t && !(page.contains(t) && /^H[1-3]$/.test(t.nodeName))) return false;
+    }
+    return /(^|\s)lp-toc(\s|$)/.test(l.className) || lis.length > 1 || (lis.length > 0 && p && p.nodeName === "P" && words(p) === "Contents");
+  }
+  function lists(page) {
+    var k = page.children, out = [], i;
+    for (i = 0; i < k.length; i++) if (/^(UL|OL)$/.test(k[i].nodeName) && ours(page, k[i])) out.push(k[i]);
+    return out;
+  }
+  function heads(page) {
+    var all = page.querySelectorAll("h1,h2,h3"), out = [], i;
+    for (i = 0; i < all.length; i++) if (words(all[i])) out.push(all[i]);
+    return out;
+  }
+  function setIds(page, hs, list) {
+    var max = 0, used = Object.create(null), other = Object.create(null), seen = Object.create(null), pair = Object.create(null), all = document.querySelectorAll("[id]"), as = page.querySelectorAll("a[href]"), i, m, id, w;
+    for (i = 0; i < all.length; i++) {
+      used[all[i].id] = 1;
+      if (hs.indexOf(all[i]) < 0) other[all[i].id] = 1;
+      m = /^lp-h-(\d+)$/.exec(all[i].id); if (m && +m[1] > max) max = +m[1];
+    }
+    for (i = 0; i < as.length; i++) { m = /^#lp-h-(\d+)$/.exec(as[i].getAttribute("href")); if (m && +m[1] > max) max = +m[1]; }
+    as = list ? list.getElementsByTagName("a") : [];
+    for (i = 0; i < as.length; i++) {
+      w = words(as[i]); id = as[i].getAttribute("href").slice(1);
+      pair[w] = pair[w] === undefined && !used[id] ? id : "";
+    }
+    for (i = 0; i < hs.length; i++) {
+      id = hs[i].getAttribute("id") || "";
+      if (!id || seen[id] || other[id] || !/^[\w-]+$/.test(id) || /^wr-/.test(id)) {
+        id = pair[words(hs[i])];
+        if (!id || seen[id]) { max++; id = "lp-h-" + max; }
+        hs[i].id = id;
+      }
+      seen[id] = 1;
+    }
+  }
+  function items(hs) {
+    var st = [], i, lv, d, cur = -1, out = "";
+    for (i = 0; i < hs.length; i++) {
+      lv = +hs[i].tagName.charAt(1);
+      while (st.length && st[st.length - 1] >= lv) st.pop();
+      d = st.length; st.push(lv);
+      if (i && d > cur) out += "<ul>";
+      else if (i) { out += "</li>"; while (cur > d) { out += "</ul></li>"; cur--; } }
+      cur = d;
+      out += "<li><a href=\x22#" + hs[i].id + "\x22>" + esc(words(hs[i])) + "</a>";
+    }
+    out += "</li>";
+    while (cur > 0) { out += "</ul></li>"; cur--; }
+    return out;
+  }
+  function sel(r) { var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); }
+  function caretAt(node, atEnd) { var r = document.createRange(); r.selectNodeContents(node); r.collapse(!atEnd); sel(r); }
+  // the gap the list goes in: [block before it, block after it]
+  function gap(page) {
+    var s = window.getSelection(), n = s && s.rangeCount ? s.getRangeAt(0).startContainer : null, f = page.firstElementChild;
+    if (n && page.contains(n) && n !== page) {
+      while (n.parentNode !== page) n = n.parentNode;
+      if (n.nodeType !== 1) return [n.previousElementSibling, n.nextElementSibling];
+      if (isPH(n)) return empty(n) ? [n, n] : [n, n.nextElementSibling];
+      if (!/^(TABLE|PRE)$/.test(n.nodeName) && !isPH(n.previousElementSibling)) return [n, n.nextElementSibling];
+      return [n.previousElementSibling, n];
+    }
+    return f && f.nodeName === "H1" ? [f, f.nextElementSibling] : [null, f];
+  }
+  function say(api, msg) {
+    if (box && box.parentNode) box.parentNode.removeChild(box);
+    box = null;
+    if (!L.el || !api.panel) return;
+    box = L.el("div", { "class": "wtoolpanel", role: "status", text: msg });
+    box.id = "wr-contents-say";
+    api.panel(box);
+  }
+  function run(api) {
+    var page = api.page, hs = heads(page), ls, list, html, g, a, b, r, d, n = "", c;
+    if (!hs.length) { say(api, "No headings yet: make a line a heading with H1 or H2, then tap Contents again."); return; }
+    ls = lists(page); list = ls[0] || null;
+    setIds(page, hs, list);
+    html = items(hs);
+    c = hs.length + " headings.";
+    if (list) {
+      list.className = "lp-toc";
+      page.focus();
+      r = document.createRange(); r.selectNodeContents(list); sel(r);
+      api.exec("insertHTML", html);
+      say(api, "Contents brought up to date: " + c + (ls.length > 1 ? " Another contents list further on was left as it is." : ""));
+      return;
+    }
+    html = "<p class=\x22lp-toc-title\x22><b>Contents</b></p><ul class=\x22lp-toc\x22>" + html + "</ul>";
+    g = gap(page); a = g[0]; b = g[1];
+    page.focus();
+    if (a && a === b) caretAt(a, false);
+    else if (b && (/^(H[1-6]|PRE)$/.test(b.nodeName) || (b.nodeName === "P" && !empty(b)))) caretAt(b, false);
+    else if (b && b.nodeName === "TABLE") { r = document.createRange(); r.setStartBefore(b); r.collapse(true); sel(r); }
+    else if (isPH(a)) { caretAt(a, true); api.exec("insertParagraph"); n = " Undo takes it out in two presses (this browser makes it two steps here)."; }
+    else {
+      d = document.createElement("div"); d.innerHTML = html;
+      while (d.firstChild) page.insertBefore(d.firstChild, b || null);
+      if (api.save) api.save();
+      say(api, "Contents added: " + c + " Undo cannot take it out here: delete it by hand if need be.");
+      return;
+    }
+    api.exec("insertHTML", html);
+    say(api, "Contents added: " + c + n);
+  }
+  function hook(api) {
+    var page = api && api.page;
+    if (!page || !page.addEventListener) return;
+    page.addEventListener("click", function (e) {
+      var a = e.target, h, href, y, ls, i, inl = false;
+      while (a && a !== page && a.nodeName !== "A") a = a.parentNode;
+      if (!a || a === page) return;
+      href = a.getAttribute("href") || "";
+      if (href.charAt(0) !== "#" || href.length < 2) return;
+      ls = lists(page);
+      for (i = 0; i < ls.length; i++) if (ls[i].contains(a)) inl = true;
+      h = document.getElementById(href.slice(1));
+      if (!inl || !h || !page.contains(h)) return;
+      e.preventDefault();
+      y = h.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop) - 130;
+      window.scrollTo(0, y < 0 ? 0 : y);
+      caretAt(h, false);
+    });
+  }
+  var T = L.writerTools = L.writerTools || [], at = -1, i;
+  for (i = 0; i < T.length; i++) if (T[i] && T[i].title === "Jump between headings") at = i + 1;
+  var entry = { id: "contents", label: "Contents", title: "Insert a contents list of the headings, or bring the one there up to date", run: run };
+  if (at < 0) T.push(entry); else T.splice(at, 0, entry);
+  (L.writerEditHooks = L.writerEditHooks || []).push(hook);
+})();
+// ===========================================================================
+// MODULE: WRITER_CONTENTS - END

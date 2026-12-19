@@ -9,7 +9,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.61 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.62 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -213,7 +213,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.61",
+  version: "1.24.62",
   apps: {},
   order: []
 };
@@ -7303,209 +7303,6 @@ Lantern.drawShapes = (function () {
 })();
 // MODULE: WRITER_PARA - END
 
-// MODULE: WRITER_TABLE_TOOLS - START
-// Depends: CORE, WRITER
-// Exports: NONE
-// Boundary: Adds the entry 'table-tools' to Lantern.writerTools after 'Insert a table' (panel #wr-tabletools); exports nothing (no guide section: the lead, 2026-12-19).
-// Order w1 of 2026-12-18. With the caret in a table cell: add a row above or below, a column left or right, delete
-// the row, the column or the table. The table is read as a grid (a cell sits at the first free column of its row and
-// covers colspan columns and rowspan rows; a rowspan past the last row counts to the last row), so merged cells from
-// a Word file are kept whole: a span the new line crosses grows by one, a span the deleted line was part of shrinks
-// by one; a span past the last row is written back as the rows it covers. Row below goes under the caret cell's
-// whole span. The change is made on a copy, and the whole table replaced through insertHTML, so Writer's Undo takes
-// it back; the next node after it goes in the same replace, as it was (Chromium puts a lone table into a list or
-// quote after it, and drops an hr). No merge, no split, no shading. By hand only: this tool owes its door (agent/DOORS.md, the Writer door).
-(function () {
-  var L = window.Lantern;
-  if (!L || !L.el) return;
-  var T = L.writerTools = L.writerTools || [];
-  var NOT_IN = "Put the cursor in a table cell first.";
-  var DONE = { above: "Row added above.", below: "Row added below.", left: "Column added left.",
-    right: "Column added right.", delrow: "Row deleted.", delcol: "Column deleted.", table: "Table deleted." };
-
-  // grid(t): {g: rows of cell records by grid column, cells: records in document order, R, W}
-  function grid(t) {
-    var rows = t.rows, R = rows.length, g = [], cells = [], W = 0, i, j, x, y, k;
-    for (i = 0; i < R; i++) g.push([]);
-    for (i = 0; i < R; i++) {
-      x = 0;
-      for (j = 0; j < rows[i].cells.length; j++) {
-        var el = rows[i].cells[j];
-        while (g[i][x]) x++;
-        var w = parseInt(el.getAttribute("colspan"), 10), h = parseInt(el.getAttribute("rowspan"), 10);
-        if (!(w >= 1)) w = 1;
-        var h0 = h;
-        if (h === 0) h = R - i; else if (!(h >= 1)) h = 1;
-        if (i + h > R) h = R - i;
-        var o = { el: el, r: i, c: x, cs: w, rs: h };
-        if (h0 === 0 || h0 > h) o.cut = true;
-        cells.push(o);
-        for (y = i; y < i + h; y++) for (k = x; k < x + w; k++) g[y][k] = o;
-        x += w;
-      }
-    }
-    for (i = 0; i < R; i++) if (g[i].length > W) W = g[i].length;
-    return { g: g, cells: cells, R: R, W: W };
-  }
-  function span(el, name, n) { if (n > 1) el.setAttribute(name, String(n)); else el.removeAttribute(name); }
-  function fresh(tag) { var c = document.createElement(tag); c.innerHTML = "<br>"; return c; }
-  // first record of row y at grid column >= from (> from when after is set), or null
-  function firstIn(gi, y, from, after) {
-    for (var i = 0; i < gi.cells.length; i++) {
-      var o = gi.cells[i];
-      if (o.r === y && (after ? o.c > from : o.c >= from)) return o;
-    }
-    return null;
-  }
-  function caretCell(page) {
-    var s = window.getSelection();
-    if (!s || !s.rangeCount) return null;
-    for (var n = s.getRangeAt(0).startContainer; n && n !== page; n = n.parentNode)
-      if (n.nodeName === "TD" || n.nodeName === "TH") return page.contains(n) ? n : null;
-    return null;
-  }
-  function tableOf(n) { while (n && n.nodeName !== "TABLE") n = n.parentNode; return n; }
-  function select(node, contents) {
-    var r = document.createRange();
-    if (contents) { r.selectNodeContents(node); r.collapse(true); } else r.selectNode(node);
-    var s = window.getSelection();
-    s.removeAllRanges();
-    s.addRange(r);
-  }
-
-  // change(copy, cc, kind): makes the change on the copy; returns [row, col] for the caret, or null (the table goes)
-  function change(copy, cc, kind) {
-    var gi = grid(copy), rows = copy.rows, R = gi.R, W = gi.W, g = gi.g, me = null, i, x, y, o, b;
-    for (i = 0; i < gi.cells.length; i++) if (gi.cells[i].el === cc) me = gi.cells[i];
-    var r = me.r, c = me.c;
-    for (i = 0; i < gi.cells.length; i++) if (gi.cells[i].cut) span(gi.cells[i].el, "rowspan", gi.cells[i].rs);
-    if (kind === "above" || kind === "below") {
-      b = kind === "above" ? r : r + me.rs;
-      var tr = document.createElement("tr"), row = rows[r], allTh = row.cells.length > 0;
-      for (i = 0; i < row.cells.length; i++) if (row.cells[i].nodeName !== "TH") allTh = false;
-      for (x = 0; x < W; x++) {
-        var up = b > 0 ? g[b - 1][x] : null, down = b < R ? g[b][x] : null;
-        if (up && up === down) {
-          if (!up.grown) { up.grown = true; span(up.el, "rowspan", up.rs + 1); }
-          continue;
-        }
-        var tag = g[r][x] ? g[r][x].el.nodeName : "TD";
-        if (kind === "below" && allTh) tag = "TD";
-        tr.appendChild(fresh(tag));
-      }
-      if (b < R) rows[b].parentNode.insertBefore(tr, rows[b]);
-      else rows[R - 1].parentNode.insertBefore(tr, rows[R - 1].nextSibling);
-      return [b, c];
-    }
-    if (kind === "left" || kind === "right") {
-      b = kind === "left" ? c : c + me.cs;
-      for (y = 0; y < R; y++) {
-        var lf = b > 0 ? g[y][b - 1] : null, rt = b < W ? g[y][b] : null;
-        if (lf && lf === rt) {
-          if (!lf.grown) { lf.grown = true; span(lf.el, "colspan", lf.cs + 1); }
-          continue;
-        }
-        var nb = lf || rt, nc = fresh(nb ? nb.el.nodeName : "TD"), at = firstIn(gi, y, b, false);
-        if (at) rows[y].insertBefore(nc, at.el); else rows[y].appendChild(nc);
-      }
-      return [r, b];
-    }
-    if (kind === "delrow") {
-      if (R === 1) return null;
-      for (i = 0; i < gi.cells.length; i++) {
-        o = gi.cells[i];
-        if (o.r < r && o.r + o.rs > r) span(o.el, "rowspan", o.rs - 1);
-        else if (o.r === r && o.rs > 1) {
-          var p = firstIn(gi, r + 1, o.c, true);
-          if (p) rows[r + 1].insertBefore(o.el, p.el); else rows[r + 1].appendChild(o.el);
-          span(o.el, "rowspan", o.rs - 1);
-        }
-      }
-      rows[r].parentNode.removeChild(rows[r]);
-      return [r, c];
-    }
-    // delcol
-    if (W === 1) return null;
-    for (i = 0; i < gi.cells.length; i++) {
-      o = gi.cells[i];
-      if (o.c <= c && o.c + o.cs > c) {
-        if (o.cs > 1) span(o.el, "colspan", o.cs - 1);
-        else o.el.parentNode.removeChild(o.el);
-      }
-    }
-    return [r, c];
-  }
-
-  function act(api, kind, say) {
-    var page = api.page, cell = caretCell(page);
-    if (!cell) { say.textContent = NOT_IN; return; }
-    var t = tableOf(cell), idx = Array.prototype.indexOf.call(page.querySelectorAll("table"), t), to = null;
-    if (kind !== "table") {
-      var copy = t.cloneNode(true);
-      to = change(copy, copy.rows[cell.parentNode.rowIndex].cells[cell.cellIndex], kind);
-    }
-    select(t, false);
-    if (!to) {
-      api.exec("delete");
-      say.textContent = DONE.table;
-      return;
-    }
-    // the next node (past white space and page gaps) is replaced with the table, as it was
-    var n = t.nextSibling, html = copy.outerHTML, rg = document.createRange();
-    while (n && (n.nodeType === 1 ? /lp-gap/.test(n.className) : n.nodeType === 3 && !/\S/.test(n.nodeValue))) n = n.nextSibling;
-    if (n) {
-      rg.setStartAfter(t);
-      rg.setEndAfter(n);
-      var box = document.createElement("div");
-      box.appendChild(rg.cloneContents());
-      html += box.innerHTML;
-      rg.setStartBefore(t);
-      var s = window.getSelection();
-      s.removeAllRanges();
-      s.addRange(rg);
-    }
-    api.exec("insertHTML", html);
-    var nt = page.querySelectorAll("table")[idx];
-    if (nt) {
-      var gi = grid(nt);
-      if (gi.R) {
-        var y = Math.min(to[0], gi.R - 1), row = gi.g[y], o = row[Math.min(to[1], row.length - 1)];
-        if (!o) o = row[row.length - 1];
-        if (o) select(o.el, true);
-      }
-    }
-    say.textContent = DONE[kind];
-  }
-
-  function tool(api) {
-    var old = document.getElementById("wr-tabletools");
-    if (old) { old.parentNode.removeChild(old); return; }
-    var el = L.el, say = el("span", { "class": "muted", id: "wr-tabletools-say" });
-    function keep(e) { e.preventDefault(); }
-    function btn(text, kind) {
-      return el("button", { text: text, onmousedown: keep, onclick: function () { act(api, kind, say); } });
-    }
-    var box = el("div", { "class": "wtoolpanel" }, [
-      el("div", { "class": "row" }, [
-        btn("Row above", "above"), btn("Row below", "below"), btn("Column left", "left"),
-        btn("Column right", "right"), btn("Delete row", "delrow"), btn("Delete column", "delcol"),
-        btn("Delete table", "table"),
-        el("button", { "class": "ghost", text: "\u00d7", "aria-label": "Close table tools", onmousedown: keep,
-          onclick: function () { if (box.parentNode) box.parentNode.removeChild(box); } }),
-        say
-      ])
-    ]);
-    box.id = "wr-tabletools";
-    api.panel(box);
-  }
-
-  var entry = { id: "table-tools", label: "Rows/Cols", title: "Table tools: add or delete rows and columns (cursor in a table)", run: tool };
-  var at = -1;
-  for (var i = 0; i < T.length; i++) if (T[i] && T[i].title === "Insert a table") { at = i; break; }
-  if (at >= 0) T.splice(at + 1, 0, entry); else T.push(entry);
-})();
-// MODULE: WRITER_TABLE_TOOLS - END
-
 // MODULE: WRITER_PICTURE - START
 // Depends: CORE, WRITER
 // Exports: NONE
@@ -7736,169 +7533,97 @@ Lantern.drawShapes = (function () {
 // Depends: CORE, WRITER
 // Exports: (none) -- adds Find & replace via the Lantern.writerTools hook
 // ===========================================================================
-// Find, Replace, Replace all; Match case, Whole word. A match lies in text
-// of one block with only inline formatting between (a br, picture or other
-// element is a break). Replacing swaps in new text nodes: formatting stays,
-// and the browser's Undo cannot redo old steps at stale offsets.
-// By hand only: this tool owes its AI door (agent/DOORS.md, the Writer door).
+// Case-insensitive find with wrap-around, one-at-a-time replace, and replace
+// all. Works on text nodes directly so bold/italic formatting is preserved.
 (function () {
-  if (!window.Lantern) return;
   var T = window.Lantern.writerTools = window.Lantern.writerTools || [];
-  var opt = { cs: false, ww: false }, NF = !!String.prototype.normalize;
-  var INL = /^(B|I|U|S|EM|STRONG|SPAN|A|FONT|SUB|SUP|MARK|CODE|SMALL|STRIKE|DEL|INS|ABBR|Q)$/;
-  var MK = /[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\u3099\u309a\ufe20-\ufe2f]/;
-  // Word characters: these (letters, marks, digits; not danda or CJK
-  // punctuation) and any cased letter. A low surrogate goes by its high one.
-  var WC = /[0-9A-Za-z_\u00aa\u00b5\u00ba\u0138\u01bb\u01c0-\u01c3\u0250-\u02c1\u02c6-\u02d1\u02e0-\u02e4\u0300-\u036f\u0483-\u0489\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7\u05d0-\u05ea\u05ef-\u05f2\u0610-\u061a\u0620-\u0669\u066e-\u06d3\u06d5-\u06dc\u06df-\u06e8\u06ea-\u06ff\u0750-\u07b1\u08a0-\u08ff\u0900-\u0963\u0966-\u096f\u0971-\u0df3\u0e01-\u0e3a\u0e40-\u0e4e\u0e50-\u0e59\u0e81-\u0edf\u0f20-\u0f33\u0f40-\u0fbc\u1000-\u1049\u1050-\u109f\u10a0-\u10fa\u10fc-\u135f\u1369-\u139f\u1401-\u166c\u166f-\u167f\u1780-\u17d3\u17dc\u17dd\u17e0-\u17e9\u1820-\u18aa\u1ab0-\u1aff\u1c90-\u1cbf\u1dc0-\u1dff\u200c\u200d\u20d0-\u20ff\u2d80-\u2ddf\u3005-\u3007\u303b\u303c\u3041-\u3096\u3099-\u309f\u30a1-\u30fa\u30fc-\u30ff\u3105-\u318e\u31a0-\u31bf\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\ua960-\ua97f\uab00-\uab2f\uac00-\ud7a3\ud7b0-\ud83b\ud840-\ud88f\uf900-\ufaff\ufb1d-\ufb4f\ufb50-\ufdfb\ufe20-\ufe2f\ufe70-\ufefc\uff10-\uff19\uff66-\uff9f\uffa0-\uffdc]/;
-  function wc(s, i) {
-    var c = s.charAt(i);
-    if (c >= "\udc00" && c <= "\udfff") c = s.charAt(i - 1);
-    return !!c && (WC.test(c) || c.toLowerCase() !== c.toUpperCase());
-  }
-  // Is s[i] a word character? An apostrophe between two word characters is.
-  function WRITER_FIND_isW(s, i) {
-    var c = s.charAt(i);
-    if (c === "\x27" || c === "\u2019") return wc(s, i - 1) && wc(s, i + 1);
-    return wc(s, i);
-  }
-  // A page character as matched: soft hyphen none, no-break space a space,
-  // accents decomposed, case folded per character (one sigma).
-  function nc(c) {
-    if (c === "\u00ad") return "";
-    if (c === "\u00a0") return " ";
-    if (NF && c > "\u00bf" && (c < "\ud800" || c > "\udfff")) c = c.normalize("NFD");
-    if (opt.cs) return c;
-    var o = "", i, l;
-    for (i = 0; i < c.length; i++) { l = c.charAt(i).toLowerCase(); o += l === "\u03c2" ? "\u03c3" : l.length === 1 ? l : c.charAt(i); }
-    return o;
-  }
-  function nm(s) { var o = "", i; for (i = 0; i < s.length; i++) o += nc(s.charAt(i)); return o; }
   T.push({ label: "Find", title: "Find & replace", run: function (api) {
     var old = document.getElementById("wr-findbar");
     if (old) { old.parentNode.removeChild(old); return; }
     var el = Lantern.el, lastPos = -1;
     var findIn = el("input", { placeholder: "Find text", "aria-label": "Find text" });
     var repIn = el("input", { placeholder: "Replace with", "aria-label": "Replace with" });
-    var info = el("span", { "class": "muted", id: "wr-find-say" });
+    var info = el("span", { "class": "muted" });
 
-    function blockOf(n) {
-      for (n = n.parentNode; n && n !== api.page; n = n.parentNode) if (!INL.test(n.nodeName)) return n;
-      return api.page;
+    function textNodes() {
+      var w = document.createTreeWalker(api.page, NodeFilter.SHOW_TEXT, null, false);
+      var arr = [], n;
+      while ((n = w.nextNode())) arr.push(n);
+      return arr;
     }
-    // Text as matched (t, a line break at each break); per character its
-    // node (tn), offset (to), and ct: not the first of its page character.
-    function matches() {
-      var q = findIn.value, w = document.createTreeWalker(api.page, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, null, false);
-      var nodes = [], tn = [], to = [], ct = [], t = "", n, v, x, o, y, k, blk = null, b, brk = false, list = [];
-      while ((n = w.nextNode())) {
-        if (n.nodeType !== 3) { if (!INL.test(n.nodeName)) brk = true; continue; }
-        b = blockOf(n);
-        if (nodes.length && (brk || b !== blk)) { t += "\n"; tn.push(-1); to.push(0); ct.push(0); }
-        blk = b; brk = false; k = nodes.length; nodes.push(n); v = n.nodeValue;
-        for (o = 0; o < v.length; o++) {
-          x = nc(v.charAt(o)); t += x;
-          for (y = 0; y < x.length; y++) { tn.push(k); to.push(o); ct.push(y); }
-        }
-      }
-      var fq = nm(q), L = fq.length, m = { nodes: nodes, tn: tn, to: to, len: L, list: list }, p, e;
-      if (!L) return m;
-      var wa = opt.ww && WRITER_FIND_isW(fq, 0), wb = opt.ww && WRITER_FIND_isW(fq, L - 1);
-      p = t.indexOf(fq);
-      while (p !== -1) {
-        e = p + L;
-        if (ct[p] || ct[e] || MK.test(t.charAt(e)) || (wa && WRITER_FIND_isW(t, p - 1)) || (wb && WRITER_FIND_isW(t, e))) p = t.indexOf(fq, p + 1);
-        else { list.push(p); p = t.indexOf(fq, e); }
-      }
-      return m;
+    function countMatches() {
+      var q = findIn.value.toLowerCase();
+      if (!q) { info.textContent = ""; return; }
+      var t = api.page.textContent.toLowerCase(), n = 0, i = t.indexOf(q);
+      while (i !== -1) { n++; i = t.indexOf(q, i + q.length); }
+      info.textContent = n + (n === 1 ? " match" : " matches");
     }
-    function rangeOf(m, p) {
-      var j = p + m.len - 1, r = document.createRange();
-      r.setStart(m.nodes[m.tn[p]], m.to[p]); r.setEnd(m.nodes[m.tn[j]], m.to[j] + 1);
-      return r;
-    }
-    function say(m) {
-      var n = m.list.length;
-      info.textContent = findIn.value ? n + (n === 1 ? " match" : " matches") : "";
-    }
-    function countMatches() { say(matches()); }
     function findNext() {
-      if (!findIn.value) return null;
-      var m = matches(), i, pos = -1;
-      for (i = 0; i < m.list.length; i++) if (m.list[i] > lastPos) { pos = m.list[i]; break; }
-      if (pos === -1 && m.list.length) pos = m.list[0]; // wrap to the top
+      var q = findIn.value.toLowerCase();
+      if (!q) return null;
+      var nodes = textNodes(), starts = [], full = "", i;
+      for (i = 0; i < nodes.length; i++) { starts.push(full.length); full += nodes[i].nodeValue; }
+      var lf = full.toLowerCase();
+      var pos = lf.indexOf(q, lastPos + 1);
+      if (pos === -1) pos = lf.indexOf(q); // wrap to the top
       if (pos === -1) { info.textContent = "Not found"; return null; }
       lastPos = pos;
-      var range = rangeOf(m, pos), sel = window.getSelection();
+      function loc(p) {
+        for (var k = nodes.length - 1; k >= 0; k--)
+          if (starts[k] <= p) return { node: nodes[k], off: p - starts[k] };
+        return { node: nodes[0], off: 0 };
+      }
+      var a = loc(pos), b = loc(pos + q.length - 1);
+      var range = document.createRange();
+      range.setStart(a.node, a.off);
+      range.setEnd(b.node, b.off + 1);
+      var sel = window.getSelection();
       sel.removeAllRanges();
       sel.addRange(range);
       var rect = range.getBoundingClientRect();
       if (rect.top < 130 || rect.bottom > window.innerHeight - 40)
         window.scrollBy(0, rect.top - Math.round(window.innerHeight / 2));
-      return pos;
-    }
-    // Replace the matches at ps, last first; then swap each changed node for
-    // a new one, or remove it with inline elements it leaves empty.
-    function put(m, ps, rep) {
-      var nv = {}, ks = [], x, i, j, a, b, k, n, pa;
-      function val(k) { return k in nv ? nv[k] : m.nodes[k].nodeValue; }
-      function set(k, s) { if (!(k in nv)) ks.push(k); nv[k] = s; }
-      for (x = ps.length - 1; x >= 0; x--) {
-        i = ps[x]; j = i + m.len - 1; a = m.tn[i]; b = m.tn[j];
-        if (a === b) { set(a, val(a).slice(0, m.to[i]) + rep + val(a).slice(m.to[j] + 1)); continue; }
-        set(b, val(b).slice(m.to[j] + 1));
-        for (k = b - 1; k > a; k--) set(k, "");
-        set(a, val(a).slice(0, m.to[i]) + rep);
-      }
-      for (x = 0; x < ks.length; x++) {
-        n = m.nodes[ks[x]]; pa = n.parentNode;
-        if (nv[ks[x]]) { pa.replaceChild(document.createTextNode(nv[ks[x]]), n); continue; }
-        pa.removeChild(n);
-        while (pa !== api.page && INL.test(pa.nodeName) && !pa.firstChild) { n = pa; pa = n.parentNode; pa.removeChild(n); }
-      }
+      return range;
     }
     function replaceOne() {
-      if (!findIn.value) return;
-      var m = matches(), sel = window.getSelection(), pos = -1, i, p, j, s;
-      if (sel.rangeCount) {
-        s = sel.getRangeAt(0);
-        for (i = 0; i < m.list.length && pos === -1; i++) {
-          p = m.list[i]; j = p + m.len - 1;
-          if (s.startContainer === m.nodes[m.tn[p]] && s.startOffset === m.to[p] && s.endContainer === m.nodes[m.tn[j]] && s.endOffset === m.to[j] + 1) pos = p;
-        }
-      }
-      if (pos === -1) { pos = findNext(); if (pos === null) return; m = matches(); }
-      put(m, [pos], repIn.value);
-      lastPos = pos + nm(repIn.value).length - 1;
+      var q = findIn.value;
+      if (!q) return;
+      var sel = window.getSelection();
+      var range = (sel.rangeCount && sel.toString().toLowerCase() === q.toLowerCase())
+        ? sel.getRangeAt(0) : findNext();
+      if (!range) return;
+      range.deleteContents();
+      if (repIn.value) range.insertNode(document.createTextNode(repIn.value));
       api.scheduleSave();
       countMatches();
-      if (findNext() === null) countMatches();
+      findNext();
     }
     function replaceAll() {
-      if (!findIn.value) return;
-      var m = matches();
-      put(m, m.list, repIn.value);
-      info.textContent = m.list.length + " replaced";
+      var q = findIn.value;
+      if (!q) return;
+      var lq = q.toLowerCase(), rep = repIn.value, nodes = textNodes(), total = 0;
+      for (var i = 0; i < nodes.length; i++) {
+        var s = nodes[i].nodeValue, out = "", from = 0, hit;
+        while ((hit = s.toLowerCase().indexOf(lq, from)) !== -1) {
+          out += s.slice(from, hit) + rep;
+          from = hit + q.length;
+          total++;
+        }
+        if (from) nodes[i].nodeValue = out + s.slice(from);
+      }
+      info.textContent = total + " replaced";
       lastPos = -1;
-      if (m.list.length) api.scheduleSave();
+      if (total) api.scheduleSave();
     }
-    function box(id, key, words) {
-      var c = el("input", { type: "checkbox", id: id });
-      c.checked = opt[key];
-      c.onchange = function () { opt[key] = c.checked; lastPos = -1; countMatches(); };
-      return el("label", {}, [c, document.createTextNode(" " + words)]);
-    }
-    function keep(e) { e.preventDefault(); }
 
     findIn.oninput = function () { lastPos = -1; countMatches(); };
     findIn.onkeydown = function (e) { if (e.key === "Enter" || e.keyCode === 13) { e.preventDefault(); findNext(); } };
     var bar = el("div", { "class": "wtoolpanel", id: "wr-findbar" }, [
-      el("div", { "class": "row", style: "flex-wrap:wrap" }, [
+      el("div", { "class": "row" }, [
         findIn, repIn,
-        el("button", { text: "Next", onmousedown: keep, onclick: findNext }),
-        el("button", { text: "Replace", onmousedown: keep, onclick: replaceOne }),
-        el("button", { text: "Replace all", onmousedown: keep, onclick: replaceAll }),
-        box("wr-find-case", "cs", "Match case"),
-        box("wr-find-word", "ww", "Whole word"),
+        el("button", { text: "Next", onclick: findNext }),
+        el("button", { text: "Replace", onclick: replaceOne }),
+        el("button", { text: "Replace all", onclick: replaceAll }),
         el("button", { "class": "ghost", text: "\u00d7", "aria-label": "Close find bar",
           onclick: function () { bar.parentNode.removeChild(bar); } }),
         info
@@ -8021,181 +7746,6 @@ Lantern.drawShapes = (function () {
 })();
 // ===========================================================================
 // MODULE: WRITER_OUTLINE - END
-
-// MODULE: WRITER_CONTENTS - START
-// Depends: CORE, WRITER
-// Exports: NONE
-// Boundary: Adds the entry 'contents' to Lantern.writerTools after 'Jump between headings', and one Lantern.writerEditHooks function (a tap on a contents line goes to its heading); exports nothing.
-// ===========================================================================
-// Contents (order w3, 2026-12-18; mended w3b): a linked, nested list of the
-// page's H1-H3, or the one list there brought up to date in place. THE list:
-// a top-level UL/OL whose every item is exactly one link to # (a heading of
-// this page, or an id nothing has: Import drops ids and classes), with the
-// class lp-toc, two items or more, or a Contents line just above it. Nesting
-// by a stack: a heading's parent is the nearest earlier one of a higher level.
-// Ids: a heading keeps its own when nothing else in the document has it (wr-
-// ids are Writer's); one Import dropped comes back from the old list's
-// words-to-link pairs; the rest are lp-h-(largest number used, links too, +1).
-// The list goes in by one api.exec where the browser allows it (Undo takes it
-// back in one), never inside a list, quote or cell. No guide section (the
-// lead, 2026-12-19). By hand only: this tool owes its door (agent/DOORS.md).
-(function () {
-  var L = window.Lantern;
-  if (!L) return;
-  var box = null;
-  function esc(s) { return L.esc ? L.esc(s) : String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
-  function words(h) { return String(h.textContent || "").replace(/\s+/g, " ").replace(/^ | $/g, ""); }
-  function isPH(n) { return !!n && /^(P|H[1-6])$/.test(n.nodeName); }
-  function empty(n) { return n.nodeName === "P" && !words(n) && !n.querySelector("img"); }
-  function oneLink(li) {
-    var a = null, k;
-    for (k = li.firstChild; k; k = k.nextSibling) {
-      if (k.nodeType === 3 && !/\S/.test(k.nodeValue)) continue;
-      if (k.nodeType === 1 && /^(UL|OL|BR)$/.test(k.nodeName)) continue;
-      if (a || k.nodeName !== "A") return null;
-      a = k;
-    }
-    return a && /^#./.test(a.getAttribute("href") || "") && words(a) ? a : null;
-  }
-  function ours(page, l) {
-    var lis = l.getElementsByTagName("li"), i, a, t, p = l.previousElementSibling;
-    for (i = 0; i < lis.length; i++) {
-      a = oneLink(lis[i]);
-      if (!a) return false;
-      t = document.getElementById(a.getAttribute("href").slice(1));
-      if (t && !(page.contains(t) && /^H[1-3]$/.test(t.nodeName))) return false;
-    }
-    return /(^|\s)lp-toc(\s|$)/.test(l.className) || lis.length > 1 || (lis.length > 0 && p && p.nodeName === "P" && words(p) === "Contents");
-  }
-  function lists(page) {
-    var k = page.children, out = [], i;
-    for (i = 0; i < k.length; i++) if (/^(UL|OL)$/.test(k[i].nodeName) && ours(page, k[i])) out.push(k[i]);
-    return out;
-  }
-  function heads(page) {
-    var all = page.querySelectorAll("h1,h2,h3"), out = [], i;
-    for (i = 0; i < all.length; i++) if (words(all[i])) out.push(all[i]);
-    return out;
-  }
-  function setIds(page, hs, list) {
-    var max = 0, used = Object.create(null), other = Object.create(null), seen = Object.create(null), pair = Object.create(null), all = document.querySelectorAll("[id]"), as = page.querySelectorAll("a[href]"), i, m, id, w;
-    for (i = 0; i < all.length; i++) {
-      used[all[i].id] = 1;
-      if (hs.indexOf(all[i]) < 0) other[all[i].id] = 1;
-      m = /^lp-h-(\d+)$/.exec(all[i].id); if (m && +m[1] > max) max = +m[1];
-    }
-    for (i = 0; i < as.length; i++) { m = /^#lp-h-(\d+)$/.exec(as[i].getAttribute("href")); if (m && +m[1] > max) max = +m[1]; }
-    as = list ? list.getElementsByTagName("a") : [];
-    for (i = 0; i < as.length; i++) {
-      w = words(as[i]); id = as[i].getAttribute("href").slice(1);
-      pair[w] = pair[w] === undefined && !used[id] ? id : "";
-    }
-    for (i = 0; i < hs.length; i++) {
-      id = hs[i].getAttribute("id") || "";
-      if (!id || seen[id] || other[id] || !/^[\w-]+$/.test(id) || /^wr-/.test(id)) {
-        id = pair[words(hs[i])];
-        if (!id || seen[id]) { max++; id = "lp-h-" + max; }
-        hs[i].id = id;
-      }
-      seen[id] = 1;
-    }
-  }
-  function items(hs) {
-    var st = [], i, lv, d, cur = -1, out = "";
-    for (i = 0; i < hs.length; i++) {
-      lv = +hs[i].tagName.charAt(1);
-      while (st.length && st[st.length - 1] >= lv) st.pop();
-      d = st.length; st.push(lv);
-      if (i && d > cur) out += "<ul>";
-      else if (i) { out += "</li>"; while (cur > d) { out += "</ul></li>"; cur--; } }
-      cur = d;
-      out += "<li><a href=\x22#" + hs[i].id + "\x22>" + esc(words(hs[i])) + "</a>";
-    }
-    out += "</li>";
-    while (cur > 0) { out += "</ul></li>"; cur--; }
-    return out;
-  }
-  function sel(r) { var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); }
-  function caretAt(node, atEnd) { var r = document.createRange(); r.selectNodeContents(node); r.collapse(!atEnd); sel(r); }
-  // the gap the list goes in: [block before it, block after it]
-  function gap(page) {
-    var s = window.getSelection(), n = s && s.rangeCount ? s.getRangeAt(0).startContainer : null, f = page.firstElementChild;
-    if (n && page.contains(n) && n !== page) {
-      while (n.parentNode !== page) n = n.parentNode;
-      if (n.nodeType !== 1) return [n.previousElementSibling, n.nextElementSibling];
-      if (isPH(n)) return empty(n) ? [n, n] : [n, n.nextElementSibling];
-      if (!/^(TABLE|PRE)$/.test(n.nodeName) && !isPH(n.previousElementSibling)) return [n, n.nextElementSibling];
-      return [n.previousElementSibling, n];
-    }
-    return f && f.nodeName === "H1" ? [f, f.nextElementSibling] : [null, f];
-  }
-  function say(api, msg) {
-    if (box && box.parentNode) box.parentNode.removeChild(box);
-    box = null;
-    if (!L.el || !api.panel) return;
-    box = L.el("div", { "class": "wtoolpanel", role: "status", text: msg });
-    box.id = "wr-contents-say";
-    api.panel(box);
-  }
-  function run(api) {
-    var page = api.page, hs = heads(page), ls, list, html, g, a, b, r, d, n = "", c;
-    if (!hs.length) { say(api, "No headings yet: make a line a heading with H1 or H2, then tap Contents again."); return; }
-    ls = lists(page); list = ls[0] || null;
-    setIds(page, hs, list);
-    html = items(hs);
-    c = hs.length + " headings.";
-    if (list) {
-      list.className = "lp-toc";
-      page.focus();
-      r = document.createRange(); r.selectNodeContents(list); sel(r);
-      api.exec("insertHTML", html);
-      say(api, "Contents brought up to date: " + c + (ls.length > 1 ? " Another contents list further on was left as it is." : ""));
-      return;
-    }
-    html = "<p class=\x22lp-toc-title\x22><b>Contents</b></p><ul class=\x22lp-toc\x22>" + html + "</ul>";
-    g = gap(page); a = g[0]; b = g[1];
-    page.focus();
-    if (a && a === b) caretAt(a, false);
-    else if (b && (/^(H[1-6]|PRE)$/.test(b.nodeName) || (b.nodeName === "P" && !empty(b)))) caretAt(b, false);
-    else if (b && b.nodeName === "TABLE") { r = document.createRange(); r.setStartBefore(b); r.collapse(true); sel(r); }
-    else if (isPH(a)) { caretAt(a, true); api.exec("insertParagraph"); n = " Undo takes it out in two presses (this browser makes it two steps here)."; }
-    else {
-      d = document.createElement("div"); d.innerHTML = html;
-      while (d.firstChild) page.insertBefore(d.firstChild, b || null);
-      if (api.save) api.save();
-      say(api, "Contents added: " + c + " Undo cannot take it out here: delete it by hand if need be.");
-      return;
-    }
-    api.exec("insertHTML", html);
-    say(api, "Contents added: " + c + n);
-  }
-  function hook(api) {
-    var page = api && api.page;
-    if (!page || !page.addEventListener) return;
-    page.addEventListener("click", function (e) {
-      var a = e.target, h, href, y, ls, i, inl = false;
-      while (a && a !== page && a.nodeName !== "A") a = a.parentNode;
-      if (!a || a === page) return;
-      href = a.getAttribute("href") || "";
-      if (href.charAt(0) !== "#" || href.length < 2) return;
-      ls = lists(page);
-      for (i = 0; i < ls.length; i++) if (ls[i].contains(a)) inl = true;
-      h = document.getElementById(href.slice(1));
-      if (!inl || !h || !page.contains(h)) return;
-      e.preventDefault();
-      y = h.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop) - 130;
-      window.scrollTo(0, y < 0 ? 0 : y);
-      caretAt(h, false);
-    });
-  }
-  var T = L.writerTools = L.writerTools || [], at = -1, i;
-  for (i = 0; i < T.length; i++) if (T[i] && T[i].title === "Jump between headings") at = i + 1;
-  var entry = { id: "contents", label: "Contents", title: "Insert a contents list of the headings, or bring the one there up to date", run: run };
-  if (at < 0) T.push(entry); else T.splice(at, 0, entry);
-  (L.writerEditHooks = L.writerEditHooks || []).push(hook);
-})();
-// ===========================================================================
-// MODULE: WRITER_CONTENTS - END
 
 // ===========================================================================
 // ===========================================================================
