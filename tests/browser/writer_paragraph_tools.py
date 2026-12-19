@@ -6,7 +6,7 @@
 # Usage: python3 tests/browser/writer_paragraph_tools.py [candidate inner source]
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from writer_tools_harness import Checks, ev, Served, source, drop, start, open_doc, press, press_in, save_and_reopen, dropped_page_works, sync_playwright
+from writer_tools_harness import Checks, ev, Served, source, drop, start, open_doc, press, press_in, save_and_reopen, dropped_page_works, sync_playwright, guide_same_without
 
 C = Checks("WRITER PARAGRAPH TOOLS")
 JUST, SPACE, SUB, SUP = "Justify: line up both edges (kept in .docx; Save .pdf sets it left-aligned)", \
@@ -98,8 +98,12 @@ try:
         C.ok("the Word body: the justified paragraph is w:jc both; sub- and superscript as vertAlign", 'w:jc w:val="both"' in xml and 'w:vertAlign w:val="subscript"' in xml and 'w:vertAlign w:val="superscript"' in xml, xml[:400])
         pdf = ev(pg, "(h) => __wt.pdf(h)", stored) or ""
         C.ok("Save .pdf still makes a PDF of it (the words H2O there)", pdf.startswith("%PDF") and "H2O" in pdf.replace(") Tj (", ""), pdf[:80])
-        guide = ev(pg, "() => { var g = Lantern.guide && Lantern.guide.get('writer'); return g ? g.sections.map(function (s) { return s[0]; }) : []; }")
-        C.ok("the Writer guide has the section 'Justify, line spacing, subscript, superscript'", "Justify, line spacing, subscript, superscript" in guide, guide)
+        # (the lead's check-writer, 2026-12-19: no guide section in 1.24.62: it moved the search's rarity; owed)
+        if cut:
+            same, ginfo = guide_same_without(p, pg, S, "dropped.html")
+        else:
+            same, ginfo = False, "WRITER_PARA is not in the file"
+        C.ok("WRITER_PARA adds no guide section (the Writer guide is the same with it cut out)", same, ginfo)
         C.ok("no page error", not errs, errs)
         b.close()
 

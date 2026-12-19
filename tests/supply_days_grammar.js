@@ -195,12 +195,18 @@ setTimeout(async function () {
   ok("D1 the search index holds the same entries as on 1.24.61 (" + ents(SB).length + "), none of them supply-days", J(ents(S)) === J(ents(SB)) && !ents(S).some(function (x) { return /supply/.test(x); }), [ents(S).length, ents(SB).length]);
   function top(Sx, q) { return (Sx.search(q, { max: 10 }) || []).slice(0, 10).map(function (h) { return [h.e.kind, h.e.id, Math.round(h.s * 1e9) / 1e9, h.strong]; }); }
   function sure(Sx, q) { return (Sx.passages(q, q, { detail: true, max: 3, strong: true }) || []).map(function (p) { return p.kind + "/" + p.key; }); }
+  // (the lead's check-writer, 2026-12-19: D2 compared the scores with 1.24.61's, and on the merged version of
+  // 2026-12-18 they moved, by guide text the six Writer orders add to guide/writer (the words' rarity weights move,
+  // up to 0.60 in a score, 5% at most); with all six Writer modules cut out they were 1.24.61's to the ninth decimal,
+  // with AI_SUPPLY_DAYS cut out they did not move. So D2 now holds what it was written for: AI_SUPPLY_DAYS moves no
+  // search score, the candidate against the same candidate with it cut out (LD, booted above for H1).)
+  var SD = LD.suite;
   var sBad = [], pBad = [], bench = T.questions(L).map(function (it) { return it.q; }).concat(FAIR.map(function (f) { return f[0]; }));
   bench.forEach(function (q) {
-    if (J(top(S, q)) !== J(top(SB, q))) sBad.push(q.slice(0, 80));
+    if (J(top(S, q)) !== J(top(SD, q))) sBad.push(q.slice(0, 80));
     if (J(sure(S, q)) !== J(sure(SB, q))) pBad.push(q.slice(0, 80));
   });
-  ok("D2 the search scores of " + bench.length + " questions (top ten, to the ninth decimal) are 1.24.61's", !sBad.length, sBad.slice(0, 5));
+  ok("D2 the search scores of " + bench.length + " questions (top ten, to the ninth decimal) are those of the same source with AI_SUPPLY_DAYS cut out", !!MOD && !sBad.length, [!!MOD, sBad.slice(0, 5)]);
   ok("D3 the sure passages of the same questions are 1.24.61's", !pBad.length, pBad.slice(0, 5));
 
   // ---- E. the prompts

@@ -7,7 +7,7 @@
 # Usage: python3 tests/browser/writer_symbols.py [candidate inner source]
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from writer_tools_harness import Checks, ev, Served, source, drop, start, open_doc, press, save_and_reopen, dropped_page_works, sync_playwright
+from writer_tools_harness import Checks, ev, Served, source, drop, start, open_doc, press, save_and_reopen, dropped_page_works, sync_playwright, guide_same_without
 
 C = Checks("WRITER SYMBOLS")
 TS = "Symbols: degree, micro, ohm, plus-minus, fractions, arrows, money, accented letters"
@@ -110,8 +110,12 @@ try:
         reopened = press(pg, TS) and ev(pg, "() => !!document.getElementById('wr-symbols')")
         press(pg, TS)
         C.ok("pressed while open, the panel closes", bool(reopened) and not ev(pg, "() => !!document.getElementById('wr-symbols')"))
-        guide = ev(pg, "() => { var g = Lantern.guide && Lantern.guide.get('writer'); return g ? g.sections.map(function (s) { return s[0]; }) : []; }") or []
-        C.ok("the Writer guide has the section 'Symbols'", "Symbols" in guide, guide)
+        # (the lead's check-writer, 2026-12-19: no guide section in 1.24.62: it moved the search's rarity; owed)
+        if cut:
+            same, ginfo = guide_same_without(p, pg, S, "dropped.html")
+        else:
+            same, ginfo = False, "WRITER_SYMBOLS is not in the file"
+        C.ok("WRITER_SYMBOLS adds no guide section (the Writer guide is the same with it cut out)", same, ginfo)
         C.ok("no page error", not errs, errs)
         b.close()
 

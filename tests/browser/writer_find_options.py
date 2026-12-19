@@ -8,7 +8,7 @@
 # Usage: python3 tests/browser/writer_find_options.py [candidate inner source]
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from writer_tools_harness import Checks, ev, Served, source, drop, start, open_doc, press, press_in, save_and_reopen, dropped_page_works, sync_playwright
+from writer_tools_harness import Checks, ev, Served, source, drop, start, open_doc, press, press_in, save_and_reopen, dropped_page_works, sync_playwright, guide_same_without
 
 C = Checks("WRITER FIND OPTIONS")
 TF = "Find & replace"
@@ -113,8 +113,12 @@ try:
         C.ok("closed and opened again, the bar keeps the choices (Match case ticked, Whole word not)", kept == [True, False], kept)
         stored, again = save_and_reopen(pg, doc_id)
         C.ok("saved and opened again with the replacements", bool(stored) and "The dog sat" in stored and "CT scan" in stored and again == stored, (stored or "")[:120])
-        guide = ev(pg, "() => { var g = Lantern.guide && Lantern.guide.get('writer'); return g ? g.sections.map(function (s) { return s[0]; }) : []; }") or []
-        C.ok("the Writer guide has the section 'Find: match case and whole word'", "Find: match case and whole word" in guide, guide)
+        # (the lead's check-writer, 2026-12-19: no guide section in 1.24.62: it moved the search's rarity; owed)
+        if cut:
+            same, ginfo = guide_same_without(p, pg, S, "dropped.html")
+        else:
+            same, ginfo = False, "WRITER_FIND is not in the file"
+        C.ok("WRITER_FIND adds no guide section (the Writer guide is the same with it cut out)", same, ginfo)
         C.ok("no page error", not errs, errs)
         b.close()
 

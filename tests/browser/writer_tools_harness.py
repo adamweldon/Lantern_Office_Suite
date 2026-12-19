@@ -181,3 +181,27 @@ def dropped_page_works(p, served_name, served, need=("B", "Find")):
         return (not errs) and all(n in labels for n in need) and "Plain words. More" in html.replace("&nbsp;", " "), {"errors": errs, "labels": labels, "html": html}
     finally:
         b.close()
+
+
+# (the lead's check-writer, 2026-12-19: no guide section in 1.24.62: it moved the search's rarity; owed)
+GUIDE_JS = "() => JSON.stringify((Lantern.guide && Lantern.guide.get('writer')) || null)"
+
+
+def guide_same_without(p, pg, served, served_name):
+    """True when the Writer guide holds the same on the page with the module cut out as on the page as it stands
+    (the module adds no guide section). Returns (same, info)."""
+    b, pg2, errs = start(p, served.url(served_name))
+    try:
+        a = pg.evaluate(GUIDE_JS)
+        c = pg2.evaluate(GUIDE_JS)
+        if a == c:
+            return True, ""
+        try:
+            import json
+            sa = [s[0] for s in json.loads(a)["sections"]]
+            sc = [s[0] for s in json.loads(c)["sections"]]
+            return False, {"extra sections": [x for x in sa if x not in sc]}
+        except Exception:
+            return False, "the guides differ"
+    finally:
+        b.close()

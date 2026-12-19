@@ -7,7 +7,7 @@
 # Usage: python3 tests/browser/writer_table_tools.py [candidate inner source]
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from writer_tools_harness import Checks, ev, Served, source, drop, start, open_doc, press, press_in, save_and_reopen, dropped_page_works, sync_playwright
+from writer_tools_harness import Checks, ev, Served, source, drop, start, open_doc, press, press_in, save_and_reopen, dropped_page_works, sync_playwright, guide_same_without
 
 C = Checks("WRITER TABLE TOOLS")
 TT = "Table tools: add or delete rows and columns (cursor in a table)"
@@ -137,8 +137,12 @@ try:
         C.ok("Delete table: the table goes, the paragraphs stay; it says Table deleted.", "<table" not in h and "Before." in h and "After." in h and ev(pg, SAY) == "Table deleted.", [h, ev(pg, SAY)])
         cleaned = ev(pg, "(h) => __wt.cleaned(h)", "<table><tbody><tr><td colspan=\"3\">A</td></tr><tr><td><br></td><td>b</td><td><br></td></tr></tbody></table>") or ""
         C.ok("a changed table kept by Writer's cleaner (Import): rows, cells, colspan", cleaned.count("<td") == 4 and 'colspan="3"' in cleaned, cleaned)
-        guide = ev(pg, "() => { var g = Lantern.guide && Lantern.guide.get('writer'); return g ? g.sections.map(function (s) { return s[0]; }) : []; }") or []
-        C.ok("the Writer guide has the section 'Table rows and columns'", "Table rows and columns" in guide, guide)
+        # (the lead's check-writer, 2026-12-19: no guide section in 1.24.62: it moved the search's rarity; owed)
+        if cut:
+            same, ginfo = guide_same_without(p, pg, S, "dropped.html")
+        else:
+            same, ginfo = False, "WRITER_TABLE_TOOLS is not in the file"
+        C.ok("WRITER_TABLE_TOOLS adds no guide section (the Writer guide is the same with it cut out)", same, ginfo)
         C.ok("no page error", not errs, errs)
         b.close()
 

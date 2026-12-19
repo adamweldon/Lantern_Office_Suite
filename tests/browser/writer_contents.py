@@ -6,7 +6,7 @@
 # Usage: python3 tests/browser/writer_contents.py [candidate inner source]
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from writer_tools_harness import Checks, ev, Served, source, drop, start, open_doc, press, save_and_reopen, dropped_page_works, sync_playwright
+from writer_tools_harness import Checks, ev, Served, source, drop, start, open_doc, press, save_and_reopen, dropped_page_works, sync_playwright, guide_same_without
 
 C = Checks("WRITER CONTENTS")
 TC = "Insert a contents list of the headings, or bring the one there up to date"
@@ -116,8 +116,12 @@ try:
         before = ev(pg, "() => __wt.html()")
         press(pg, TC)
         C.ok("no headings: it says so and adds nothing", ev(pg, SAY) == NONE and ev(pg, "() => __wt.html()") == before, [ev(pg, SAY)])
-        guide = ev(pg, "() => { var g = Lantern.guide && Lantern.guide.get('writer'); return g ? g.sections.map(function (s) { return s[0]; }) : []; }") or []
-        C.ok("the Writer guide has the section 'Contents list'", "Contents list" in guide, guide)
+        # (the lead's check-writer, 2026-12-19: no guide section in 1.24.62: it moved the search's rarity; owed)
+        if cut:
+            same, ginfo = guide_same_without(p, pg, S, "dropped.html")
+        else:
+            same, ginfo = False, "WRITER_CONTENTS is not in the file"
+        C.ok("WRITER_CONTENTS adds no guide section (the Writer guide is the same with it cut out)", same, ginfo)
         C.ok("no page error", not errs, errs)
         b.close()
 

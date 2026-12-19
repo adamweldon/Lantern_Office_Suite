@@ -9,7 +9,7 @@
 # Usage: python3 tests/browser/writer_picture.py [candidate inner source]
 import sys, os, re, base64
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from writer_tools_harness import Checks, ev, Served, source, drop, start, open_doc, press, press_in, save_and_reopen, dropped_page_works, sync_playwright
+from writer_tools_harness import Checks, ev, Served, source, drop, start, open_doc, press, press_in, save_and_reopen, dropped_page_works, sync_playwright, guide_same_without
 
 C = Checks("WRITER PICTURE")
 TP = "Insert a picture from this device, or resize the one beside the cursor (kept in Lantern, Save .html and .docx; not in Save .pdf)"
@@ -149,8 +149,12 @@ try:
         ev(pg, "() => __wt.back()")
         pg.wait_for_timeout(200)
         C.ok("...and opening it alone does not save it (the document is as it was)", 'style=' not in (ev(pg, "(id) => __wt.stored(id)", id2) or "style="))
-        guide = ev(pg, "() => { var g = Lantern.guide && Lantern.guide.get('writer'); return g ? g.sections.map(function (s) { return s[0]; }) : []; }") or []
-        C.ok("the Writer guide has the section 'Pictures'", "Pictures" in guide, guide)
+        # (the lead's check-writer, 2026-12-19: no guide section in 1.24.62: it moved the search's rarity; owed)
+        if cut:
+            same, ginfo = guide_same_without(p, pg, S, "dropped.html")
+        else:
+            same, ginfo = False, "WRITER_PICTURE is not in the file"
+        C.ok("WRITER_PICTURE adds no guide section (the Writer guide is the same with it cut out)", same, ginfo)
         C.ok("no page error", not errs, errs)
         b.close()
 
