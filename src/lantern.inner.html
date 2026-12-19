@@ -7218,103 +7218,660 @@ Lantern.drawShapes = (function () {
 })();
 // ===========================================================================
 // MODULE: WRITER_FORMAT - END
+
+// MODULE: WRITER_PARA - START
+// Depends: CORE, WRITER
+// Exports: NONE
+// Boundary: Adds four entries to Lantern.writerTools (ids justify, spacing, subscript, superscript) after the entry titled 'Align right', and a guide section; exports nothing.
+// By hand only: this tool owes its door (agent/DOORS.md, the Writer door); no door is built here.
+// Justify, subscript and superscript go through api.exec (Undo takes them back). Line spacing is set on the nodes
+// (execCommand has no line spacing), so Undo does not take it back; Default does.
+(function () {
+  var L = window.Lantern;
+  if (!L) return;
+  var T = L.writerTools = L.writerTools || [];
+  var BLOCK = "p,h1,h2,h3,h4,h5,h6,li,blockquote,pre";
+  var SIZES = [["1", "1.2"], ["1.5", "1.8"], ["2", "2.4"]];
+  function paraBlocks(page) {
+    var out = [], sel = window.getSelection && window.getSelection();
+    if (!sel || !sel.rangeCount) return out;
+    var r = sel.getRangeAt(0), n, i, all, c;
+    if (!page.contains(r.startContainer) || !page.contains(r.endContainer)) return out;
+    function up(node) {
+      for (var x = node.nodeType === 3 ? node.parentNode : node; x && x !== page; x = x.parentNode) {
+        if (x.matches ? x.matches(BLOCK) : /^(?:P|H[1-6]|LI|BLOCKQUOTE|PRE)$/.test(x.nodeName)) return x;
+      }
+      for (x = node.nodeType === 3 ? node.parentNode : node; x && x !== page; x = x.parentNode) {
+        if (x.nodeName === "TD" || x.nodeName === "TH") return x;
+      }
+      return null;
+    }
+    if (r.collapsed) { n = up(r.startContainer); if (n) out.push(n); return out; }
+    all = page.querySelectorAll(BLOCK + ",td,th");
+    for (i = 0; i < all.length; i++) {
+      c = all[i];
+      if (/^T[DH]$/.test(c.nodeName) && c.querySelector(BLOCK)) continue;
+      try { if (r.intersectsNode(c)) out.push(c); } catch (e) { /* old browser */ }
+    }
+    if (!out.length) { n = up(r.startContainer); if (n) out.push(n); }
+    return out;
+  }
+  function setSpacing(api, value) {
+    var bl = paraBlocks(api.page), i, b;
+    for (i = 0; i < bl.length; i++) {
+      b = bl[i];
+      if (value) b.style.lineHeight = value;
+      else {
+        b.style.lineHeight = "";
+        if (!b.getAttribute("style")) b.removeAttribute("style");
+      }
+    }
+    api.scheduleSave();
+  }
+  function spacingPanel(api) {
+    var old = document.getElementById("wr-spacing");
+    if (old) { old.parentNode.removeChild(old); return; }
+    var el = L.el, kids = [el("b", { text: "Line spacing" })], i;
+    function btn(text, value) {
+      return el("button", { "class": "ghost", text: text, onmousedown: function (e) { e.preventDefault(); },
+        onclick: function () { setSpacing(api, value); } });
+    }
+    for (i = 0; i < SIZES.length; i++) kids.push(btn(SIZES[i][0], SIZES[i][1]));
+    kids.push(btn("Default", ""));
+    kids.push(el("span", { style: "flex:1" }));
+    kids.push(el("button", { "class": "ghost", text: "\u00d7", "aria-label": "Close line spacing",
+      onmousedown: function (e) { e.preventDefault(); },
+      onclick: function () { if (box.parentNode) box.parentNode.removeChild(box); } }));
+    var box = el("div", { "class": "wtoolpanel", style: "display:flex;flex-wrap:wrap;gap:6px;align-items:center" }, kids);
+    box.setAttribute("id", "wr-spacing");
+    api.panel(box);
+  }
+  var mine = [
+    { id: "justify", label: "Justify", title: "Justify: line up both edges (kept in .docx; Save .pdf sets it left-aligned)",
+      run: function (api) { api.exec("justifyFull"); } },
+    { id: "spacing", label: "Spacing", title: "Line spacing 1, 1.5 or 2 (kept in Lantern, Save .html and Print; not in .docx or .pdf)",
+      run: spacingPanel },
+    { id: "subscript", label: "x\u2082", title: "Subscript (H\u2082O); again to undo it",
+      run: function (api) { api.exec("subscript"); } },
+    { id: "superscript", label: "x\u00b2", title: "Superscript (m\u00b2); again to undo it",
+      run: function (api) { api.exec("superscript"); } }
+  ];
+  var at = -1, k;
+  for (k = 0; k < T.length; k++) if (T[k] && T[k].title === "Align right") { at = k; break; }
+  if (at < 0) { for (k = 0; k < mine.length; k++) T.push(mine[k]); }
+  else T.splice.apply(T, [at + 1, 0].concat(mine));
+  if (L.guide && L.guide.append) {
+    L.guide.append("writer", [["Justify, line spacing, subscript, superscript",
+      "<p><b>Justify</b> lines up both edges of the paragraph. <b>Spacing</b> opens 1, 1.5, 2 and Default for the paragraphs you have selected (or the one with the caret); Default takes it off. " +
+      "<b>x\u2082</b> and <b>x\u00b2</b> lower or raise the selected letters (H\u2082O, m\u00b2); press again to undo.</p>" +
+      "<p>Save .docx keeps justify and the sub- and superscript, not the line spacing. Save .pdf has no justify and no spacing (the text is left-aligned) and writes sub- and superscript on the line. " +
+      "Undo takes back justify and sub/superscript but not a line spacing: to take that back, choose Default.</p>"]]);
+  }
+})();
+// MODULE: WRITER_PARA - END
+
+// MODULE: WRITER_TABLE_TOOLS - START
+// Depends: CORE, WRITER
+// Exports: NONE
+// Boundary: Adds the entry 'table-tools' to Lantern.writerTools after 'Insert a table' (panel #wr-tabletools), and a guide section; exports nothing.
+// Order w1 of 2026-12-18. With the caret in a table cell: add a row above or below, a column left or right, delete
+// the row, the column or the table. The table is read as a grid (a cell sits at the first free column of its row and
+// covers colspan columns and rowspan rows; a rowspan past the last row counts to the last row), so merged cells from
+// a Word file are kept whole: a span the new line crosses grows by one, a span the deleted line was part of shrinks
+// by one. The change is made on a copy, and the whole table replaced through insertHTML, so Writer's Undo takes it
+// back. No merge, no split, no shading. By hand only: this tool owes its door (agent/DOORS.md, the Writer door).
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.el) return;
+  var T = L.writerTools = L.writerTools || [];
+  var NOT_IN = "Put the cursor in a table cell first.";
+  var DONE = { above: "Row added above.", below: "Row added below.", left: "Column added left.",
+    right: "Column added right.", delrow: "Row deleted.", delcol: "Column deleted.", table: "Table deleted." };
+
+  // grid(t): {g: rows of cell records by grid column, cells: records in document order, R, W}
+  function grid(t) {
+    var rows = t.rows, R = rows.length, g = [], cells = [], W = 0, i, j, x, y, k;
+    for (i = 0; i < R; i++) g.push([]);
+    for (i = 0; i < R; i++) {
+      x = 0;
+      for (j = 0; j < rows[i].cells.length; j++) {
+        var el = rows[i].cells[j];
+        while (g[i][x]) x++;
+        var w = parseInt(el.getAttribute("colspan"), 10), h = parseInt(el.getAttribute("rowspan"), 10);
+        if (!(w >= 1)) w = 1;
+        if (h === 0) h = R - i; else if (!(h >= 1)) h = 1;
+        if (i + h > R) h = R - i;
+        var o = { el: el, r: i, c: x, cs: w, rs: h };
+        cells.push(o);
+        for (y = i; y < i + h; y++) for (k = x; k < x + w; k++) g[y][k] = o;
+        x += w;
+      }
+    }
+    for (i = 0; i < R; i++) if (g[i].length > W) W = g[i].length;
+    return { g: g, cells: cells, R: R, W: W };
+  }
+  function span(el, name, n) { if (n > 1) el.setAttribute(name, String(n)); else el.removeAttribute(name); }
+  function fresh(tag) { var c = document.createElement(tag); c.innerHTML = "<br>"; return c; }
+  // first record of row y at grid column >= from (> from when after is set), or null
+  function firstIn(gi, y, from, after) {
+    for (var i = 0; i < gi.cells.length; i++) {
+      var o = gi.cells[i];
+      if (o.r === y && (after ? o.c > from : o.c >= from)) return o;
+    }
+    return null;
+  }
+  function caretCell(page) {
+    var s = window.getSelection();
+    if (!s || !s.rangeCount) return null;
+    for (var n = s.getRangeAt(0).startContainer; n && n !== page; n = n.parentNode)
+      if (n.nodeName === "TD" || n.nodeName === "TH") return page.contains(n) ? n : null;
+    return null;
+  }
+  function tableOf(n) { while (n && n.nodeName !== "TABLE") n = n.parentNode; return n; }
+  function select(node, contents) {
+    var r = document.createRange();
+    if (contents) { r.selectNodeContents(node); r.collapse(true); } else r.selectNode(node);
+    var s = window.getSelection();
+    s.removeAllRanges();
+    s.addRange(r);
+  }
+
+  // change(copy, cc, kind): makes the change on the copy; returns [row, col] for the caret, or null (the table goes)
+  function change(copy, cc, kind) {
+    var gi = grid(copy), rows = copy.rows, R = gi.R, W = gi.W, g = gi.g, me = null, i, x, y, o, b;
+    for (i = 0; i < gi.cells.length; i++) if (gi.cells[i].el === cc) me = gi.cells[i];
+    var r = me.r, c = me.c;
+    if (kind === "above" || kind === "below") {
+      b = kind === "above" ? r : r + 1;
+      var tr = document.createElement("tr"), row = rows[r], allTh = row.cells.length > 0;
+      for (i = 0; i < row.cells.length; i++) if (row.cells[i].nodeName !== "TH") allTh = false;
+      for (x = 0; x < W; x++) {
+        var up = b > 0 ? g[b - 1][x] : null, down = b < R ? g[b][x] : null;
+        if (up && up === down) {
+          if (!up.grown) { up.grown = true; span(up.el, "rowspan", up.rs + 1); }
+          continue;
+        }
+        var tag = g[r][x] ? g[r][x].el.nodeName : "TD";
+        if (kind === "below" && allTh) tag = "TD";
+        tr.appendChild(fresh(tag));
+      }
+      if (b < R) rows[b].parentNode.insertBefore(tr, rows[b]);
+      else rows[R - 1].parentNode.insertBefore(tr, rows[R - 1].nextSibling);
+      return [b, c];
+    }
+    if (kind === "left" || kind === "right") {
+      b = kind === "left" ? c : c + me.cs;
+      for (y = 0; y < R; y++) {
+        var lf = b > 0 ? g[y][b - 1] : null, rt = b < W ? g[y][b] : null;
+        if (lf && lf === rt) {
+          if (!lf.grown) { lf.grown = true; span(lf.el, "colspan", lf.cs + 1); }
+          continue;
+        }
+        var nb = lf || rt, nc = fresh(nb ? nb.el.nodeName : "TD"), at = firstIn(gi, y, b, false);
+        if (at) rows[y].insertBefore(nc, at.el); else rows[y].appendChild(nc);
+      }
+      return [r, b];
+    }
+    if (kind === "delrow") {
+      if (R === 1) return null;
+      for (i = 0; i < gi.cells.length; i++) {
+        o = gi.cells[i];
+        if (o.r < r && o.r + o.rs > r) span(o.el, "rowspan", o.rs - 1);
+        else if (o.r === r && o.rs > 1) {
+          var p = firstIn(gi, r + 1, o.c, true);
+          if (p) rows[r + 1].insertBefore(o.el, p.el); else rows[r + 1].appendChild(o.el);
+          span(o.el, "rowspan", o.rs - 1);
+        }
+      }
+      rows[r].parentNode.removeChild(rows[r]);
+      return [r, c];
+    }
+    // delcol
+    if (W === 1) return null;
+    for (i = 0; i < gi.cells.length; i++) {
+      o = gi.cells[i];
+      if (o.c <= c && o.c + o.cs > c) {
+        if (o.cs > 1) span(o.el, "colspan", o.cs - 1);
+        else o.el.parentNode.removeChild(o.el);
+      }
+    }
+    return [r, c];
+  }
+
+  function act(api, kind, say) {
+    var page = api.page, cell = caretCell(page);
+    if (!cell) { say.textContent = NOT_IN; return; }
+    var t = tableOf(cell), idx = Array.prototype.indexOf.call(page.querySelectorAll("table"), t), to = null;
+    if (kind !== "table") {
+      var copy = t.cloneNode(true);
+      to = change(copy, copy.rows[cell.parentNode.rowIndex].cells[cell.cellIndex], kind);
+    }
+    select(t, false);
+    if (!to) {
+      api.exec("delete");
+      say.textContent = DONE.table;
+      return;
+    }
+    api.exec("insertHTML", copy.outerHTML);
+    var nt = page.querySelectorAll("table")[idx];
+    if (nt) {
+      var gi = grid(nt);
+      if (gi.R) {
+        var y = Math.min(to[0], gi.R - 1), row = gi.g[y], o = row[Math.min(to[1], row.length - 1)];
+        if (!o) o = row[row.length - 1];
+        if (o) select(o.el, true);
+      }
+    }
+    say.textContent = DONE[kind];
+  }
+
+  function tool(api) {
+    var old = document.getElementById("wr-tabletools");
+    if (old) { old.parentNode.removeChild(old); return; }
+    var el = L.el, say = el("span", { "class": "muted", id: "wr-tabletools-say" });
+    function keep(e) { e.preventDefault(); }
+    function btn(text, kind) {
+      return el("button", { text: text, onmousedown: keep, onclick: function () { act(api, kind, say); } });
+    }
+    var box = el("div", { "class": "wtoolpanel" }, [
+      el("div", { "class": "row" }, [
+        btn("Row above", "above"), btn("Row below", "below"), btn("Column left", "left"),
+        btn("Column right", "right"), btn("Delete row", "delrow"), btn("Delete column", "delcol"),
+        btn("Delete table", "table"),
+        el("button", { "class": "ghost", text: "\u00d7", "aria-label": "Close table tools", onmousedown: keep,
+          onclick: function () { if (box.parentNode) box.parentNode.removeChild(box); } }),
+        say
+      ])
+    ]);
+    box.id = "wr-tabletools";
+    api.panel(box);
+  }
+
+  var entry = { id: "table-tools", label: "Rows/Cols", title: "Table tools: add or delete rows and columns (cursor in a table)", run: tool };
+  var at = -1;
+  for (var i = 0; i < T.length; i++) if (T[i] && T[i].title === "Insert a table") { at = i; break; }
+  if (at >= 0) T.splice(at + 1, 0, entry); else T.push(entry);
+
+  if (L.guide && L.guide.append) L.guide.append("writer", [
+    ["Table rows and columns", "<p><b>Rows/Cols</b> (cursor in a table cell): <b>Row above</b> and <b>Row below</b> add a row, " +
+      "<b>Column left</b> and <b>Column right</b> add a column, <b>Delete row</b>, <b>Delete column</b> and <b>Delete table</b> " +
+      "take them out. Merged cells, as a Word file brings them, are kept whole: a merged cell grows or shrinks by one. " +
+      "\u21b6 Undo takes a change back.</p>"]
+  ]);
+})();
+// MODULE: WRITER_TABLE_TOOLS - END
+
+// MODULE: WRITER_PICTURE - START
+// Depends: CORE, WRITER
+// Exports: NONE
+// Boundary: Adds the entry 'picture' to Lantern.writerTools (panel #wr-picture), one Lantern.writerEditHooks function (pictures kept inside the page), and a guide section; exports nothing.
+// By hand only: this tool owes its door (agent/DOORS.md, the Writer door); none is built here.
+// A picture from the device is kept as a data: URL: a small PNG or GIF as read, anything else drawn on a canvas
+// at most 1024 px on its long side (JPEG 0.8 on white; this also drops the camera's EXIF and its location).
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.el) return;
+  var T = L.writerTools = L.writerTools || [];
+  var width = 320, kept = null, MAXPX = 1024;
+  var BAD = "This picture could not be read by the browser (HEIC and RAW photos: save it as JPEG first).";
+  function esc(s) { return L.esc ? L.esc(s) : String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\x22/g, "&quot;"); }
+  function inPage(page, r) { return !!r && page.contains(r.startContainer) && page.contains(r.endContainer); }
+  function cur(page) {
+    var s = window.getSelection && window.getSelection();
+    if (s && s.rangeCount && inPage(page, s.getRangeAt(0))) { kept = s.getRangeAt(0).cloneRange(); return kept; }
+    return inPage(page, kept) ? kept : null;
+  }
+  function imgAt(page) {
+    var r = cur(page), n, o, c;
+    if (!r) return null;
+    n = r.startContainer; o = r.startOffset;
+    if (!r.collapsed) {
+      c = n === r.endContainer && n.nodeType === 1 && r.endOffset - o === 1 ? n.childNodes[o] : null;
+      return c && c.nodeName === "IMG" ? c : null;
+    }
+    if (n.nodeType === 3) {
+      if (o === 0 && n.previousSibling && n.previousSibling.nodeName === "IMG") return n.previousSibling;
+      if (o === n.nodeValue.length && n.nextSibling && n.nextSibling.nodeName === "IMG") return n.nextSibling;
+      return null;
+    }
+    c = n.childNodes[o - 1];
+    if (c && c.nodeName === "IMG") return c;
+    c = n.childNodes[o];
+    return c && c.nodeName === "IMG" ? c : null;
+  }
+  function tag(src, w, alt) {
+    return "<img src=\x22" + src + "\x22 width=\x22" + w + "\x22 alt=\x22" + esc(alt) + "\x22 style=\x22max-width:100%;height:auto\x22>";
+  }
+  // fit(file, done(src, w, h) | done(null, message))
+  function fit(file, done) {
+    var fr = new FileReader();
+    fr.onerror = function () { done(null, BAD); };
+    fr.onload = function () {
+      var url = String(fr.result), im = new Image();
+      im.onerror = function () { done(null, BAD); };
+      im.onload = function () {
+        var w = im.naturalWidth || 300, h = im.naturalHeight || 150, long = Math.max(w, h), k = Math.min(1, MAXPX / long);
+        var cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k)), out;
+        function draw(white) {
+          var c = document.createElement("canvas"), g = c.getContext("2d");
+          c.width = cw; c.height = ch;
+          if (white) { g.fillStyle = "#fff"; g.fillRect(0, 0, cw, ch); }
+          g.drawImage(im, 0, 0, cw, ch);
+          return c;
+        }
+        try {
+          if (/^image\/(?:png|gif)$/.test(file.type) && long <= MAXPX && file.size <= 300 * 1024) { out = url; cw = w; ch = h; }
+          else if (/^image\/jpe?g$/.test(file.type)) out = draw(true).toDataURL("image/jpeg", 0.8);
+          else {
+            out = draw(false).toDataURL("image/png");
+            if (out.length > 700000) out = draw(true).toDataURL("image/jpeg", 0.8);
+          }
+        } catch (e) { done(null, BAD); return; }
+        if (out.length > 1500000) done(null, "This picture is too large to keep in the document.");
+        else done(out, cw, ch);
+      };
+      im.src = url;
+    };
+    fr.readAsDataURL(file);
+  }
+  var entry = { id: "picture", label: "Picture", title: "Insert a picture from this device, or resize the one beside the cursor (kept in Lantern, Save .html and .docx; not in Save .pdf)",
+    run: function (api) {
+      var old = document.getElementById("wr-picture"), page = api.page, say, alt, file, box;
+      if (old) { old.parentNode.removeChild(old); return; }
+      cur(page);
+      function tell(t) { say.textContent = t; }
+      function swap(img, w, a) {
+        var r = document.createRange();
+        r.selectNode(img);
+        var s = window.getSelection();
+        s.removeAllRanges(); s.addRange(r);
+        api.exec("insertHTML", tag(img.getAttribute("src"), w, a));
+      }
+      function keep(e) { e.preventDefault(); }
+      function size(n, w) {
+        return L.el("button", { text: n, "data-width": w, onmousedown: keep, onclick: function () {
+          var img = imgAt(page);
+          width = w;
+          if (img) { swap(img, w, img.getAttribute("alt") || ""); tell("Picture resized to " + w + " px wide."); }
+          else tell("The next picture will be " + w + " px wide.");
+        } });
+      }
+      file = L.el("input", { id: "wr-picture-file", type: "file", accept: "image/*", "aria-label": "Choose a picture", onchange: function () {
+        var f = file.files && file.files[0];
+        if (!f) return;
+        tell("Reading the picture...");
+        fit(f, function (src, w, h) {
+          var s = window.getSelection(), r = cur(page);
+          file.value = "";
+          if (!src) { tell(w); return; }
+          if (r && s) { s.removeAllRanges(); s.addRange(r.cloneRange()); }
+          api.exec("insertHTML", tag(src, Math.min(width, w), alt.value));
+          tell("Picture added: " + w + " x " + h + ", " + Math.round(src.length / 1024) + " KB in the document." + (alt.value ? "" : " No description: type one above and tap Apply."));
+        });
+      } });
+      alt = L.el("input", { id: "wr-picture-alt", placeholder: "Describe the picture (for people who cannot see it)", "aria-label": "Picture description" });
+      say = L.el("span", { "class": "muted", id: "wr-picture-say" });
+      box = L.el("div", { "class": "wtoolpanel" }, [
+        L.el("div", { "class": "row" }, [file, alt, L.el("button", { text: "\u00d7", "class": "ghost", "aria-label": "Close picture",
+          onclick: function () { box.parentNode.removeChild(box); } })]),
+        L.el("div", { "class": "row" }, [size("Small", 160), size("Medium", 320), size("Large", 480), size("Full width", 624),
+          L.el("button", { text: "Apply", id: "wr-picture-apply", onmousedown: keep, onclick: function () {
+            var img = imgAt(page);
+            if (!img) { tell("Put the cursor right after a picture first."); return; }
+            swap(img, img.getAttribute("width") || width, alt.value);
+            tell(alt.value ? "Description set." : "Description cleared.");
+          } })]),
+        say
+      ]);
+      box.id = "wr-picture";
+      api.panel(box);
+    } };
+  var i = -1, k;
+  for (k = 0; k < T.length; k++) if (T[k].id === "table-tools") i = k;
+  if (i < 0) for (k = 0; k < T.length; k++) if (T[k].title === "Insert a table") i = k;
+  if (i < 0) T.push(entry); else T.splice(i + 1, 0, entry);
+  var H = L.writerEditHooks = L.writerEditHooks || [];
+  H.push(function (api) {
+    var im = api.page.querySelectorAll("img"), j;
+    for (j = 0; j < im.length; j++)
+      if (!im[j].getAttribute("width") && !/max-width/.test(im[j].getAttribute("style") || "")) im[j].setAttribute("style", "max-width:100%;height:auto");
+  });
+  if (L.guide && L.guide.append) L.guide.append("writer", [["Pictures",
+    "<p>Tap <b>Picture</b>, choose a picture from this device, and it goes in at the cursor. Small, Medium, Large and Full width set its width; put the cursor right after a picture, or select it, and a size button resizes it. Type what the picture shows in the description box (for people who cannot see it) and tap Apply.</p>" +
+    "<p>A phone photo is made smaller (1024 pixels on its long side) and its location data is dropped. The picture stays in Save .html and Save .docx; Save .pdf leaves pictures out. Pictures take the browser\u2019s storage (about 5 MB for all of Lantern), and each History snapshot copies them.</p>"]]);
+})();
+// MODULE: WRITER_PICTURE - END
+
+// MODULE: WRITER_SYMBOLS - START
+// Depends: CORE, WRITER
+// Exports: NONE
+// Boundary: Adds the entry 'symbols' to Lantern.writerTools (panel #wr-symbols), and a guide section; exports nothing.
+// By hand only: this tool owes its door (agent/DOORS.md, the Writer door, order 1); no door is built here.
+// A panel of characters people cannot type, put in at the caret as typed text (api.exec insertText). Each button's
+// tooltip says what Save .pdf makes of it (the rule of PDF_DOC_LAYOUT's codes()): printed, written as letters, or "?".
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.writerTools || !L.el) return;
+  var G = [
+    ["Science and maths", "\u00b0\u00b5\u03a9\u00b1\u00d7\u00f7\u2212\u2248\u2260\u2264\u2265\u221a\u221e\u2030\u00b2\u00b3\u00bd\u00bc\u00be\u2153\u2154\u03c0\u0394\u03a3\u03b1\u03b2\u03b3\u03b8\u03bb\u03c3", "degree|micro|capital omega|plus-minus|multiplication|division|minus|almost equal to|not equal to|less-than or equal to|greater-than or equal to|square root|infinity|per mille|superscript two|superscript three|vulgar fraction one half|vulgar fraction one quarter|vulgar fraction three quarters|vulgar fraction one third|vulgar fraction two thirds|pi|capital delta|capital sigma|alpha|beta|gamma|theta|lamda|sigma"],
+    ["Arrows", "\u2192\u2190\u2191\u2193\u2194\u21d2", "rightwards arrow|leftwards arrow|upwards arrow|downwards arrow|left right arrow|rightwards double arrow"],
+    ["Money", "\u20ac\u00a3\u00a5\u00a2\u20b9\u20a6\u20b1\u20a9\u20bd\u20ba\u20aa\u20ab\u20b4\u20b5", "euro|pound|yen|cent|indian rupee|naira|peso|won|ruble|turkish lira|new sheqel|dong|hryvnia|cedi"],
+    ["Marks", "\u00a9\u00ae\u2122\u00a7\u00b6\u2022\u2026\u2013\u2014\u00ab\u00bb\u00bf\u00a1\u2713\u2717\u2020", "copyright|registered|trade mark|section|pilcrow|bullet|horizontal ellipsis|en dash|em dash|left-pointing double angle quotation mark|right-pointing double angle quotation mark|inverted question mark|inverted exclamation mark|check mark|ballot x|dagger"],
+    ["Accented letters", "\u00e0\u00e1\u00e2\u00e3\u00e4\u00e5\u00e6\u0101\u00e7\u010d\u0107\u00e8\u00e9\u00ea\u00eb\u0113\u0119\u011b\u011f\u00ec\u00ed\u00ee\u00ef\u012b\u0131\u0142\u00f1\u0144\u0148\u00f2\u00f3\u00f4\u00f5\u00f6\u00f8\u0153\u014d\u0151\u0159\u00df\u0161\u015b\u015f\u00f9\u00fa\u00fb\u00fc\u016b\u016f\u0171\u00fd\u00ff\u017e\u017a\u017c", "a with grave|a with acute|a with circumflex|a with tilde|a with diaeresis|a with ring above|ae|a with macron|c with cedilla|c with caron|c with acute|e with grave|e with acute|e with circumflex|e with diaeresis|e with macron|e with ogonek|e with caron|g with breve|i with grave|i with acute|i with circumflex|i with diaeresis|i with macron|dotless i|l with stroke|n with tilde|n with acute|n with caron|o with grave|o with acute|o with circumflex|o with tilde|o with diaeresis|o with stroke|ligature oe|o with macron|o with double acute|r with caron|sharp s|s with caron|s with acute|s with cedilla|u with grave|u with acute|u with circumflex|u with diaeresis|u with macron|u with ring above|u with double acute|y with acute|y with diaeresis|z with caron|z with acute|z with dot above"]
+  ];
+  var AS = {"\u03a9": "Ohm", "\u2192": "->", "\u2190": "<-", "\u2264": "<=", "\u2265": ">=", "\u2248": "~", "\u2260": "!=", "\u221a": "sqrt", "\u2713": "v", "\u2212": "-"};
+  var OK = [8364, 8218, 402, 8222, 8230, 8224, 8225, 710, 8240, 352, 8249, 338, 381, 8216, 8217, 8220, 8221, 8226, 8211, 8212, 732, 8482, 353, 8250, 339, 382, 376];
+  function pdfSay(ch) {
+    var c = ch.charCodeAt(0);
+    if (AS.hasOwnProperty(ch)) return " (Save .pdf writes it as " + AS[ch] + ")";
+    if ((c >= 160 && c <= 255) || OK.indexOf(c) >= 0) return "";
+    return " (Save .pdf cannot print it: it shows ?)";
+  }
+  var saved = null, caps = false;
+  function inPage(api, r) { return r && api.page.contains(r.startContainer); }
+  function remember(api) {
+    var s = window.getSelection();
+    if (s && s.rangeCount && inPage(api, s.getRangeAt(0))) saved = s.getRangeAt(0).cloneRange();
+  }
+  function put(api, ch) {
+    var s = window.getSelection();
+    if (s && (!s.rangeCount || !inPage(api, s.getRangeAt(0))) && saved) {
+      s.removeAllRanges();
+      s.addRange(saved);
+    }
+    api.exec("insertText", ch);
+    remember(api);
+  }
+  function fill(api, row, g) {
+    var chars = g[1].split(""), names = g[2].split("|"), up = caps && g[0] === "Accented letters", i, ch, up1;
+    row.innerHTML = "";
+    for (i = 0; i < chars.length; i++) {
+      ch = chars[i];
+      if (up) {
+        up1 = ch.toUpperCase();
+        if (up1.length !== 1 || up1 === ch || up1.charCodeAt(0) < 128) continue;
+        ch = up1;
+      }
+      row.appendChild(L.el("button", { text: ch, title: (up ? "capital " : "") + names[i] + pdfSay(ch),
+        "data-ch": ch, style: "min-width:2em;padding:2px 6px", onmousedown: function (e) { e.preventDefault(); },
+        onclick: (function (c) { return function () { put(api, c); }; })(ch) }));
+    }
+  }
+  var T = L.writerTools, at = T.length, i;
+  for (i = 0; i < T.length; i++) if (T[i].id === "picture") { at = i + 1; break; }
+  if (at === T.length) for (i = 0; i < T.length; i++) if (T[i].id === "table-tools") { at = i + 1; break; }
+  if (at === T.length) for (i = 0; i < T.length; i++) if (T[i].title === "Insert a table") { at = i + 1; break; }
+  T.splice(at, 0, { id: "symbols", label: "\u03a9",
+    title: "Symbols: degree, micro, ohm, plus-minus, fractions, arrows, money, accented letters",
+    run: function (api) {
+      var old = document.getElementById("wr-symbols"), rows = [], kids, j, capBtn, box;
+      if (old) { old.parentNode.removeChild(old); return; }
+      remember(api);
+      function refill() { for (var k = 0; k < G.length; k++) fill(api, rows[k], G[k]); }
+      capBtn = L.el("button", { id: "wr-symbols-caps", text: "Capitals", onmousedown: function (e) { e.preventDefault(); },
+        onclick: function () { caps = !caps; refill(); } });
+      kids = [L.el("div", { "class": "row" }, [capBtn,
+        L.el("button", { "class": "ghost", text: "\u00d7", "aria-label": "Close symbols",
+          onmousedown: function (e) { e.preventDefault(); },
+          onclick: function () { var p = document.getElementById("wr-symbols"); if (p) p.parentNode.removeChild(p); } })])];
+      caps = false;
+      for (j = 0; j < G.length; j++) {
+        rows[j] = L.el("div", { style: "display:flex;flex-wrap:wrap;gap:4px" });
+        kids.push(L.el("div", { "class": "wr-sym-head", text: G[j][0], style: "margin:6px 0 2px;font-weight:600" }));
+        kids.push(rows[j]);
+      }
+      refill();
+      box = L.el("div", { "class": "wtoolpanel" }, kids);
+      box.id = "wr-symbols";
+      api.panel(box);
+    } });
+  if (L.guide && L.guide.append) L.guide.append("writer", [["Symbols",
+    "<p>The \u03a9 button opens a panel of characters the keyboard does not have: degree, micro, ohm, plus-minus, fractions, arrows, money, marks and accented letters. Tap one and it goes in at the caret, or over the words selected; Undo takes it back. <b>Capitals</b> shows the accented letters as capitals; tap it again for small letters. Save .pdf prints some of them as letters (ohm as Ohm, an arrow as ->) and cannot print others (they show ?); each button says which. Save .docx, Save .html and Print keep them all.</p>"]]);
+})();
+// MODULE: WRITER_SYMBOLS - END
+
 // ===========================================================================
 // ===========================================================================
 // MODULE: WRITER_FIND - START
 // Depends: CORE, WRITER
 // Exports: (none) -- adds Find & replace via the Lantern.writerTools hook
 // ===========================================================================
-// Case-insensitive find with wrap-around, one-at-a-time replace, and replace
-// all. Works on text nodes directly so bold/italic formatting is preserved.
+// Find with wrap-around, one-at-a-time replace, and replace all, with Match
+// case and Whole word boxes. Works on text nodes directly so bold/italic
+// formatting is preserved; a match never runs from one block into the next.
+// Whole word knows letters of other scripts (WRITER_FIND_isW, one rule).
+// By hand only: this tool owes its AI door (agent/DOORS.md, the Writer door).
 (function () {
+  if (!window.Lantern) return;
   var T = window.Lantern.writerTools = window.Lantern.writerTools || [];
+  var opt = { cs: false, ww: false };
+  var BLOCK = /^(P|DIV|H[1-6]|LI|TD|TH|BLOCKQUOTE|PRE|UL|OL|TABLE|TR)$/;
+  var WC = /[0-9A-Za-z_\u00aa\u00ba\u0131\u0300-\u036f\u05d0-\u05ea\u0620-\u064a\u0660-\u0669\u0900-\u097f\u0e01-\u0e4e\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]/;
+  function wc(c) { return !!c && (WC.test(c) || c.toLowerCase() !== c.toUpperCase()); }
+  // Is s[i] a word character? An apostrophe between two word characters is.
+  function WRITER_FIND_isW(s, i) {
+    var c = s.charAt(i);
+    if (c === "\x27" || c === "\u2019") return wc(s.charAt(i - 1)) && wc(s.charAt(i + 1));
+    return wc(c);
+  }
+  // Fold case one character at a time, so positions stay those of the page.
+  function fold(s) {
+    var o = "", i, c, l;
+    for (i = 0; i < s.length; i++) { c = s.charAt(i); l = c.toLowerCase(); o += l.length === 1 ? l : c; }
+    return o;
+  }
   T.push({ label: "Find", title: "Find & replace", run: function (api) {
     var old = document.getElementById("wr-findbar");
     if (old) { old.parentNode.removeChild(old); return; }
     var el = Lantern.el, lastPos = -1;
     var findIn = el("input", { placeholder: "Find text", "aria-label": "Find text" });
     var repIn = el("input", { placeholder: "Replace with", "aria-label": "Replace with" });
-    var info = el("span", { "class": "muted" });
+    var info = el("span", { "class": "muted", id: "wr-find-say" });
 
-    function textNodes() {
-      var w = document.createTreeWalker(api.page, NodeFilter.SHOW_TEXT, null, false);
-      var arr = [], n;
-      while ((n = w.nextNode())) arr.push(n);
-      return arr;
+    function blockOf(n) {
+      for (n = n.parentNode; n && n !== api.page; n = n.parentNode) if (BLOCK.test(n.nodeName)) return n;
+      return api.page;
     }
-    function countMatches() {
-      var q = findIn.value.toLowerCase();
-      if (!q) { info.textContent = ""; return; }
-      var t = api.page.textContent.toLowerCase(), n = 0, i = t.indexOf(q);
-      while (i !== -1) { n++; i = t.indexOf(q, i + q.length); }
-      info.textContent = n + (n === 1 ? " match" : " matches");
+    // The page's text, a line break between blocks, and every match in it.
+    function matches() {
+      var q = findIn.value, w = document.createTreeWalker(api.page, NodeFilter.SHOW_TEXT, null, false);
+      var nodes = [], starts = [], full = "", n, blk = null, b, list = [];
+      while ((n = w.nextNode())) {
+        b = blockOf(n);
+        if (nodes.length && b !== blk) full += "\n";
+        blk = b; nodes.push(n); starts.push(full.length); full += n.nodeValue;
+      }
+      var m = { nodes: nodes, starts: starts, len: q.length, list: list };
+      if (!q) return m;
+      var t = opt.cs ? full : fold(full), fq = opt.cs ? q : fold(q), L = q.length;
+      var wa = opt.ww && WRITER_FIND_isW(q, 0), wb = opt.ww && WRITER_FIND_isW(q, L - 1);
+      var p = t.indexOf(fq);
+      while (p !== -1) {
+        if ((wa && WRITER_FIND_isW(full, p - 1)) || (wb && WRITER_FIND_isW(full, p + L))) p = t.indexOf(fq, p + 1);
+        else { list.push(p); p = t.indexOf(fq, p + L); }
+      }
+      return m;
     }
+    function loc(m, p) {
+      for (var k = 0; k < m.nodes.length; k++)
+        if (p >= m.starts[k] && p < m.starts[k] + m.nodes[k].nodeValue.length) return { node: m.nodes[k], off: p - m.starts[k] };
+      return null;
+    }
+    function rangeOf(m, p) {
+      var a = loc(m, p), b = loc(m, p + m.len - 1), r = document.createRange();
+      r.setStart(a.node, a.off); r.setEnd(b.node, b.off + 1);
+      return r;
+    }
+    function say(m) {
+      var n = m.list.length;
+      info.textContent = findIn.value ? n + (n === 1 ? " match" : " matches") : "";
+    }
+    function countMatches() { say(matches()); }
     function findNext() {
-      var q = findIn.value.toLowerCase();
-      if (!q) return null;
-      var nodes = textNodes(), starts = [], full = "", i;
-      for (i = 0; i < nodes.length; i++) { starts.push(full.length); full += nodes[i].nodeValue; }
-      var lf = full.toLowerCase();
-      var pos = lf.indexOf(q, lastPos + 1);
-      if (pos === -1) pos = lf.indexOf(q); // wrap to the top
+      if (!findIn.value) return null;
+      var m = matches(), i, pos = -1;
+      for (i = 0; i < m.list.length; i++) if (m.list[i] > lastPos) { pos = m.list[i]; break; }
+      if (pos === -1 && m.list.length) pos = m.list[0]; // wrap to the top
       if (pos === -1) { info.textContent = "Not found"; return null; }
       lastPos = pos;
-      function loc(p) {
-        for (var k = nodes.length - 1; k >= 0; k--)
-          if (starts[k] <= p) return { node: nodes[k], off: p - starts[k] };
-        return { node: nodes[0], off: 0 };
-      }
-      var a = loc(pos), b = loc(pos + q.length - 1);
-      var range = document.createRange();
-      range.setStart(a.node, a.off);
-      range.setEnd(b.node, b.off + 1);
-      var sel = window.getSelection();
+      var range = rangeOf(m, pos), sel = window.getSelection();
       sel.removeAllRanges();
       sel.addRange(range);
       var rect = range.getBoundingClientRect();
       if (rect.top < 130 || rect.bottom > window.innerHeight - 40)
         window.scrollBy(0, rect.top - Math.round(window.innerHeight / 2));
-      return range;
+      return pos;
+    }
+    // Replace the match at p: one text node, the start's, carries the new text.
+    function put(m, p, rep) {
+      var a = loc(m, p), b = loc(m, p + m.len - 1), v = a.node.nodeValue;
+      if (a.node === b.node) { a.node.nodeValue = v.slice(0, a.off) + rep + v.slice(b.off + 1); return; }
+      rangeOf(m, p).deleteContents();
+      a.node.nodeValue = a.node.nodeValue + rep;
     }
     function replaceOne() {
-      var q = findIn.value;
-      if (!q) return;
-      var sel = window.getSelection();
-      var range = (sel.rangeCount && sel.toString().toLowerCase() === q.toLowerCase())
-        ? sel.getRangeAt(0) : findNext();
-      if (!range) return;
-      range.deleteContents();
-      if (repIn.value) range.insertNode(document.createTextNode(repIn.value));
+      if (!findIn.value) return;
+      var m = matches(), sel = window.getSelection(), pos = -1, i, r, s;
+      if (sel.rangeCount) {
+        s = sel.getRangeAt(0);
+        for (i = 0; i < m.list.length && pos === -1; i++) {
+          r = rangeOf(m, m.list[i]);
+          if (r.compareBoundaryPoints(Range.START_TO_START, s) === 0 && r.compareBoundaryPoints(Range.END_TO_END, s) === 0) pos = m.list[i];
+        }
+      }
+      if (pos === -1) { pos = findNext(); if (pos === null) return; m = matches(); }
+      put(m, pos, repIn.value);
+      lastPos = pos + repIn.value.length - 1;
       api.scheduleSave();
       countMatches();
-      findNext();
+      if (findNext() === null) countMatches();
     }
     function replaceAll() {
-      var q = findIn.value;
-      if (!q) return;
-      var lq = q.toLowerCase(), rep = repIn.value, nodes = textNodes(), total = 0;
-      for (var i = 0; i < nodes.length; i++) {
-        var s = nodes[i].nodeValue, out = "", from = 0, hit;
-        while ((hit = s.toLowerCase().indexOf(lq, from)) !== -1) {
-          out += s.slice(from, hit) + rep;
-          from = hit + q.length;
-          total++;
-        }
-        if (from) nodes[i].nodeValue = out + s.slice(from);
-      }
-      info.textContent = total + " replaced";
+      if (!findIn.value) return;
+      var m = matches(), rep = repIn.value, i;
+      for (i = m.list.length - 1; i >= 0; i--) put(m, m.list[i], rep);
+      info.textContent = m.list.length + " replaced";
       lastPos = -1;
-      if (total) api.scheduleSave();
+      if (m.list.length) api.scheduleSave();
     }
+    function box(id, key, words) {
+      var c = el("input", { type: "checkbox", id: id });
+      c.checked = opt[key];
+      c.onchange = function () { opt[key] = c.checked; lastPos = -1; countMatches(); };
+      return el("label", {}, [c, document.createTextNode(" " + words)]);
+    }
+    function keep(e) { e.preventDefault(); }
 
     findIn.oninput = function () { lastPos = -1; countMatches(); };
     findIn.onkeydown = function (e) { if (e.key === "Enter" || e.keyCode === 13) { e.preventDefault(); findNext(); } };
     var bar = el("div", { "class": "wtoolpanel", id: "wr-findbar" }, [
-      el("div", { "class": "row" }, [
+      el("div", { "class": "row", style: "flex-wrap:wrap" }, [
         findIn, repIn,
-        el("button", { text: "Next", onclick: findNext }),
-        el("button", { text: "Replace", onclick: replaceOne }),
-        el("button", { text: "Replace all", onclick: replaceAll }),
+        el("button", { text: "Next", onmousedown: keep, onclick: findNext }),
+        el("button", { text: "Replace", onmousedown: keep, onclick: replaceOne }),
+        el("button", { text: "Replace all", onmousedown: keep, onclick: replaceAll }),
+        box("wr-find-case", "cs", "Match case"),
+        box("wr-find-word", "ww", "Whole word"),
         el("button", { "class": "ghost", text: "\u00d7", "aria-label": "Close find bar",
           onclick: function () { bar.parentNode.removeChild(bar); } }),
         info
@@ -7323,6 +7880,12 @@ Lantern.drawShapes = (function () {
     api.panel(bar);
     findIn.focus();
   } });
+  if (Lantern.guide && Lantern.guide.append) Lantern.guide.append("writer", [
+    ["Find: match case and whole word", "<p>In <b>Find &amp; replace</b>, tick <b>Match case</b> to find only the " +
+      "same capitals: cat then finds cat and concatenate, not Cats. Tick <b>Whole word</b> to skip a word inside a " +
+      "longer one: cat then finds cat and CAT, not Cats or concatenate. Accented and non-English letters count as " +
+      "parts of words (caf\u00e9, \u043a\u043e\u0442).</p>"]
+  ]);
 })();
 // ===========================================================================
 // MODULE: WRITER_FIND - END
@@ -7436,6 +7999,142 @@ Lantern.drawShapes = (function () {
 })();
 // ===========================================================================
 // MODULE: WRITER_OUTLINE - END
+
+// MODULE: WRITER_CONTENTS - START
+// Depends: CORE, WRITER
+// Exports: NONE
+// Boundary: Adds the entry 'contents' to Lantern.writerTools after 'Jump between headings', one Lantern.writerEditHooks function (a tap on a contents line goes to its heading), and a guide section; exports nothing.
+// ===========================================================================
+// Contents (order w3, 2026-12-18): a linked, nested list of the page's H1-H3,
+// or the one list there brought up to date in place. THE list is the first
+// ul.lp-toc child of the page, else (class lost after Save .html and Import)
+// the first top-level UL/OL whose links all go to #lp-h-N. Headings get ids
+// (kept when unique and plain, else lp-h-N); ids are set directly, the list
+// goes in through api.exec so Undo takes it back. By hand only: this tool
+// owes its door (agent/DOORS.md, the Writer door); none is built here.
+(function () {
+  var L = window.Lantern;
+  if (!L) return;
+  function esc(s) { return L.esc ? L.esc(s) : String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  function words(h) { return String(h.textContent || "").replace(/\s+/g, " ").replace(/^ | $/g, ""); }
+  function kidsOf(page) { return Array.prototype.slice.call(page.children); }
+  function findList(page) {
+    var k = kidsOf(page), i, j, as, ok;
+    for (i = 0; i < k.length; i++) if (k[i].tagName === "UL" && /(^|\s)lp-toc(\s|$)/.test(k[i].className)) return k[i];
+    for (i = 0; i < k.length; i++) {
+      if (k[i].tagName !== "UL" && k[i].tagName !== "OL") continue;
+      as = k[i].getElementsByTagName("a"); ok = as.length > 0;
+      for (j = 0; j < as.length && ok; j++) ok = /^#lp-h-\d+$/.test(as[j].getAttribute("href") || "");
+      if (ok) return k[i];
+    }
+    return null;
+  }
+  function heads(page) {
+    var all = page.querySelectorAll("h1,h2,h3"), out = [], i;
+    for (i = 0; i < all.length; i++) if (words(all[i])) out.push(all[i]);
+    return out;
+  }
+  function setIds(page, hs) {
+    var max = 0, seen = {}, all = page.querySelectorAll("[id]"), i, m, id, o;
+    for (i = 0; i < all.length; i++) { m = /^lp-h-(\d+)$/.exec(all[i].id); if (m && +m[1] > max) max = +m[1]; }
+    for (i = 0; i < hs.length; i++) {
+      id = hs[i].getAttribute("id") || "";
+      o = id ? document.getElementById(id) : null;
+      if (!id || seen[id] || !/^[A-Za-z][\w-]*$/.test(id) || (o && !page.contains(o))) { max++; id = "lp-h-" + max; hs[i].id = id; }
+      seen[id] = 1;
+    }
+  }
+  function items(hs) {
+    var base = 9, i, lv, d, cur = -1, out = "";
+    for (i = 0; i < hs.length; i++) { lv = +hs[i].tagName.charAt(1); if (lv < base) base = lv; }
+    for (i = 0; i < hs.length; i++) {
+      d = +hs[i].tagName.charAt(1) - base;
+      if (d > cur + 1) d = cur + 1;
+      if (i && d > cur) out += "<ul>";
+      else if (i) { out += "</li>"; while (cur > d) { out += "</ul></li>"; cur--; } }
+      cur = d;
+      out += "<li><a href=\x22#" + hs[i].id + "\x22>" + esc(words(hs[i])) + "</a>";
+    }
+    out += "</li>";
+    while (cur > 0) { out += "</ul></li>"; cur--; }
+    return out;
+  }
+  function caretAt(node, atEnd) {
+    var r = document.createRange(), s = window.getSelection();
+    r.selectNodeContents(node); r.collapse(!atEnd);
+    s.removeAllRanges(); s.addRange(r);
+  }
+  function place(page) {
+    var s = window.getSelection(), n = s && s.rangeCount ? s.getRangeAt(0).startContainer : null, f;
+    if (n && page.contains(n) && n !== page) {
+      while (n.parentNode !== page) n = n.parentNode;
+      if (/^(P|H[1-6])$/.test(n.nodeName)) return n;
+    }
+    f = page.firstElementChild;
+    return f && f.tagName === "H1" ? f : null;
+  }
+  function say(api, msg) {
+    var old = document.getElementById("wr-contents-say");
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    if (!L.el || !api.panel) return;
+    var box = L.el("div", { "class": "wtoolpanel", role: "status", text: msg });
+    box.id = "wr-contents-say";
+    api.panel(box);
+  }
+  function run(api) {
+    var page = api.page, hs = heads(page), list, html, b;
+    if (!hs.length) { say(api, "No headings yet: make a line a heading with H1 or H2, then tap Contents again."); return; }
+    setIds(page, hs);
+    html = items(hs);
+    list = findList(page);
+    if (list) {
+      list.className = "lp-toc";
+      page.focus();
+      var r = document.createRange(), s = window.getSelection();
+      r.selectNodeContents(list); s.removeAllRanges(); s.addRange(r);
+      api.exec("insertHTML", html);
+      say(api, "Contents brought up to date: " + hs.length + " headings.");
+      return;
+    }
+    html = "<p class=\x22lp-toc-title\x22><b>Contents</b></p><ul class=\x22lp-toc\x22>" + html + "</ul>";
+    b = place(page);
+    page.focus();
+    if (b && b.nodeName === "P" && !words(b) && !b.querySelector("img")) { caretAt(b, false); }
+    else if (b) { caretAt(b, true); api.exec("insertParagraph"); }
+    else { caretAt(page.firstElementChild || page, false); }
+    api.exec("insertHTML", html);
+    say(api, "Contents added: " + hs.length + " headings.");
+  }
+  function hook(api) {
+    var page = api && api.page;
+    if (!page || !page.addEventListener) return;
+    page.addEventListener("click", function (e) {
+      var a = e.target, list, h, href, y;
+      while (a && a !== page && a.nodeName !== "A") a = a.parentNode;
+      if (!a || a === page) return;
+      list = findList(page);
+      href = a.getAttribute("href") || "";
+      if (!list || !list.contains(a) || href.charAt(0) !== "#" || href.length < 2) return;
+      h = document.getElementById(href.slice(1));
+      if (!h || !page.contains(h)) return;
+      e.preventDefault();
+      y = h.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop) - 130;
+      window.scrollTo(0, y < 0 ? 0 : y);
+      caretAt(h, false);
+    });
+  }
+  var T = L.writerTools = L.writerTools || [], at = -1, i;
+  for (i = 0; i < T.length; i++) if (T[i] && T[i].title === "Jump between headings") at = i + 1;
+  var entry = { id: "contents", label: "Contents", title: "Insert a contents list of the headings, or bring the one there up to date", run: run };
+  if (at < 0) T.push(entry); else T.splice(at, 0, entry);
+  (L.writerEditHooks = L.writerEditHooks || []).push(hook);
+  if (L.guide && L.guide.append) L.guide.append("writer", [["Contents list",
+    "<p>Press <b>Contents</b> to put a list of the headings (H1, H2, H3) at the caret. Press it again to bring the same list up to date. A tap on a line goes to its heading.</p>" +
+    "<p>In Save .html the lines are links that work. In .docx the list is there but its lines do not jump (Writer cannot yet write Word\x27s bookmarks on headings). In Save .pdf it is plain lines. There are no page numbers.</p>"]]);
+})();
+// ===========================================================================
+// MODULE: WRITER_CONTENTS - END
+
 // ===========================================================================
 // ===========================================================================
 // MODULE: WRITER_HISTORY - START
@@ -95923,6 +96622,79 @@ Lantern.RFB = (function () {
   });
 })();
 // MODULE: AI_ENERGY_COST - END
+
+// MODULE: AI_SUPPLY_DAYS - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.aiSupplyDays = {parse(question) -> null or {values: {stored, people, each} (numbers), expected: number}}; pushes the card supply-days (index false, no shelf) onto Lantern.assistCards, offered only where parse is not null. Touches no other card, check, hint, reader or module.
+// (order s1, 2026-12-18) How many days a store lasts. Seen: water-days failed every 0.8B run of 1.24.58 to 1.24.61, the
+// 2B (library) with the same reply on all four, the 4B (full) on 1.24.61 and Adam's 4B on 1.24.56/57; no card was shown.
+// The card of 1.24.60 read free words and gave wrong lines (87 harmful of 402 in its second review). This one reads the
+// WHOLE question as a closed grammar: every word is one listed below, every number is one of the card's blanks with its
+// own unit, nothing is left over; anything else gets no card and the cards as before (CLAUDE.md rule 7). The card only
+// divides: it never says how much water or food anyone needs. Left out on purpose: feed, fodder and hay (feed-total's
+// words), herd, flock, village, head, ml, tons, a week, an hour, a number in words, a second use, a store asked first.
+(function () {
+  "use strict";
+  var L = window.Lantern;
+  if (!L || L.aiSupplyDays) return;
+  var N = "(\\d+(?:\\.\\d+)?)";
+  var GROUP = "(?:family|household|group|camp|school|clinic|crew|team)";
+  // a plural and its member (people -> person)
+  var MEMS = { people: "person", persons: "person", pupils: "pupil", students: "student", patients: "patient", workers: "worker",
+    children: "child", adults: "adult", soldiers: "soldier", campers: "camper", goats: "goat", cows: "cow", sheep: "sheep",
+    chickens: "chicken", hens: "hen", pigs: "pig", horses: "horse", camels: "camel", donkeys: "donkey" };
+  var ONE = {}, k;
+  for (k in MEMS) ONE[MEMS[k]] = 1;
+  var MEMBERS = "(" + Object.keys(MEMS).join("|") + ")", MEMBER = "(" + Object.keys(ONE).join("|") + ")";
+  var VERB = "(?:uses|use|drinks|drink|eats|eat|needs|need)";
+  var KIN = { litre: "l", litres: "l", liter: "l", liters: "l", l: "l", kg: "kg", kilogram: "kg", kilograms: "kg",
+    g: "g", gram: "g", grams: "g", gallon: "gal", gallons: "gal" };
+  var UNIT = "(litres|litre|liters|liter|l|kilograms|kilogram|kg|grams|gram|g|gallons|gallon)";
+  var SUNIT = "(litre|liter|l|kilogram|kg|gram|g|gallon)";
+  var STUFF = "(water|rice|maize|grain|beans|flour|millet|sorghum|wheat|corn)";
+  var CONTAINER = "(?:tank|drum|barrel|container|sack|bag|jerrycan|cistern)";
+  var AMT = N + " ?" + UNIT + "(?: of " + STUFF + ")?";
+  var DAY = "(?: a day| per day)";
+  var STORE = "(?:a|an|the) " + N + " ?" + SUNIT + " " + CONTAINER + "(?: of " + STUFF + ")?";
+  var ASK = "\\. (?:how many days |how long, in days, )(?:will|does|would) " + STORE + " last$";
+  var G1 = new RegExp("^(?:a|an) " + GROUP + " of " + N + "(?: " + MEMBERS + ")? " + VERB + " " + AMT + " per " + MEMBER + " per day" + ASK);
+  var G2 = new RegExp("^" + N + " " + MEMBERS + " each " + VERB + " " + AMT + DAY + ASK);
+  var G3 = new RegExp("^there are " + N + " " + MEMBERS + " and each " + VERB + " " + AMT + DAY + ASK);
+  function norm(q) { return String(q || "").toLowerCase().replace(/\s+/g, " ").replace(/^ | $/g, "").replace(/[?.!]$/, ""); }
+  // a number read two ways gets no card: a leading zero (05), a point and three or more digits (1.200, 2.5000)
+  function odd(s) { return /^0\d/.test(s) || /\.\d{3}/.test(s); }
+  // parse(question) -> {values: {stored, people, each}, expected} or null
+  function parse(q) {
+    var t = norm(q), m, g;
+    if ((m = G1.exec(t))) {
+      if (m[2] ? MEMS[m[2]] !== m[6] : m[6] !== "person") return null;
+      g = { n: m[1], each: m[3], u: m[4], st: m[5], stored: m[7], su: m[8], sst: m[9] };
+    } else if ((m = G2.exec(t) || G3.exec(t))) {
+      g = { n: m[1], each: m[3], u: m[4], st: m[5], stored: m[6], su: m[7], sst: m[8] };
+    } else return null;
+    if (odd(g.n) || odd(g.each) || odd(g.stored)) return null;
+    if (KIN[g.u] !== KIN[g.su]) return null;
+    if (g.sst && g.sst !== g.st) return null;
+    var people = +g.n, each = +g.each, stored = +g.stored;
+    if (people !== Math.floor(people) || people < 1 || people > 100000) return null;
+    if (!(each > 0) || !(stored > 0)) return null;
+    return { values: { stored: stored, people: people, each: each }, expected: stored / (people * each) };
+  }
+  L.aiSupplyDays = { parse: parse };
+  var cards = L.assistCards;
+  if (!cards || typeof cards.push !== "function") return;
+  if (cards.some(function (x) { return x && x.id === "supply-days"; })) return;
+  cards.push({ id: "supply-days",
+    ask: "How many days does a store last, from how many share it, how much each uses a day and how much is stored?",
+    kw: ["last", "tank", "drum", "barrel", "sack"],
+    when: function (q) { var p = null; try { p = parse(q); } catch (e) { p = null; } return !!p; },
+    pre: "Days = the amount stored divided by (how many share it times the amount each uses a day), all in the same unit.",
+    slots: [{ k: "stored", label: "Amount stored", unit: "" }, { k: "people", label: "How many share it", unit: "" },
+      { k: "each", label: "Amount each uses a day", unit: "" }],
+    compose: "={stored}/({people}*{each})", out: "the days it lasts", index: false });
+})();
+// MODULE: AI_SUPPLY_DAYS - END
 
 // ===========================================================================
 // ===========================================================================

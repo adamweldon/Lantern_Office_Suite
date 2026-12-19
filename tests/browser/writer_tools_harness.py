@@ -20,7 +20,9 @@ def source(argv):
 
 def drop(text, name):
     """The source with module NAME cut out between its markers, or None when it is not in the file."""
-    pat = re.compile(r"// =+\n// MODULE: %s - START\n.*?// MODULE: %s - END\n// =+\n" % (name, name), re.S)
+    # (the lead, 2026-12-19: the foreman merges a new module with no rule lines around its markers, as
+    # AI_ENERGY_COST stands in the source; the rule lines are taken with it where they are there.)
+    pat = re.compile(r"(?:// =+\n)?// MODULE: %s - START\n.*?// MODULE: %s - END\n(?:// =+\n)?" % (name, name), re.S)
     out, n = pat.subn("", text, count=1)
     return out if n else None
 

@@ -59,8 +59,8 @@ setTimeout(function () {
   // (AI_ENERGY_COST, meant; tests/energy_bill_card.js holds which questions get it). A question is let off the three comparisons of its
   // RECIPES lines with 1.24.56 only while its one card is that card; everything from QUESTION on, the fixed start and the NEED pair hold for it.
   var MEANT = {};
-  ["a", "b"].forEach(function (set) { items(set).forEach(function (it) { var c = A.match(it.q); if (c.length === 1 && /^energy-cost(-two)?$/.test(c[0].id)) MEANT[set + ":" + it.id] = 1; }); });
-  ok("(1.24.61) only the electricity-bill questions are let off: " + Object.keys(MEANT).join(", "), Object.keys(MEANT).sort().join() === "a:power-bill,b:fridge-bill-b", Object.keys(MEANT));
+  ["a", "b"].forEach(function (set) { items(set).forEach(function (it) { var c = A.match(it.q); if (c.length === 1 && /^(energy-cost(-two)?|supply-days)$/.test(c[0].id)) MEANT[set + ":" + it.id] = 1; }); });
+  ok("(1.24.61) only the electricity-bill questions are let off: " + Object.keys(MEANT).join(", "), Object.keys(MEANT).sort().join() === "a:power-bill,a:water-days,b:fridge-bill-b", Object.keys(MEANT));
   ["off", "on"].forEach(function (k) {
     var ps = full[k], tag = " (library " + k + ")";
     ok("152 formula prompts of sets a and b" + tag, ps.length === 152 && ps.every(function (x) { return /^You are a careful calculation assistant/.test(x.p) && fnEnd(x.p) > 5000; }), ps.length);

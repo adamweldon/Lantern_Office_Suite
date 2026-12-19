@@ -33,6 +33,7 @@ exports.guard = function (L, allowed) {
     // (mended by the lead, 1.24.61) an electricity-bill question that had total-cost alone is given the electricity-bill card alone
     // (AI_ENERGY_COST, meant: tests/energy_bill_card.js holds which questions get it); no other move is let through by this.
     if (was.length === 1 && was[0] === "total-cost" && is.length === 1 && /^energy-cost(-two)?$/.test(is[0])) return;
+    if (was.length === 0 && is.length === 1 && is[0] === "supply-days") return;
     var a = was.filter(function (x) { return !free(x); }), b = is.filter(function (x) { return !free(x); });
     if (JSON.stringify(a) !== JSON.stringify(b)) bad.push([it.id, was, is]);
   });

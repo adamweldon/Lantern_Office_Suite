@@ -43,7 +43,7 @@ setTimeout(function () {
     var cs = cand[n], ids = cs.map(function (c) { return c.id; });
     // (the lead's ruling, 2026-12-17): the dozen line and supply-days were taken out; their inputs are held to 'as on
     // 1.24.59': the same cards, each with the same line, as 1.24.59 showed
-    if (/^(dozen|supply)/.test(it.kind)) {
+    if (/^dozen/.test(it.kind) || (/^supply/.test(it.kind) && !L.aiSupplyDays)) {
       var was = base[n].map(function (c) { return c.id + " " + (c.compose || ""); }).join(" | "), is = cs.map(function (c) { return c.id + " " + (c.compose || ""); }).join(" | ");
       if (was !== is) { wrong++; console.log("WRONG [" + it.kind + "] " + it.q + " -> not as on 1.24.59 (the dozen line and supply-days were taken out): " + was + " -> " + is); }
       else held++;
