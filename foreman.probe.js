@@ -13,6 +13,8 @@
 // share (1.24.58: the QR code, Lantern.aiQueue, the AI app's Share section).
 // libraryLocal (1.24.59: Lantern's own reader of the library's files: the zstd and xz decoders, the answerer, the AI app's section).
 // energy_card (1.24.61: the electricity-bill card, its shelf, out of the index).
+// supply_card (1.24.62: the days-a-store-lasts card, read as a closed grammar, no shelf, out of the index).
+// writer_tools (1.24.62: the six Writer tools: table rows and columns, picture, contents, paragraph, find's boxes, symbols).
 // Facts recorded are stable ones (names, counts, booleans); timings never.
 (async () => {
   const L = window.Lantern, out = { __fail: [] };
@@ -423,6 +425,99 @@
     held(r.trap.join() === 'total-cost', 'a 60 W equivalent lamp is given ' + r.trap.join());
     held(r.shelf === '2.1/card-one', 'the fair electricity question is routed to ' + r.shelf);
     held(r.indexed === 0, r.indexed + ' energy cards are in the search index');
+    return r;
+  });
+  // (1.24.62) supply_card: how many days a store lasts, read as a closed grammar (order s1, AI_SUPPLY_DAYS;
+  // tests/supply_days_grammar.js): a fair question gets supply-days alone, a member that is not the group's gets
+  // nothing, the route stays 1.24.61's and the card is not in the search index. Ids, a shelf and a count only.
+  await section('supply_card', async () => {
+    const fair = 'A family of 6 uses 25 litres of water per person per day. How many days does a 1500 litre tank last?';
+    const trap = 'A household of 6 uses 120 litres of water per household per day. How many days does a 1200 litre tank last?';
+    const ids = (q) => L.assist.match(q).map((x) => x.id);
+    const rt = L.catalog && typeof L.catalog.route === 'function' ? L.catalog.route(fair) : null;
+    const r = {
+      fair: ids(fair), trap: ids(trap), shelf: rt ? rt.shelf + '/' + rt.ev : null,
+      indexed: L.suite && L.suite.entries ? L.suite.entries().filter((e) => /supply-days/.test(String(e.id))).length : null,
+    };
+    held(r.fair.join() === 'supply-days', 'the fair store question is given ' + r.fair.join());
+    held(r.trap.join() === '', 'a store used per household is given ' + r.trap.join());
+    held(r.shelf === '4.1/numbers', 'the fair store question is routed to ' + r.shelf);
+    held(r.indexed === 0, r.indexed + ' supply-days cards are in the search index');
+    return r;
+  });
+  // (1.24.62) writer_tools: the six Writer tools of 2026-12-18 (orders w1 to w6: WRITER_TABLE_TOOLS, WRITER_PICTURE,
+  // WRITER_CONTENTS, WRITER_PARA, WRITER_FIND's two boxes, WRITER_SYMBOLS; tests/browser/writer_*.py): which are on
+  // Writer's toolbar, and one small fact each, made in a document of the probe's own that is deleted after. Ids,
+  // counts and short strings only.
+  await section('writer_tools', async () => {
+    const WT = L.writerTools || [], has = (id) => WT.some((t) => t.id === id);
+    const ids = ['table-tools', 'picture', 'contents', 'justify', 'spacing', 'subscript', 'superscript', 'symbols'];
+    const r = { tools: ids.filter(has), find: null, para: null, symbols: null, table: null, contents: null, picture: null };
+    if (!L.writerDocs || !L.apps || !L.apps.writer) return notBuilt('writer_tools');
+    const col = L.store.collection('writer.docs'), was = location.hash;
+    const id = L.writerDocs.create('Probe', '<h1>Probe</h1><p>Water H2O.</p><table><tbody><tr><td>a</td><td>b</td></tr></tbody></table><h2>Part</h2><p>end</p>');
+    const btn = (title) => [...document.querySelectorAll('.toolbar button')].filter((b) => b.title === title)[0] || null;
+    const tool = (tid) => { const t = WT.filter((x) => x.id === tid)[0], b = t && btn(t.title); if (b) b.click(); return !!b; };
+    const caret = (el, atEnd) => { const pe = document.querySelector('.page[contenteditable]'); pe.focus(); const g = document.createRange(); g.selectNodeContents(el); g.collapse(!atEnd); const s = getSelection(); s.removeAllRanges(); s.addRange(g); };
+    const fact = async (fn) => { try { return await fn(); } catch (e) { return 'threw: ' + msgOf(e).slice(0, 80); } };
+    try {
+      location.hash = '#writer';
+      await until(() => document.body.getAttribute('data-app') === 'writer', 5000);
+      L.writerDocs.open(id);
+      const pe = await until(() => document.querySelector('.page[contenteditable]'), 5000);
+      r.find = await fact(async () => {
+        const fb = btn('Find & replace'); if (!fb) return null;
+        fb.click(); await sleep(50);
+        const c = document.getElementById('wr-find-case'), w = document.getElementById('wr-find-word'), q = document.querySelector('#wr-findbar input');
+        if (!c || !w || !q) { fb.click(); return false; }
+        c.click(); q.value = 'water'; q.dispatchEvent(new Event('input', { bubbles: true })); await sleep(30);
+        const said = (document.getElementById('wr-find-say') || {}).textContent;
+        c.click(); fb.click(); return said;
+      });
+      r.para = await fact(async () => { if (!has('justify')) return null; caret(pe.querySelector('p'), true); tool('justify'); await sleep(30); return pe.querySelector('p').style.textAlign; });
+      r.symbols = await fact(async () => {
+        if (!has('symbols')) return null;
+        caret(pe.querySelector('p'), true); tool('symbols'); await sleep(30);
+        const b = document.querySelector('#wr-symbols button[data-ch="\u00b0"]'); if (b) b.click(); await sleep(30);
+        tool('symbols'); return pe.textContent.indexOf('H2O.\u00b0') >= 0;
+      });
+      r.table = await fact(async () => {
+        if (!has('table-tools')) return null;
+        caret(pe.querySelector('td'), true); tool('table-tools'); await sleep(30);
+        const b = [...document.querySelectorAll('#wr-tabletools button')].filter((x) => x.textContent === 'Row below')[0]; if (b) b.click(); await sleep(30);
+        tool('table-tools'); const t = pe.querySelector('table'); return t ? t.rows.length + 'x' + t.rows[1 % t.rows.length].cells.length : 'no table';
+      });
+      r.contents = await fact(async () => {
+        if (!has('contents')) return null;
+        caret(pe.querySelector('p'), true); tool('contents'); await sleep(30); tool('contents'); await sleep(30);
+        return pe.querySelectorAll('ul.lp-toc').length + ' list, ' + pe.querySelectorAll('ul.lp-toc a[href^="#"]').length + ' links';
+      });
+      r.picture = await fact(async () => {
+        if (!has('picture')) return null;
+        caret(pe.querySelector('h2'), true); tool('picture'); await sleep(30);
+        const inp = document.getElementById('wr-picture-file'); if (!inp) return 'no file input';
+        const cv = document.createElement('canvas'); cv.width = 1500; cv.height = 1000; const g = cv.getContext('2d'); g.fillStyle = '#2a7'; g.fillRect(0, 0, 1500, 1000);
+        const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
+        const dt = new DataTransfer(); dt.items.add(new File([blob], 'probe.png', { type: 'image/png' })); inp.files = dt.files;
+        inp.dispatchEvent(new Event('change', { bubbles: true }));
+        const im = await until(() => { const x = pe.querySelector('img'); return x && x.naturalWidth ? x : null; }, 5000);
+        tool('picture');
+        return im ? { long: Math.max(im.naturalWidth, im.naturalHeight), type: im.getAttribute('src').slice(5, 14), width: im.getAttribute('width') } : 'no picture';
+      });
+    } finally {
+      const back = [...document.querySelectorAll('.toolbar button')].filter((b) => /Documents$/.test(b.textContent))[0];
+      if (back) back.click();
+      col.del(id);
+      location.hash = was || '';
+      await sleep(50);
+    }
+    held(r.tools.length === ids.length, 'Writer tools on the toolbar: ' + r.tools.join(', '));
+    held(r.find === '0 matches', 'Find with Match case, water in "Water": ' + JSON.stringify(r.find));
+    held(r.para === 'justify', 'Justify on a paragraph: ' + JSON.stringify(r.para));
+    held(r.symbols === true, 'the degree sign from the symbols panel: ' + JSON.stringify(r.symbols));
+    held(r.table === '2x2', 'Row below in a 1 x 2 table: ' + JSON.stringify(r.table));
+    held(r.contents === '1 list, 2 links', 'Contents pressed twice: ' + JSON.stringify(r.contents));
+    held(!!r.picture && r.picture.long === 1024 && r.picture.type === 'image/png' && r.picture.width === '320', 'a 1500 x 1000 PNG put in: ' + JSON.stringify(r.picture));
     return r;
   });
   return out;
