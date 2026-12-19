@@ -14,7 +14,8 @@
 // libraryLocal (1.24.59: Lantern's own reader of the library's files: the zstd and xz decoders, the answerer, the AI app's section).
 // energy_card (1.24.61: the electricity-bill card, its shelf, out of the index).
 // supply_card (1.24.62: the days-a-store-lasts card, read as a closed grammar, no shelf, out of the index).
-// writer_tools (1.24.62: the six Writer tools: table rows and columns, picture, contents, paragraph, find's boxes, symbols).
+// writer_tools (1.24.62: the Writer tools that are in: picture, paragraph (justify, spacing, sub- and superscript), symbols;
+// table tools, contents and find's two boxes recorded as absent, taken out after their second review, 2026-12-19).
 // Facts recorded are stable ones (names, counts, booleans); timings never.
 (async () => {
   const L = window.Lantern, out = { __fail: [] };
@@ -449,10 +450,15 @@
   // WRITER_CONTENTS, WRITER_PARA, WRITER_FIND's two boxes, WRITER_SYMBOLS; tests/browser/writer_*.py): which are on
   // Writer's toolbar, and one small fact each, made in a document of the probe's own that is deleted after. Ids,
   // counts and short strings only.
+  // (the lead's check-writer, 2026-12-19: WRITER_TABLE_TOOLS and WRITER_CONTENTS were taken out after their second
+  // review and WRITER_FIND is 1.24.61's (agent/orders/2026-12-18-writer/taken-out/): the section holds the tools that are
+  // in and their facts, and records, without failing, that table-tools, contents and find's two boxes are absent, so
+  // the kept fixture notices any of the three coming back unannounced.)
   await section('writer_tools', async () => {
     const WT = L.writerTools || [], has = (id) => WT.some((t) => t.id === id);
-    const ids = ['table-tools', 'picture', 'contents', 'justify', 'spacing', 'subscript', 'superscript', 'symbols'];
-    const r = { tools: ids.filter(has), find: null, para: null, symbols: null, table: null, contents: null, picture: null };
+    const ids = ['picture', 'justify', 'spacing', 'subscript', 'superscript', 'symbols'];
+    const out3 = ['table-tools', 'contents'];
+    const r = { tools: ids.filter(has), absent: out3.filter((t) => !has(t)), find_boxes: null, para: null, symbols: null, picture: null };
     if (!L.writerDocs || !L.apps || !L.apps.writer) return notBuilt('writer_tools');
     const col = L.store.collection('writer.docs'), was = location.hash;
     const id = L.writerDocs.create('Probe', '<h1>Probe</h1><p>Water H2O.</p><table><tbody><tr><td>a</td><td>b</td></tr></tbody></table><h2>Part</h2><p>end</p>');
@@ -465,14 +471,11 @@
       await until(() => document.body.getAttribute('data-app') === 'writer', 5000);
       L.writerDocs.open(id);
       const pe = await until(() => document.querySelector('.page[contenteditable]'), 5000);
-      r.find = await fact(async () => {
-        const fb = btn('Find & replace'); if (!fb) return null;
+      r.find_boxes = await fact(async () => {
+        const fb = btn('Find & replace'); if (!fb) return 'no find button';
         fb.click(); await sleep(50);
-        const c = document.getElementById('wr-find-case'), w = document.getElementById('wr-find-word'), q = document.querySelector('#wr-findbar input');
-        if (!c || !w || !q) { fb.click(); return false; }
-        c.click(); q.value = 'water'; q.dispatchEvent(new Event('input', { bubbles: true })); await sleep(30);
-        const said = (document.getElementById('wr-find-say') || {}).textContent;
-        c.click(); fb.click(); return said;
+        const n = ['wr-find-case', 'wr-find-word'].filter((x) => document.getElementById(x)).length;
+        fb.click(); await sleep(30); return n;
       });
       r.para = await fact(async () => { if (!has('justify')) return null; caret(pe.querySelector('p'), true); tool('justify'); await sleep(30); return pe.querySelector('p').style.textAlign; });
       r.symbols = await fact(async () => {
@@ -480,17 +483,6 @@
         caret(pe.querySelector('p'), true); tool('symbols'); await sleep(30);
         const b = document.querySelector('#wr-symbols button[data-ch="\u00b0"]'); if (b) b.click(); await sleep(30);
         tool('symbols'); return pe.textContent.indexOf('H2O.\u00b0') >= 0;
-      });
-      r.table = await fact(async () => {
-        if (!has('table-tools')) return null;
-        caret(pe.querySelector('td'), true); tool('table-tools'); await sleep(30);
-        const b = [...document.querySelectorAll('#wr-tabletools button')].filter((x) => x.textContent === 'Row below')[0]; if (b) b.click(); await sleep(30);
-        tool('table-tools'); const t = pe.querySelector('table'); return t ? t.rows.length + 'x' + t.rows[1 % t.rows.length].cells.length : 'no table';
-      });
-      r.contents = await fact(async () => {
-        if (!has('contents')) return null;
-        caret(pe.querySelector('p'), true); tool('contents'); await sleep(30); tool('contents'); await sleep(30);
-        return pe.querySelectorAll('ul.lp-toc').length + ' list, ' + pe.querySelectorAll('ul.lp-toc a[href^="#"]').length + ' links';
       });
       r.picture = await fact(async () => {
         if (!has('picture')) return null;
@@ -512,11 +504,9 @@
       await sleep(50);
     }
     held(r.tools.length === ids.length, 'Writer tools on the toolbar: ' + r.tools.join(', '));
-    held(r.find === '0 matches', 'Find with Match case, water in "Water": ' + JSON.stringify(r.find));
+    // absent and find_boxes are recorded only: the kept fixture (tests/fixtures/foreman_probe.json) is what notices a change
     held(r.para === 'justify', 'Justify on a paragraph: ' + JSON.stringify(r.para));
     held(r.symbols === true, 'the degree sign from the symbols panel: ' + JSON.stringify(r.symbols));
-    held(r.table === '2x2', 'Row below in a 1 x 2 table: ' + JSON.stringify(r.table));
-    held(r.contents === '1 list, 2 links', 'Contents pressed twice: ' + JSON.stringify(r.contents));
     held(!!r.picture && r.picture.long === 1024 && r.picture.type === 'image/png' && r.picture.width === '320', 'a 1500 x 1000 PNG put in: ' + JSON.stringify(r.picture));
     return r;
   });

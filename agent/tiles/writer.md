@@ -179,4 +179,10 @@ Also owed and not on the list because it is not a feature but a way in: **the Wr
 
 ## Left, and why
 
-(the lead fills this in after choosing)
+**Chosen on 2026-12-18 (1.24.62):** candidates 2, 3, 5 (the contents list only), 6 and 7 (no pattern option), and the symbol picker: each could be one new small module on `Lantern.writerTools`, so six orders shared no module and none edited a heavy one.
+
+**Built and in (1.24.62):** a picture from the device (WRITER_PICTURE); justify, line spacing, subscript and superscript (WRITER_PARA); the symbol picker (WRITER_SYMBOLS). The lines above that say "does not" for these are now "has it", by hand only. Lost on the way out: a picture and justify are not in Save .pdf; line spacing is not in a Word file.
+
+**Built, reviewed twice and taken out (kept in `agent/orders/2026-12-18-writer/taken-out/`):** table rows and columns; the contents list; find's Match case and Whole word. What the second reviews found is in `CHANGELOG.md`, 1.24.62, and `agent/QUEUE.md`. They are the next Writer work, before anything new.
+
+**Left, and why:** fonts, sizes and colour (three heavy modules to edit: DOCX_WRITE, DOCX_READ, PDF_DOC); page breaks, headers, footers and page numbers (WRITER_PAGES, DOCX_PACKAGE, PDF_DOC); comments and suggestions (DOCX_WRITE, DOCX_PACKAGE); footnotes; .odt and .rtf; automatic history; own templates and mail merge; merge, split and shading of table cells (Save .pdf does not read colspan); paragraph spacing before and after (DOCX_WRITE writes no spacing). **The Writer door** (the AI reading and changing an open document, `agent/DOORS.md` order 1) is owed by every tool here. **Guide sections** for the new tools are owed too: added guide text moved the search's word rarity (1.24.62), so a section must first be able to stay out of that count. **The products' help pages were not read:** read them when a session can open them, and correct the last column.

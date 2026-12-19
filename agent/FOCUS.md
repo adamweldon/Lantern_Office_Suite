@@ -24,6 +24,8 @@ is done it moves the line under "Done" with the version.
 
 ## Done (the line, and the version that did it)
 
+**For his line of 2026-12-10** 1.24.62 put in one more help, the card for how many days a store lasts, read word by word (one review of 729 questions: no wrong line; one fault with an absurd number, mended), after GitHub's runs of 1.24.61 showed the electricity-bill card copied, and passing, on three of six: the line stays open above. (1.24.62 also took the first job of the standing work, Writer weighed and three tools added: `agent/CAPABILITIES.md`.)
+
 **1.24.61 built the front door of his line of 2026-12-14** (his "yes" of 2026-12-15): the starter's `--share`, a queue with a turn for each device, limits, pause and the same join code. The line stays open above: nothing starts the front door until it is tried on his Mac (`agent/QUESTIONS.md`, 0m), and "3 ahead of you" in the page comes after. **For his line of 2026-12-10** 1.24.61 put in one help, the electricity-bill card read word by word (two reviews, no wrong line), and built and took out one (the times-one mend): the line stays open above.
 
 **1.24.60 did the join code of his line of 2026-12-14** (his answer of 2026-12-15: "a join code"): a fresh code each share start, in the QR code, asked for on a phone that has none. The line stays open above: the front-door program with a real queue (his "yes" of 2026-12-15) is the next job, planned in `agent/orders/2026-12-16-join/f1-next-job.md`. Not yet tried on his Mac or a phone (`agent/QUESTIONS.md`, 0l). **For his line of 2026-12-10** (making Lantern easier for the models) 1.24.60 built five things and took all five out after review (`CHANGELOG.md`, 1.24.60): the line stays open above, with nothing added for it this time.
