@@ -1,0 +1,114 @@
+// MODULE: LEDGER - START
+// Depends: CORE, STORAGE, SHELL
+// Exports: (registers "ledger" app)
+// ===========================================================================
+// A record book for small businesses and households: money in, money out,
+// running balance. Often the single highest-impact tool for a market stall,
+// a repair shop, or a family budget. Exports CSV for banks/NGOs/taxes.
+(function () {
+  var ws, tableWrap, totalsEl;
+
+  function entries() { return Lantern.store.get("ledger.entries", []); }
+  function saveEntries(list) { Lantern.store.set("ledger.entries", list); }
+
+  // Keep the entered precision (some amounts have more than two places).
+  // Add in whole units of the smallest place where integers remain exact.
+  function places(n) {
+    var a = String(n).split("e");
+    return Math.max(0, (a[0].split(".")[1] || "").length - Number(a[1] || 0));
+  }
+  function plus(a, b) {
+    var scale = Math.pow(10, Math.max(places(a), places(b)));
+    var x = Math.round(a * scale), y = Math.round(b * scale);
+    return Math.abs(x) + Math.abs(y) <= 9007199254740991 ? (x + y) / scale : a + b;
+  }
+  function ordered() {
+    return entries().map(function (e, i) { return { e: e, i: i }; }).sort(function (a, b) {
+      return a.e.date < b.e.date ? -1 : a.e.date > b.e.date ? 1 : a.i - b.i;
+    }).map(function (x) { return x.e; });
+  }
+  function paint() {
+    var list = ordered();
+    var bal = 0, inn = 0, out = 0;
+    var rows = list.map(function (e, i) {
+      var amt = parseFloat(e.amount) || 0;
+      if (e.kind === "in") { bal = plus(bal, amt); inn = plus(inn, amt); } else { bal = plus(bal, -amt); out = plus(out, amt); }
+      var b = bal;
+      return Lantern.el("tr", {}, [
+        Lantern.el("td", { text: e.date }),
+        Lantern.el("td", { text: e.desc }),
+        Lantern.el("td", { "class": "num", text: e.kind === "in" ? Lantern.fmtNum(amt) : "" }),
+        Lantern.el("td", { "class": "num", text: e.kind === "out" ? Lantern.fmtNum(amt) : "" }),
+        Lantern.el("td", { "class": "num", text: Lantern.fmtNum(b) }),
+        Lantern.el("td", {}, [Lantern.el("button", { text: "\u00d7", title: "Delete entry", onclick: function () {
+          var all = entries();
+          var idx = all.indexOf(all.filter(function (x) { return x.id === e.id; })[0]);
+          if (idx >= 0 && Lantern.confirmDel("this entry")) { all.splice(idx, 1); saveEntries(all); paint(); }
+        } })])
+      ]);
+    });
+    tableWrap.innerHTML = "";
+    tableWrap.appendChild(Lantern.el("table", { "class": "data" }, [
+      Lantern.el("thead", {}, [Lantern.el("tr", {}, [
+        Lantern.el("th", { text: "Date" }), Lantern.el("th", { text: "Description" }),
+        Lantern.el("th", { text: "In" }), Lantern.el("th", { text: "Out" }),
+        Lantern.el("th", { text: "Balance" }), Lantern.el("th", { text: "" })
+      ])]),
+      Lantern.el("tbody", {}, rows.length ? rows :
+        [Lantern.el("tr", {}, [Lantern.el("td", { colspan: "6", "class": "muted", text: "No entries yet. Record every sale and expense \u2014 the balance updates itself." })])])
+    ]));
+    totalsEl.innerHTML = "";
+    totalsEl.appendChild(Lantern.el("span", { text: "In: " + Lantern.fmtNum(inn), style: "color:var(--ok)" }));
+    totalsEl.appendChild(Lantern.el("span", { text: "Out: " + Lantern.fmtNum(out), style: "color:var(--bad)" }));
+    totalsEl.appendChild(Lantern.el("span", { text: "Balance: " + Lantern.fmtNum(bal) }));
+  }
+
+  function exportCsv() {
+    var list = ordered();
+    var rows = [["date", "description", "in", "out"]];
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      rows.push([e.date, e.desc, e.kind === "in" ? e.amount : "", e.kind === "out" ? e.amount : ""]);
+    }
+    Lantern.download("ledger.csv", Lantern.csv.stringify(rows), "text/csv");
+  }
+
+  Lantern.register("ledger", {
+    name: "Ledger", glyph: "\u00a4", color: "#0e7490",
+    desc: "Money in, money out",
+    mount: function (el) {
+      ws = el;
+      var dateIn = Lantern.el("input", { type: "date", value: Lantern.today(), "aria-label": "Date" });
+      var descIn = Lantern.el("input", { placeholder: "Description (e.g. sold 4 chairs)", style: "flex:1;min-width:150px", "aria-label": "Description" });
+      var kindIn = Lantern.el("select", { "aria-label": "Type", html: "<option value='in'>Money in</option><option value='out'>Money out</option>" });
+      var amtIn = Lantern.el("input", { type: "number", step: "any", min: "0", placeholder: "Amount", style: "width:110px", "aria-label": "Amount" });
+      function add() {
+        var amt = parseFloat(amtIn.value);
+        if (!descIn.value.trim() || !isFinite(amt) || !(amt > 0)) return alert("Enter a description and an amount above zero.");
+        var all = entries();
+        all.push({ id: Lantern.uid(), date: dateIn.value || Lantern.today(),
+          desc: descIn.value.trim(), kind: kindIn.value, amount: amt });
+        saveEntries(all);
+        descIn.value = ""; amtIn.value = "";
+        descIn.focus();
+        paint();
+      }
+      amtIn.addEventListener("keydown", function (e) { if (e.key === "Enter") add(); });
+      ws.appendChild(Lantern.el("div", { "class": "toolbar" }, [
+        dateIn, descIn, kindIn, amtIn,
+        Lantern.el("button", { "class": "primary", text: "Add", onclick: add }),
+        Lantern.el("span", { "class": "sp" }),
+        Lantern.el("button", { text: "Export CSV", onclick: exportCsv })
+      ]));
+      var wrap = Lantern.el("div", { "class": "wrap" });
+      totalsEl = Lantern.el("div", { "class": "totals" });
+      tableWrap = Lantern.el("div", { style: "overflow:auto" });
+      wrap.appendChild(totalsEl);
+      wrap.appendChild(tableWrap);
+      ws.appendChild(wrap);
+      paint();
+    }
+  });
+})();
+// ===========================================================================
+// MODULE: LEDGER - END

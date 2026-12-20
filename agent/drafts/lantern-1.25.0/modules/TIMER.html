@@ -1,0 +1,171 @@
+// MODULE: TIMER - START
+// Depends: CORE, STORAGE, SHELL
+// Exports: (registers "timer" app)
+// ===========================================================================
+// Clock, stopwatch, countdown -- classrooms, cooking, exams, market timing.
+// All intervals are cleared on unmount so nothing runs in the background.
+(function () {
+  var timers = [], alarms = [], sound;
+  function every(ms, fn) { timers.push(setInterval(fn, ms)); }
+  function clearView() { for (var i = 0; i < timers.length; i++) clearInterval(timers[i]); timers = []; }
+  function hush() {
+    alarms.forEach(function (t) { clearTimeout(t); }); alarms = [];
+    if (sound && sound.close) try { sound.close(); } catch (e) {}
+    sound = null;
+  }
+  function clearAll() { clearView(); hush(); }
+
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function fmt(ms) {
+    var s = Math.max(0, Math.floor(ms / 1000));
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    return (h ? h + ":" : "") + pad2(m) + ":" + pad2(s % 60);
+  }
+  // Unlock audio during a tap. A browser can still refuse or lack sound.
+  function arm() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!sound && AC) sound = new AC();
+      if (sound && sound.state === "suspended" && sound.resume) sound.resume();
+    } catch (e) {}
+  }
+  function beep() {
+    try {
+      if (!sound) return;
+      var ctx = sound, o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.4, ctx.currentTime);
+      o.start();
+      o.stop(ctx.currentTime + 0.6);
+    } catch (e) {}
+  }
+
+  Lantern.register("timer", {
+    name: "Clock", glyph: "\u25d4", color: "#65a30d",
+    desc: "Clock, stopwatch, countdown",
+    unmount: clearAll,
+    mount: function (ws) {
+      var mode = "clock";
+      var body = Lantern.el("div", { "class": "wrap", style: "max-width:560px;text-align:center" });
+
+      function tabBtn(id, label) {
+        return Lantern.el("button", { text: label, "class": mode === id ? "primary" : "",
+          onclick: function () { mode = id; paint(); } });
+      }
+
+      // stopwatch state (survives tab switches within the visit)
+      var swStart = 0, swAcc = 0, swLaps = [];
+      // countdown state
+      var cdEnd = 0, cdLeft = 0, cdRun = false, cdFired = false;
+
+      var minutes = Lantern.store.get("timer.mins", 5), seconds = "0";
+      function left() { return cdRun ? cdEnd - Date.now() : cdLeft; }
+      function checkTime() {
+        if (!cdRun || left() > 0) return;
+        cdFired = true; cdRun = false; cdLeft = 0;
+        beep(); alarms.push(setTimeout(beep, 800), setTimeout(beep, 1600));
+      }
+      function remaining() { return cdFired ? "TIME!" : fmt(Math.ceil(left() / 1000) * 1000); }
+      function paint() {
+        clearView();
+        ws.innerHTML = "";
+        ws.appendChild(Lantern.el("div", { "class": "toolbar", style: "justify-content:center" }, [
+          tabBtn("clock", "Clock"), tabBtn("watch", "Stopwatch"), tabBtn("count", "Countdown")
+        ]));
+        body.innerHTML = "";
+        ws.appendChild(body);
+        var big = Lantern.el("div", { "class": "bigtime" });
+        body.appendChild(big);
+
+        // A tab switch leaves the countdown active, leaving the app stops it.
+        if (mode !== "count" && (cdRun || cdFired || cdLeft)) {
+          var banner = Lantern.el("button", { onclick: function () { mode = "count"; paint(); } });
+          body.appendChild(banner);
+          var update = function () {
+            checkTime();
+            var text = "Countdown " + remaining() + (cdLeft ? " (paused)" : "");
+            if (banner.textContent !== text) banner.textContent = text;
+            if (cdFired) banner.style.color = "var(--bad)";
+          };
+          update();
+          if (cdRun) every(250, update);
+        }
+
+        if (mode === "clock") {
+          var dEl = Lantern.el("p", { "class": "muted" });
+          body.appendChild(dEl);
+          function tick() {
+            var n = new Date();
+            big.textContent = pad2(n.getHours()) + ":" + pad2(n.getMinutes()) + ":" + pad2(n.getSeconds());
+            dEl.textContent = n.toDateString();
+          }
+          tick(); every(500, tick);
+        }
+
+        if (mode === "watch") {
+          var lapsEl = Lantern.el("div", {});
+          function now() { return swAcc + (swStart ? Date.now() - swStart : 0); }
+          function tick() { big.textContent = fmt(now()); }
+          function paintLaps() {
+            lapsEl.innerHTML = "";
+            for (var i = swLaps.length - 1; i >= 0; i--)
+              lapsEl.appendChild(Lantern.el("p", { "class": "muted", text: "Lap " + (i + 1) + " \u2014 " + fmt(swLaps[i]) }));
+          }
+          body.appendChild(Lantern.el("div", { "class": "timerrow" }, [
+            Lantern.el("button", { "class": "primary", text: "Start / Stop", onclick: function () {
+              if (swStart) { swAcc += Date.now() - swStart; swStart = 0; }
+              else swStart = Date.now();
+            } }),
+            Lantern.el("button", { text: "Lap", onclick: function () { swLaps.push(now()); paintLaps(); } }),
+            Lantern.el("button", { text: "Reset", onclick: function () { swStart = 0; swAcc = 0; swLaps = []; paintLaps(); tick(); } })
+          ]));
+          body.appendChild(lapsEl);
+          tick(); paintLaps(); every(200, tick);
+        }
+
+        if (mode === "count") {
+          var mIn = Lantern.el("input", { type: "number", min: "0", value: minutes, style: "width:90px", "aria-label": "Minutes" });
+          var sIn = Lantern.el("input", { type: "number", min: "0", max: "59", value: seconds, style: "width:90px", "aria-label": "Seconds" });
+          function showCount() {
+            checkTime();
+            big.textContent = remaining();
+            big.style.color = cdFired || (left() <= 10000 && left() > 0) ? "var(--bad)" : "";
+            mIn.disabled = sIn.disabled = cdRun;
+          }
+          function revise() {
+            if (cdRun) return;
+            minutes = mIn.value; seconds = sIn.value;
+            cdLeft = 0; cdFired = false; hush(); showCount();
+          }
+          mIn.oninput = sIn.oninput = revise;
+          body.appendChild(Lantern.el("div", { "class": "timerrow" }, [
+            mIn, Lantern.el("span", { text: "min" }), sIn, Lantern.el("span", { text: "sec" }),
+            Lantern.el("button", { "class": "primary", text: "Start / Pause", onclick: function () {
+              if (cdRun) {
+                checkTime();
+                if (cdRun) { cdLeft = left(); cdRun = false; }
+              } else {
+                if (cdLeft <= 0) {
+                  minutes = mIn.value; seconds = sIn.value;
+                  var m = Number(minutes), s = Number(seconds);
+                  if (!(m >= 0 && s >= 0 && s < 60 && m + s > 0 && m % 1 === 0 && s % 1 === 0 && isFinite(m * 60000)))
+                    return alert("Enter whole minutes and 0 to 59 seconds. Choose more than zero in total.");
+                  cdLeft = (m * 60 + s) * 1000;
+                  Lantern.store.set("timer.mins", m);
+                }
+                if (cdFired) hush();
+                arm(); cdEnd = Date.now() + cdLeft; cdRun = true; cdLeft = 0; cdFired = false;
+              }
+              showCount();
+            } }),
+            Lantern.el("button", { text: "Reset", onclick: function () { hush(); cdRun = false; cdLeft = 0; cdFired = false; showCount(); } })
+          ]));
+          showCount(); every(250, showCount);
+        }
+      }
+      paint();
+    }
+  });
+})();
+// ===========================================================================
+// MODULE: TIMER - END

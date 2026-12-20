@@ -1,0 +1,121 @@
+// MODULE: HOME_DESK - START
+// Depends: CORE, LOCALE, STORAGE, HOME_LANG, HOME_ICONS, HOME_STYLE
+// Exports: Lantern.desk
+// Boundary: Build an accessible home from the live app registry.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.el || !L.store || !L.deskWords || !L.deskIcon || !L.deskStyle) return;
+  var el=L.el, w=L.deskWords, category="all", query="", previous=null, categories={
+    office:"writer compose sheet slides ledger invoice planner pdf reader",
+    create:"draw photo music video deckplate codelab code",
+    learn:"mathlearn cards typing drill physics chem biology literacy astronomy geography mind atlas",
+    field:"farming health husbandry engineering civics food weather repair",
+    tools:"calc convert timer search backup help charter assist ai chat rfbench forge"
+  };
+  var groups={};
+  Object.keys(categories).forEach(function(k){ categories[k].split(" ").forEach(function(id){groups[id]=k;}); });
+  function button(text,cls,fn){
+    return el("button",{type:"button","class":cls,text:text,onclick:fn});
+  }
+  function clean(t){
+    t=String(t||"").toLowerCase();
+    return (t.normalize ? t.normalize("NFD").replace(/[\u0300-\u036f]/g,"") : t).trim();
+  }
+  function ico(id,alt){
+    return L.deskIcon(id)||el("span",{text:alt,"aria-hidden":"true"});
+  }
+  function attach(ws,bar,lang,share) {
+    var memory=L.store.get("home.pinned",[]), pins=Array.isArray(memory)?memory.filter(function(id){return L.order.indexOf(id)>=0;}):[];
+    if(!L.store.persistent)ws.appendChild(el("p",{"class":"danger",role:"alert",style:"margin:12px auto 0;max-width:1120px;padding:0 14px",text:L.t("home.storageBlocked","Storage is blocked. Export work before closing this tab.")}));
+    var items=[],buttons={},grid=el("div",{"class":"tiles"}), feedback=el("div",{role:"status","class":"ld-count"});
+    var tabs=el("div",{"class":"ld-tabs",role:"group","aria-label":w("browse")});
+    var empty=el("div",{"class":"ld-empty"}), note=el("p"), reset=button(w("reset"),"ld-reset",clear);
+    empty.appendChild(note); empty.appendChild(reset);
+    var box=el("input",{type:"search","class":"ld-query",maxlength:"180","aria-label":w("find"),placeholder:(window.innerWidth<590?w("short"):w("find")),autocomplete:"off"});
+    var submit=el("button",{type:"submit",text:w("submit")});
+    var find=el("form",{"class":"ld-search",role:"search"},[ico("search","?"),box,submit]);
+    var jump=button(w("catalog"),"ld-jump",lookup);
+    function lookup(){
+      if (L.search && L.search.open) L.search.open(box.value);
+      else if(L.apps.search)location.hash="search";
+    }
+    function clear(){query=box.value="";category="all";paint();box.focus();}
+    function paint(){
+      var q=clean(query),words=q.split(/\s+/), n=0;
+      Object.keys(buttons).forEach(function(k){buttons[k].setAttribute("aria-pressed",String(category===k));});
+      items.forEach(function(i){
+        var starred=pins.indexOf(i.id)>=0;
+        var ok=(category==="all" || (category==="pinned"?starred:i.group===category)) &&
+          (!q || words.every(function(word){return i.terms.indexOf(word)>=0;}));
+        i.row.hidden=!ok; if(ok)n++;
+        i.pin.setAttribute("aria-pressed",String(starred));
+        i.pin.title=(starred?w("unpin"):w("pin"))+" "+i.name;
+        i.pin.setAttribute("aria-label",i.pin.title);
+      });
+      feedback.textContent=n+" / "+items.length;
+      empty.hidden=n>0;note.textContent=(category==="pinned"&&!pins.length)?w("star"):w("none");
+      jump.hidden=!q;
+    }
+    function select(k) { category=k;paint(); }
+    ["all","pinned","office","create","learn","field","tools"].forEach(function(k){
+      var b=buttons[k]=button(w(k),"ld-tab",function(){select(k);});
+      if(k==="pinned")b.insertBefore(ico("star","☆"),b.firstChild);
+      tabs.appendChild(b);
+    });
+    L.order.forEach(function(id){
+      var a=L.apps[id],name=L.t("app."+id+".name",a.name),desc=L.t("app."+id+".desc",a.desc);
+      var group=groups[id]||"tools";
+      if(id==="backup" && desc===a.desc) desc="Copy or restore saved work";
+      var entry=el("button",{"class":"tile",type:"button","data-tool":id,onclick:function(){location.hash=id;}},[
+        el("span",{"class":"glyph","aria-hidden":"true"},[ico(id,a.glyph)]),
+        el("span",{"class":"name",text:name}),el("span",{"class":"desc",text:desc})
+      ]);
+      var pin=button("","ld-pin",function(){
+        var at=pins.indexOf(id);
+        if(at>=0)pins.splice(at,1);else pins.push(id);
+        L.store.set("home.pinned",pins);paint();
+        if(row.hidden)buttons.pinned.focus();
+      });
+      pin.appendChild(ico("star","☆"));
+      var row=el("div",{"class":"ld-tool",style:"--tc:"+a.color},[entry,pin]);
+      items.push({name:name,id:id,group:group,row:row,pin:pin,terms:clean([id,name,desc,a.name,a.desc,a.words||""].join(" "))});
+      grid.appendChild(row);
+    });
+    box.value=query;box.addEventListener("input",function(){query=box.value;paint();});
+    box.onkeydown=function(e){
+      if(e.key==="Escape"){e.preventDefault();clear();}
+      if(e.key==="ArrowDown"){var first=grid.querySelector(".ld-tool:not([hidden]) button");if(first){e.preventDefault();first.focus();}}
+    };
+    find.onsubmit=function(e){
+      e.preventDefault();
+      var q=clean(box.value), match=items.filter(function(i){return !i.row.hidden && (clean(i.name)===q || i.id===q);});
+      if(match.length===1)location.hash=match[0].id;
+      else lookup();
+    };
+    var top=el("div",{"class":"ld-hero"},[
+      L.deskScene?L.deskScene():null,el("div",{"class":"ld-intro"},[
+        el("h2",{text:L.t("home.title","Free tools that work anywhere.")}),find
+      ])
+    ]);
+    var home=el("div",{"class":"home ld-home"},[top,el("div",{"class":"ld-row"},[tabs,feedback]),empty,grid,jump,share]);
+    if(lang)bar.appendChild(lang);
+    var about=button("","ld-info",function(){location.hash="help";});
+    about.title=L.t("app.help.name","About");about.setAttribute("aria-label",about.title);
+    about.appendChild(ico("help","?"));bar.appendChild(about);
+    ws.appendChild(home);paint();
+    function shortcut(e){
+      if(e.key==="/"&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.defaultPrevented&&
+        !document.querySelector(".guide-overlay")&&!/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)&&!e.target.isContentEditable){
+        e.preventDefault();box.focus();box.select();
+      }
+    }
+    document.addEventListener("keydown",shortcut);
+    previous=function(){
+      document.removeEventListener("keydown",shortcut);
+      [lang,about].forEach(function(n){if(n&&n.parentNode===bar)bar.removeChild(n);});
+    };
+  }
+  L.desk={mount:attach,leave:function(){if(previous)previous();previous=null;},
+    reset:function(){category="all";query="";},group:function(id){return groups[id]||"tools";}};
+})();
+// MODULE: HOME_DESK - END

@@ -1,0 +1,819 @@
+// MODULE: FORMULA - START
+// Depends: CORE
+// Exports: Lantern.formula (including sumValues, roundPlaces and ratio for SHEET_FN_CORE)
+// ===========================================================================
+// One expression engine shared by the spreadsheet and the calculator.
+// Recursive descent: compare > add/sub > mul/div > unary > power > primary.
+// ctx = { resolve(ref) -> number|null, range(a,b) -> number[], deg: bool }
+Lantern.formula = (function () {
+  var REF = /^[A-Z]{1,2}[0-9]{1,4}$/;   // (1.24.25) rows to 9999
+  // the error a sheet cell can hold (it travels to formulas that use it);
+  // #N/A (1.24.24) is a lookup's "not found"
+  var ERRCODE = /^#(?:ERR|CYCLE|DIV\x2F0!|VALUE!|NAME\?|NUM!|REF!|N\x2FA)$/;
+  // (1.24.24) functions whose arguments are worked out one by one, an error
+  // kept for the function to look at (IF, IFERROR here; IFS, IFNA, SWITCH,
+  // CHOOSE and ISERROR in SHEET_FN_LOOKUP), and functions that are given a
+  // cell named alone as that cell, blank or not (ISBLANK(A1), COUNTA(A1),
+  // ROW(A5)) -- the same as A1:A1
+  // (1.24.28, the second Excel review) the functions that take one value where a list can stand -- all their values
+  // ("*"), or those numbered from 0, or every other one ("odd": COUNTIFS' tests; "even": SUMIFS', from the third).
+  // Given a list there, in a sheet, a function is worked out for each of its cells, as in Excel: SUMPRODUCT(LEN(B2:B9)),
+  // SUMPRODUCT(1/COUNTIF(B2:B9,B2:B9)), SUMPRODUCT(--ISNUMBER(SEARCH("x",B2:B9))), SUM(ROUND(D2:D9*1.1,0))
+  var SCALAR = {};
+  ("ABS ACOS ACOSH ASIN ASINH ATAN ATAN2 ATANH CEILING CEILING.MATH CEIL CHAR CLEAN CODE COS COSH DATE DATEVALUE DAY DAYS DEGREES " +
+    "EDATE EOMONTH EVEN EXACT EXP FACT FIND FIXED FLOOR FLOOR.MATH HOUR INT ISBLANK ISERR ISERROR ISEVEN ISLOGICAL ISNA ISNONTEXT ISNUMBER " +
+    "ISODD ISTEXT ISOWEEKNUM LEFT LEN LN LOG LOG10 LOWER MID MINUTE MOD MONTH MROUND N NOT ODD POW POWER PROPER QUOTIENT RADIANS REPLACE " +
+    "REPT RIGHT ROUND ROUNDDOWN ROUNDUP SEARCH SECOND SIGN SIN SINH SQRT SUBSTITUTE T TAN TANH TEXT TIME TIMEVALUE TRIM TRUNC UNICHAR UNICODE " +
+    "UPPER VALUE WEEKDAY WEEKNUM YEAR DEC2BIN DEC2HEX DEC2OCT BIN2DEC HEX2DEC OCT2DEC BASE DECIMAL ROMAN ARABIC NUMBERVALUE GAMMAFN GAMMALN GAMMA CONVERT").split(" ").forEach(function (n) { SCALAR[n] = "*"; });
+  SCALAR.COUNTIF = [1]; SCALAR.SUMIF = [1]; SCALAR.AVERAGEIF = [1]; SCALAR.COUNTIFS = "odd"; SCALAR.SUMIFS = "even"; SCALAR.AVERAGEIFS = "even";
+  SCALAR.MAXIFS = "even"; SCALAR.MINIFS = "even"; SCALAR.MATCH = [0, 2]; SCALAR.XMATCH = [0]; SCALAR.VLOOKUP = [0, 2]; SCALAR.HLOOKUP = [0, 2];
+  SCALAR.XLOOKUP = [0]; SCALAR.LOOKUP = [0]; SCALAR.INDEX = [1, 2]; SCALAR.CHOOSE = [0];
+  // (the third review) the k of LARGE and SMALL, the fraction of PERCENTILE and QUARTILE, the number RANK places
+  ["LARGE", "SMALL", "PERCENTILE", "PERCENTILE.INC", "PERCENTILE.EXC", "QUARTILE", "QUARTILE.INC", "QUARTILE.EXC"].forEach(function (n) { SCALAR[n] = [1]; });
+  ["RANK", "RANK.EQ", "RANK.AVG"].forEach(function (n) { SCALAR[n] = [0]; });
+  "ACOSH ASINH ATANH".split(" ").forEach(function (n) { SCALAR[n] = "*"; });
+  function scalarAt(spec, i) { return spec === "*" || (spec === "odd" ? i % 2 === 1 : spec === "even" ? i >= 2 && i % 2 === 0 : !!spec && spec.indexOf(i) >= 0); }
+  var LOGICALFN = /^(IS[A-Z.]*|NOT|EXACT)$/;
+  // codeOf(e): the error an error stands for, as a cell shows it
+  function codeOf(e) {
+    var m = String((e && e.message) || "");
+    return (e && e.code) || (/Divide by zero/.test(m) ? "#DIV\x2F0!" : /^Unknown (?:function|name)/.test(m) ? "#NAME?" : /Not a number|single value|text/i.test(m) ? "#VALUE!" :
+      /range|Overflow|not a real|undefined|whole number/i.test(m) ? "#NUM!" : "#VALUE!");
+  }
+  var LAZY = { IF: 1, IFERROR: 1, IFNA: 1, IFS: 1, SWITCH: 1, CHOOSE: 1, ISERROR: 1, ISERR: 1, ISNA: 1, COUNT: 1,
+    ISBLANK: 1, ISNUMBER: 1, ISTEXT: 1, ISNONTEXT: 1, ISEVEN: 1, ISODD: 1 };
+  // SUMIF(A1:A3,"x",B1): B1 is where the sum range starts. SUM(B1,C1,D1): a cell named alone is read as a range of
+  // one, so its text is passed over (=SUM(B1,C1) with "absent" in C1 is B1, as in Excel); text typed in the
+  // formula itself is still read as a number (=SUM("5",1) is 6)
+  var RAWREF = { ISBLANK: 1, ISNUMBER: 1, ISTEXT: 1, ISNONTEXT: 1, COUNTA: 1, COUNTBLANK: 1, ROW: 1, COLUMN: 1, ROWS: 1, COLUMNS: 1,
+    SUMIF: 1, AVERAGEIF: 1, SUM: 1, AVERAGE: 1, MIN: 1, MAX: 1, COUNT: 1, PRODUCT: 1, SUMSQ: 1, MEDIAN: 1, MODE: 1, "MODE.SNGL": 1,
+    STDEV: 1, STDEVP: 1, "STDEV.S": 1, "STDEV.P": 1, VAR: 1, VARP: 1, "VAR.S": 1, "VAR.P": 1, GEOMEAN: 1, HARMEAN: 1, AVEDEV: 1,
+    DEVSQ: 1, AND: 1, OR: 1, XOR: 1, GCD: 1, LCM: 1, OFFSET: 1, ISFORMULA: 1 };
+  // (1.24.24) a date written as text, 2026-11-17, is the day's number as a
+  // spreadsheet counts it (1 January 1900 = 1; 1970-01-01 = 25569), so
+  // ="2026-11-17"+30 is a date 30 days on and not 2026+30
+  function isoDay(s) {
+    var m = /^\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*$/.exec(s);
+    if (!m) return null;
+    var t = Date.UTC(+m[1], +m[2] - 1, +m[3]), d = new Date(t);
+    if (d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) return null;
+    return t / 86400000 + 25569;
+  }
+  // (1.24.24, the review) text as Excel reads it when a number is needed: 1,500, $12.50, 50%, (100), 2026-11-17,
+  // 17 Nov 2026, November 17, 2026, 11/17/2026 (month first where this computer's language puts it first, as in
+  // the US; a day over 12 settles it), 14:30, 2:30 pm, TRUE, FALSE -- else null. "12abc" is not a number.
+  var MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  var MONTHS = "january february march april may june july august september october november december".split(" ");
+  function serialOf(y, m, d) {
+    var t = new Date(Date.UTC(y, m - 1, d));
+    if (y < 1900 || y > 9999 || t.getUTCMonth() !== m - 1 || t.getUTCDate() !== d) return null;
+    var n = t.getTime() / 86400000 + 25569;
+    return n < 61 ? n - 1 : n;   // Excel counts a 29 February 1900 that never was
+  }
+  function monthOf(w) { var i = MON.indexOf(w.slice(0, 3)); return i >= 0 && MONTHS[i].indexOf(w) === 0 && w.length >= 3 ? i + 1 : 0; }
+  function monthFirst() {
+    var lang = String((typeof navigator !== "undefined" && (navigator.language || navigator.userLanguage)) || "en-US");
+    return /^en-(US|PH|CA)$|^en$/i.test(lang);
+  }
+  // dayOf(text) -> the day (and time) a text names, or null
+  // a two-digit year is 2000 to 2029 or 1930 to 1999, as Excel reads it; a day and month named with no year are this year
+  function year2(y) { return y.length === 2 ? (+y < 30 ? 2000 : 1900) + +y : +y; }
+  function thisYear() { return new Date().getFullYear(); }
+  function dayOf(text) {
+    var s = String(text).replace(/^\s+|\s+$/g, "").toLowerCase(), m, d = null, rest = s, y, mo, dd;
+    if ((m = /^(\d{4})[-\x2F](\d{1,2})[-\x2F](\d{1,2})(?:[t ]+|$)/.exec(s))) { y = +m[1]; mo = +m[2]; dd = +m[3]; }
+    // (the second review) with dots only when its year has four digits: 17.11.2026 is a date, 1.2.10 a version number
+    else if ((m = /^(\d{1,2})[\x2F.-](\d{1,2})[\x2F.-](\d{4}|\d{2})(?:[ ,]+|$)/.exec(s)) && !(/\./.test(m[0]) && m[3].length !== 4)) {
+      var a = +m[1], b = +m[2], mf = a > 12 ? false : b > 12 ? true : /\./.test(m[0]) ? false : monthFirst();
+      y = year2(m[3]); mo = mf ? a : b; dd = mf ? b : a;
+    }
+    else if ((m = /^(\d{1,2})[ -]([a-z]{3,9})\.?(?:,?[ -](\d{4}|\d{2}))?(?:[ ,]+|$)/.exec(s)) && monthOf(m[2])) { y = m[3] ? year2(m[3]) : thisYear(); mo = monthOf(m[2]); dd = +m[1]; }
+    else if ((m = /^([a-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?(?:,? (\d{4}))?(?:[ ,]+|$)/.exec(s)) && monthOf(m[1])) { y = m[3] ? +m[3] : thisYear(); mo = monthOf(m[1]); dd = +m[2]; }
+    else if ((m = /^([a-z]{3,9})\.?[ -](\d{4})$/.exec(s)) && monthOf(m[1])) { y = +m[2]; mo = monthOf(m[1]); dd = 1; }
+    else m = null;
+    if (m) { d = mo ? serialOf(y, mo, dd) : null; if (d === null) return null; rest = s.slice(m[0].length); }
+    if (!rest) return d;
+    // a time: 14:30, 2:30 pm, 5 pm, 40:00 (hours past a day, as a length of time)
+    var t = /^(\d{1,4}):(\d{2})(?::(\d{2}(?:\.\d+)?))?\s*(am|pm|a\.m\.|p\.m\.)?$/.exec(rest) || /^(\d{1,2})()()\s*(am|pm|a\.m\.|p\.m\.)$/.exec(rest);
+    if (!t) return null;
+    var h = +t[1], mi = +(t[2] || 0), se = +(t[3] || 0), ap = t[4] ? t[4].charAt(0) : "";
+    if (ap) { if (h < 1 || h > 12) return null; if (ap === "p" && h < 12) h += 12; if (ap === "a" && h === 12) h = 0; }
+    if ((d !== null && h > 23) || h > 9999 || mi > 59 || se >= 60) return null;
+    return (d || 0) + (h * 3600 + mi * 60 + se) / 86400;
+  }
+  var NUMTXT = /^([+-]?)\s*([\$\u20ac\u00a3]?)\s*([+-]?)(\d{1,3}(?:,\d{3})+(?:\.\d*)?|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)\s*(%?)$/;
+  // textNum(text, cell): TRUE and FALSE are 1 and 0 only typed in a cell (="TRUE"+0 is #VALUE!, as in Excel);
+  // a whole number and a fraction, 1 1/2, is 1.5 (a fraction alone, 1/2, is left as text: Excel's date of it is
+  // not what a person writing a half means)
+  function textNum(x, cell) {
+    if (typeof x === "number") return x;
+    var s = String(x == null ? "" : x).replace(/^\s+|\s+$/g, ""), neg = false, m;
+    if (!s) return null;
+    if (cell && /^true$/i.test(s)) return 1;
+    if (cell && /^false$/i.test(s)) return 0;
+    if ((m = /^([+-]?)(\d+) (\d+)\x2F(\d+)$/.exec(s)) && +m[4] > 0 && +m[3] < +m[4]) return (m[1] === "-" ? -1 : 1) * (+m[2] + m[3] / m[4]);
+    if ((m = /^\(([^()]+)\)$/.exec(s))) { s = m[1]; neg = true; if (/^\s*[-+]/.test(s)) return null; }
+    if ((m = NUMTXT.exec(s)) && !(m[1] && m[3])) {
+      var n = parseFloat(m[4].replace(/,/g, "")) * (m[1] === "-" || m[3] === "-" ? -1 : 1) / (m[5] ? 100 : 1);
+      return isFinite(n) ? (neg ? -n : n) : null;
+    }
+    return neg ? null : dayOf(s);
+  }
+  // general(x): a number as text, as a cell with no format shows it -- 15 digits, 0.0000001 written out,
+  // 1.23456789012346E+18 for the very large and 1E-10 for the very small
+  function general(x) {
+    var y = Number(x.toPrecision(15)), a = Math.abs(y);
+    if (y === 0) return "0";
+    if (a < 1e15 && a >= 1e-9) {
+      var t = String(y);
+      if (!/e/.test(t)) return t;
+      return y.toFixed(Math.min(20, 15 - Math.floor(Math.log(a) / Math.LN10) - 1)).replace(/\.?0+$/, "");
+    }
+    var m = /^(-?[0-9.]+)e([+-])([0-9]+)$/.exec(y.toExponential());
+    return m[1] + "E" + m[2] + (m[3].length < 2 ? "0" : "") + m[3];
+  }
+  // Extension boundary: other modules (Convert, Physics) register cell
+  // functions here without FORMULA depending on them. evaluate() consults
+  // EXT after its own built-ins, so =CONVERT(...) or =FORCE(...) just work.
+  // (1.24.24) register(name, fn, {blank: true}) -- an empty cell named alone
+  // is given as null, not 0 (LEN(A2) of an empty A2 is 0, not 1); {errors:
+  // true} -- a range with an error cell in it is given, the error kept in the
+  // cell, for the function to look at (COUNT, VLOOKUP, SUMIF), not thrown
+  var EXT = {}, BLANKOK = {}, ERRSAFE = { COUNT: 1 }, CORE = null;   // CORE (1.24.28): the names of the functions built in here
+  function register(name, fn, opts) {
+    var n = String(name).toUpperCase();
+    EXT[n] = fn;
+    if (opts && opts.blank) BLANKOK[n] = 1;
+    if (opts && opts.errors) ERRSAFE[n] = 1;
+  }
+
+  // (1.24.28, the first Excel review) a list of values in { } as Excel writes it, {1,2;3,4}: a row's values between
+  // commas, rows between semicolons -- [[1, 2], [3, 4]], or null when it is not one
+  function arrayConst(s, i) {
+    var rows = [[]], j = i + 1, want = true, m;
+    while (j < s.length) {
+      var c = s.charAt(j), rest = s.slice(j);
+      if (c === " ") { j++; continue; }
+      if (want) {
+        if (c === "\x22") {
+          var k = j + 1, sv = "";
+          while (k < s.length && (s.charAt(k) !== "\x22" || s.charAt(k + 1) === "\x22")) { if (s.charAt(k) === "\x22") k++; sv += s.charAt(k); k++; }
+          if (k >= s.length) return null;
+          rows[rows.length - 1].push(sv); j = k + 1; want = false; continue;
+        }
+        if ((m = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/.exec(rest))) { rows[rows.length - 1].push(parseFloat(m[0])); j += m[0].length; want = false; continue; }
+        if ((m = /^(TRUE|FALSE)(?![A-Za-z0-9_.])/i.exec(rest))) { rows[rows.length - 1].push(/^t/i.test(m[1]) ? 1 : 0); j += m[0].length; want = false; continue; }
+        if ((m = /^#(?:N\x2FA|DIV\x2F0!|VALUE!|REF!|NAME\?|NUM!|NULL!)/i.exec(rest))) { rows[rows.length - 1].push(m[0].toUpperCase()); j += m[0].length; want = false; continue; }
+        return null;
+      }
+      if (c === ",") { want = true; j++; continue; }
+      if (c === ";") { rows.push([]); want = true; j++; continue; }
+      if (c === "}") {
+        for (var r = 1; r < rows.length; r++) if (rows[r].length !== rows[0].length) return null;
+        return { rows: rows, end: j + 1 };
+      }
+      return null;
+    }
+    return null;
+  }
+  // (1.24.28) another sheet before a cell, as Excel writes it: Rates!B2, 'Tax 2026'!B2:B9, Jan:Mar!B2 (the sheets
+  // from Jan to Mar)
+  var SHEETAT = /^(\x27(?:[^\x27]|\x27\x27)+\x27|[A-Za-z_\u00c0-\uffff][A-Za-z0-9_.\u00c0-\uffff]*(?::[A-Za-z_\u00c0-\uffff][A-Za-z0-9_.\u00c0-\uffff]*)?)!(?=\$?[A-Za-z]{1,3}\$?[0-9]|\$?[A-Za-z]{1,2}:\$?[A-Za-z]{1,2}(?![A-Za-z0-9]))/;
+  function tokenize(src) {
+    var toks = [], i = 0, s = src;
+    while (i < s.length) {
+      var ch = s[i];
+      if (ch === " " || ch === "\t") { i++; continue; }
+      if (ch === "{") {
+        var ac = arrayConst(s, i);
+        if (!ac) throw new Error("Bad character: " + ch);
+        toks.push({ t: "arr", v: ac.rows }); i = ac.end; continue;
+      }
+      var sh = /[A-Za-z_\x27\u00c0-\uffff]/.test(ch) ? SHEETAT.exec(s.slice(i)) : null;
+      if (sh) { toks.push({ t: "sheet", v: sh[1].charAt(0) === "\x27" ? sh[1].slice(1, -1).replace(/\x27\x27/g, "\x27") : sh[1] }); i += sh[0].length; continue; }
+      if (/[0-9.]/.test(ch)) {
+        var m = /^[0-9]*\.?[0-9]+(?:[eE][+-]?[0-9]+)?/.exec(s.slice(i));
+        toks.push({ t: "num", v: parseFloat(m[0]) }); i += m[0].length; continue;
+      }
+      // (1.24.24) $A$1, A$1, $A1: a cell kept from moving when copied -- here the same cell
+      var dr = /^\$?[A-Za-z]{1,2}\$?[0-9]{1,4}(?![A-Za-z0-9_.\x28])|^\$[A-Za-z]{1,2}(?![A-Za-z0-9_.\x28$])/.exec(s.slice(i));
+      if (dr && /\$/.test(dr[0])) { toks.push({ t: "id", v: dr[0].replace(/\$/g, "").toUpperCase() }); i += dr[0].length; continue; }
+      if (/[A-Za-z_]/.test(ch)) {
+        var w = /^[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*/.exec(s.slice(i))[0];
+        toks.push({ t: "id", v: w.toUpperCase() }); i += w.length; continue;
+      }
+      if (ch === '"' || ch === "'") {
+        var q = ch, j = i + 1, str = "";
+        // (1.24.24) a quote doubled inside the text is one quote: ="say ""hi"""
+        while (j < s.length && (s[j] !== q || s[j + 1] === q)) { if (s[j] === q) j++; str += s[j]; j++; }
+        if (j >= s.length) throw new Error("Unclosed text");
+        toks.push({ t: "str", v: str }); i = j + 1; continue;
+      }
+      // (1.24.24) an error written in a formula: =IF(A1>9,#N/A,A1), =IFERROR(#DIV/0!,7)
+      var er = /^#(?:N\x2FA|DIV\x2F0!|VALUE!|REF!|NAME\?|NUM!|NULL!)/i.exec(s.slice(i));
+      if (er) { toks.push({ t: "err", v: er[0].toUpperCase() }); i += er[0].length; continue; }
+      if (ch === "<" && s[i + 1] === "=") { toks.push({ t: "op", v: "<=" }); i += 2; continue; }
+      if (ch === ">" && s[i + 1] === "=") { toks.push({ t: "op", v: ">=" }); i += 2; continue; }
+      if (ch === "<" && s[i + 1] === ">") { toks.push({ t: "op", v: "<>" }); i += 2; continue; }
+      if ("+-*/^%(),:<>=&@".indexOf(ch) >= 0) { toks.push({ t: "op", v: ch }); i++; continue; }
+      throw new Error("Bad character: " + ch);
+    }
+    return toks;
+  }
+
+  // Keep the low digits lost at each addition (Neumaier summation).
+  // SUM(1E16, 1, -1E16) must still give 1. Divide after adding for a
+  // mean. If an intermediate sum overflowed, retry on a smaller scale.
+  function sumValues(values, divisor) {
+    var scale = 1, i, sum, lost, v, next;
+    divisor = divisor || 1;
+    for (;;) {
+      sum = lost = 0;
+      for (i = 0; i < values.length; i++) {
+        v = values[i] / scale; next = sum + v;
+        lost += Math.abs(sum) >= Math.abs(v) ? (sum - next) + v : (v - next) + sum;
+        sum = next;
+      }
+      if (isFinite(sum + lost) || scale !== 1 || values.length < 2) return (sum + lost) / divisor * scale;
+      while (scale < values.length * 2) scale *= 2;
+    }
+  }
+  // Only snap the last bit of an inexact decimal division, never a
+  // small nonzero quotient to zero or a wide band around large integers.
+  function ratio(x, s) {
+    var q = x / s, r = Math.round(q);
+    if (!r || r === q || Math.abs(q) >= 1e15 || !(x % 1 || s % 1) ||
+        Math.abs(q - r) > 2.220446049250313e-16 * Math.abs(q)) return q;
+    // At large magnitudes the last bit can be a visible fraction.
+    return Math.abs(q - r) < 1e-12 || (s % 1 && Number((r * s).toPrecision(15)) === x) ? r : q;
+  }
+  // Shift the decimal point in the spelling, keeping all digits near
+  // the limit of integer precision. Never multiply 1E308 by 100.
+  function roundPlaces(x, d, mode) {
+    if (x === 0) return 0;
+    d = d < 0 ? Math.ceil(d) : Math.floor(d);
+    var parts = Math.abs(x).toExponential().split("e"), power = +parts[1] + d;
+    var sign = x < 0 ? -1 : 1;
+    if (power > 15) return x;
+    if (power < 14) {
+      parts = Math.abs(x).toExponential(14).split("e"); power = +parts[1] + d;
+    }
+    if (power < -1) return mode === Math.ceil ? sign * Math.pow(10, -d) : 0;
+    var units = mode(Number(parts[0] + "e" + power));
+    return sign * Number(units + "e" + (-d));
+  }
+  function evaluate(src, ctx) {
+    ctx = ctx || {};
+    var toks = tokenize(src), p = 0;
+    function peek() { return toks[p]; }
+    function next() { return toks[p++]; }
+    function expect(v) {
+      var t = next();
+      if (!t || t.t !== "op" || t.v !== v) throw new Error("Expected " + v);
+    }
+    function num(x) {
+      if (x == null) return 0;
+      if (typeof x === "number") { if (!isFinite(x)) throw new Error("Overflow"); return x; }
+      if (Array.isArray(x)) throw new Error("Range used as a single value");
+      var tn = textNum(x);
+      if (tn !== null) return tn;
+      // in a sheet, text that is not a number is #VALUE!, as in Excel ("12abc"+1); the calculator and the AI's
+      // sums still take the number a text starts with
+      var n = ctx.resolve ? NaN : parseFloat(x);
+      if (isNaN(n)) throw new Error("Not a number: \u201c" + String(x).slice(0, 40) + "\u201d");
+      return n;
+    }
+    // picked(x): an argument IF chose -- its error, if it had one, now counts
+    function picked(x) { if (x && x.lazyErr) throw x.lazyErr; return x; }
+    // (1.24.28, the first Excel review) in a sheet a range or a list in { } can stand where a value does, and is worked
+    // out cell by cell, as in Excel: SUMPRODUCT((A2:A8="North")*D2:D8), SUM(B2:B5*C2:C5), SUMPRODUCT(--(A2:A9>5)),
+    // SUM(IF(B2:B5>2,C2:C5)). The answer is a list (numbers its own, .cells its rows) that SUM, SUMPRODUCT, MAX,
+    // AVERAGE take as they take a range; a list of yes and no (.logical) is left out of a sum, as Excel leaves out
+    // TRUE and FALSE (so --, or *1, makes them numbers). A cell whose formula gives a list shows its first value.
+    function isList(x) { return Object.prototype.toString.call(x) === "[object Array]" && !!x.cells; }
+    // (the second review) an error stays in its own cell of a list (=SUM(IFERROR(C2:C9/(A2:A9="x"),0))): .err is the
+    // first, for SUM, MAX and AVERAGE to show; COUNT, IFERROR and ISERROR look at each cell
+    function listOf(rows, logical) {
+      var a = [], r, c, v;
+      for (r = 0; r < rows.length; r++) for (c = 0; c < rows[r].length; c++) {
+        v = rows[r][c];
+        if (typeof v === "number" && !isFinite(v)) v = rows[r][c] = "#NUM!";
+        if (typeof v === "string" && ERRCODE.test(v)) { if (!a.err) a.err = v; }
+        else if (!logical && typeof v === "number") a.push(v);
+      }
+      a.cells = rows; a.lifted = true;
+      if (logical) a.logical = true;
+      return a;
+    }
+    // zip(values, fn): fn of each cell of the lists given (a value alone is used for every cell; a row with a
+    // column, each with each), or fn of the values when none is a list
+    // raw: a cell's error is given to fn (IF and IFERROR choose); else a cell with an error in it is that error
+    function zip(vals, fn, logical, raw) {
+      var any = false, R = 1, C = 1, i, r, c, gs = [];
+      for (i = 0; i < vals.length; i++) {
+        var g = isList(vals[i]) ? vals[i].cells : null;
+        gs.push(g);
+        if (g) { any = true; R = Math.max(R, g.length); C = Math.max(C, g[0] ? g[0].length : 1); }
+      }
+      if (!any || !ctx.excel) return fn.apply(null, vals);
+      var rows = [];
+      for (r = 0; r < R; r++) {
+        var row = [];
+        for (c = 0; c < C; c++) {
+          var args = [];
+          for (i = 0; i < vals.length; i++) {
+            var gi = gs[i];
+            if (!gi) { args.push(vals[i]); continue; }
+            var rr = gi.length === 1 ? 0 : r, cc = gi[0].length === 1 ? 0 : c, v = gi[rr] ? gi[rr][cc] : undefined;
+            if (v === undefined) v = "#N\x2FA";   // a list shorter than the others has #N/A past its end, as in Excel
+            args.push(v);
+          }
+          var bad = null;
+          if (!raw) for (i = 0; i < args.length && !bad; i++) if (gs[i] && typeof args[i] === "string" && ERRCODE.test(args[i])) bad = args[i];
+          if (bad) { row.push(bad); continue; }
+          try { var out1 = fn.apply(null, args); row.push(typeof out1 === "number" && !isFinite(out1) ? "#NUM!" : out1); }
+          catch (e) { row.push(codeOf(e)); }
+        }
+        rows.push(row);
+      }
+      return listOf(rows, logical);
+    }
+    function flatNums(args) {
+      var out = [];
+      for (var i = 0; i < args.length; i++) {
+        var a = args[i];
+        if (Array.isArray(a)) {
+          if (a.err) { var ae = new Error(a.err); ae.code = a.err; throw ae; }
+          for (var j = 0; j < a.length; j++) {
+            if (typeof a[j] === "number" && isFinite(a[j])) out.push(a[j]);
+          }
+        } else if (a != null && a !== "") out.push(num(a));
+      }
+      return out;
+    }
+    function trigIn(x) { return ctx.deg ? x * Math.PI / 180 : x; }
+    function toMultiple(x, s, f) {
+      if (s === 0) { if (x === 0) return 0; throw new Error("Divide by zero"); }
+      if (x > 0 && s < 0) throw new Error("FLOOR or CEILING: a negative multiple of a positive number is out of range");
+      var out = f(ratio(x, s)) * s;
+      return s === 1 || s === -1 || Math.abs(out) >= 1e14 ? out : Number(out.toPrecision(15));
+    }
+    // quarter(x) -> 0..3 when the angle is a whole number of quarter turns
+    // (0, 90, 180, 270 degrees, or the same in radians), else null: SIN(180)
+    // is 0, not 1.2e-16, and TAN(90) is undefined, not 1.6e16
+    function quarter(x) {
+      var k = x / (ctx.deg ? 90 : Math.PI / 2), r = Math.round(k);
+      if (!isFinite(k) || Math.abs(k - r) > 1e-12 * Math.max(1, Math.abs(k))) return null;
+      return ((r % 4) + 4) % 4;
+    }
+    function trigOut(x) { return ctx.deg ? x * 180 / Math.PI : x; }
+    var FN = {
+      SUM: function (a) { return sumValues(flatNums(a)); },
+      AVERAGE: function (a) { var n = flatNums(a); if (!n.length) { var de = new Error("AVERAGE of nothing: no numbers"); de.code = "#DIV/0!"; throw de; } return sumValues(n, n.length); },
+      // (1.24.24) MIN and MAX of a range with no numbers are 0, as in Excel
+      MIN: function (a) { var n = flatNums(a); if (!n.length) { if (a.some(Array.isArray)) return 0; throw new Error("MIN of nothing"); } return Math.min.apply(null, n); },
+      MAX: function (a) { var n = flatNums(a); if (!n.length) { if (a.some(Array.isArray)) return 0; throw new Error("MAX of nothing"); } return Math.max.apply(null, n); },
+      // COUNT counts the numbers: a range's (its errors and text left out), and a value given that is or reads as one
+      COUNT: function (a) {
+        var c = 0;
+        a.forEach(function (x) { if (x && x.lazyErr) return; if (Array.isArray(x)) { for (var j = 0; j < x.length; j++) if (typeof x[j] === "number" && isFinite(x[j])) c++; } else if (x != null && (typeof x === "number" || textNum(x) !== null)) c++; });
+        return c;
+      },
+      ABS: function (a) { return Math.abs(num(a[0])); },
+      // ROUND as Excel does: halves away from zero (ROUND(-2.5) = -3), and
+      // 1.005 to 2 places is 1.01 (worked at 15 digits, so the 1.00499... a
+      // float stores does not round down)
+      ROUND: function (a) { return roundPlaces(num(a[0]), a.length > 1 ? num(a[1]) : 0, Math.round); },
+      // FLOOR(x) and CEIL(x) to a whole number; given a second value, to a
+      // multiple of it, as Excel's FLOOR(7,5) = 5 and CEILING(7,5) = 10
+      FLOOR: function (a) { return toMultiple(num(a[0]), a.length > 1 ? num(a[1]) : 1, Math.floor); },
+      CEIL: function (a) { return toMultiple(num(a[0]), a.length > 1 ? num(a[1]) : 1, Math.ceil); },
+      SQRT: function (a) { return Math.sqrt(num(a[0])); },
+      POW: function (a) { return Math.pow(num(a[0]), num(a[1])); },
+      // MOD as Excel does: the sign of the divisor (MOD(-7,3) = 2)
+      MOD: function (a) {
+        var x = num(a[0]), y = num(a[1]);
+        if (y === 0) throw new Error("Divide by zero");
+        var q = ratio(x, y), rem = x % y;
+        if (!rem || (q && Math.abs(q) < 1e15 && q % 1 === 0)) return 0;
+        return (rem < 0) !== (y < 0) ? rem + y : rem;
+      },
+      // IF and IFERROR get their arguments worked out one by one (see
+      // lazyArg): an error in the branch not taken does not count, so
+      // =IF(B1=0,0,A1/B1) works; a branch can be text (=IF(A1>10,"big","small"))
+      IF: function (a) {
+        var t = picked(a[0]);
+        // (1.24.28) IF of a list chooses cell by cell; a cell it does not choose, with no third value, is left out
+        // (Excel's FALSE, which SUM, AVERAGE and MAX pass over): {=AVERAGE(IF(A2:A9="x",B2:B9))}
+        if (ctx.excel && isList(t)) {
+          // An error is only relevant in cells choosing that branch.
+          var yv = a.length > 1 ? a[1] : 1, nv = a.length > 2 ? a[2] : null;
+          return zip([t, yv, nv], function (c, y, n) {
+            if (typeof c === "string" && ERRCODE.test(c)) return c;
+            var on = typeof c === "string" ? (/^\s*true\s*$/i.test(c) ? true : /^\s*false\s*$/i.test(c) ? false : num(c) !== 0) : c != null && num(c) !== 0;
+            return picked(on ? y : n);
+          }, false, true);
+        }
+        if (typeof t === "string" && ctx.resolve && !/^\s*(true|false)\s*$/i.test(t)) { var ie = new Error("IF: \u201c" + t.slice(0, 30) + "\u201d is not TRUE or FALSE"); ie.code = "#VALUE!"; throw ie; }
+        var yes = typeof t === "string" ? t !== "" && t.toUpperCase() !== "FALSE" : num(t) !== 0;
+        return yes ? (a.length > 1 ? picked(a[1]) : 1) : (a.length > 2 ? picked(a[2]) : 0);
+      },
+      IFERROR: function (a) {
+        // (the second review) over a list, cell by cell: =SUM(IFERROR(C2:C9/(A2:A9="North"),0))
+        if (ctx.excel && isList(a[0])) {
+          var alt = a.length > 1 ? a[1] : "";
+          return zip([a[0], alt], function (v, w) { return typeof v === "string" && ERRCODE.test(v) ? picked(w) : v; }, false, true);
+        }
+        return a[0] && a[0].lazyErr ? (a.length > 1 ? picked(a[1]) : "") : a[0];
+      },
+      SIN: function (a) { var q = quarter(num(a[0])); return q === null ? Math.sin(trigIn(num(a[0]))) : [0, 1, 0, -1][q]; },
+      COS: function (a) { var q = quarter(num(a[0])); return q === null ? Math.cos(trigIn(num(a[0]))) : [1, 0, -1, 0][q]; },
+      TAN: function (a) {
+        var q = quarter(num(a[0]));
+        if (q === 1 || q === 3) throw new Error("TAN of 90 degrees is undefined");
+        return q === null ? Math.tan(trigIn(num(a[0]))) : 0;
+      },
+      ASIN: function (a) { return trigOut(Math.asin(num(a[0]))); },
+      ACOS: function (a) { return trigOut(Math.acos(num(a[0]))); },
+      ATAN: function (a) { return trigOut(Math.atan(num(a[0]))); },
+      LOG: function (a) {
+        if (ctx.excel && a.length > 1 && num(a[1]) === 1) { var lz1 = new Error("LOG to the base 1"); lz1.code = "#DIV\x2F0!"; throw lz1; }
+        return Number((Math.log(num(a[0])) / (a.length > 1 ? Math.log(num(a[1])) : Math.LN10)).toPrecision(15));
+      },   // LOG(8,2) = 3, as Excel
+      LN: function (a) { return Math.log(num(a[0])); },
+      EXP: function (a) { return Math.exp(num(a[0])); },
+      FACT: function (a) {
+        // in a sheet FACT(3.5) is FACT(3), as in Excel; on the calculator a fraction is an error
+        var x = num(a[0]), n = Math.round(x);
+        if (Math.abs(x - n) > 1e-9) { if (ctx.resolve) n = Math.floor(x); else throw new Error("FACT needs a whole number"); }
+        if (n < 0 || n > 170) throw new Error("FACT range");
+        var r = 1; for (var i = 2; i <= n; i++) r *= i; return r;
+      }
+    };
+    if (!CORE) CORE = Object.keys(FN);
+    var CONST = { PI: Math.PI, E: Math.E, TRUE: 1, FALSE: 0,
+      ANS: (typeof ctx.ans === "number" || typeof ctx.ans === "string" ? ctx.ans : 0) };
+
+    function primary() {
+      var t = next();
+      if (!t) throw new Error("Unexpected end");
+      if (ctx.excel && ctx.range && t.t === "num" && t.v % 1 === 0 && t.v >= 1 && peek() && peek().t === "op" && peek().v === ":" && toks[p + 1] && toks[p + 1].t === "num") {
+        next(); var r8 = next().v; return ctx.range("A" + t.v, String.fromCharCode(64 + (ctx.cols || 26)) + r8);
+      }
+      if (t.t === "num") return t.v;
+      if (t.t === "str") return t.v;
+      if (t.t === "err") { var le = new Error(t.v); le.code = t.v; throw le; }
+      if (t.t === "arr") { if (!ctx.excel) throw new Error("Bad character: {"); return listOf(t.v.map(function (row) { return row.slice(); })); }
+      if (t.t === "sheet") return otherSheet(t.v);
+      if (t.t === "op" && t.v === "@" && ctx.excel) return single(primary());
+      // (the second review) a whole column or row where a value stands, =@B:B*1.1 (beside a sign; in a function's
+      // brackets argExpr reads it)
+      if (ctx.excel && ctx.range && t.t === "id" && /^[A-Z]{1,2}$/.test(t.v) && peek() && peek().t === "op" && peek().v === ":" && toks[p + 1] && toks[p + 1].t === "id" && /^[A-Z]{1,2}$/.test(toks[p + 1].v)) {
+        next(); var c9 = next().v; return ctx.range(t.v + "1", c9 + (ctx.rows || 100));
+      }
+      if (ctx.excel && ctx.range && t.t === "num" && t.v % 1 === 0 && t.v >= 1 && peek() && peek().t === "op" && peek().v === ":" && toks[p + 1] && toks[p + 1].t === "num") {
+        next(); var r9 = next().v; return ctx.range("A" + t.v, String.fromCharCode(64 + (ctx.cols || 26)) + r9);
+      }
+      if (t.t === "op" && t.v === "(") {
+        var v = compare(); expect(")"); return v;
+      }
+      if (t.t === "op" && t.v === "-") return -num(unary());
+      if (t.t === "op" && t.v === "+") return num(unary());
+      if (t.t === "id") {
+        var name = t.v;
+        if (peek() && peek().t === "op" && peek().v === "(") {
+          next(); // (
+          var args = [], lazy = LAZY[name] === 1, raw = RAWREF[name] === 1, blankOk = !!(FN[name] || BLANKOK[name]);
+          var errWas = ctx.errOk;
+          // Keep the good cells of a range even if a different cell failed.
+          ctx.errOk = ERRSAFE[name] === 1 || (ctx.excel && (name === "IF" || name === "IFERROR"));
+          var one = function () {
+            // (1.24.24) an argument left empty, as =VLOOKUP(5,A1:C9,3,) or =SUM(1,,2): 0, which is also FALSE (to the
+            // functions of other modules: nothing, their own default)
+            if (peek() && peek().t === "op" && (peek().v === "," || peek().v === ")")) return FN[name] ? 0 : undefined;
+            if (blankOk && !raw && blankRef()) return null;
+            var v = lazy ? lazyArg(raw) : raw && ctx.range && rawRef() || argExpr();
+            // an empty cell inside an expression is null (=(B2)&"x"); a function of another module is given 0, as before
+            return v === null && !blankOk ? 0 : v;
+          };
+          try {
+            if (!(peek() && peek().v === ")")) {
+              args.push(one());
+              while (peek() && peek().v === ",") { next(); args.push(one()); }
+            }
+          } finally { ctx.errOk = errWas; }
+          expect(")");
+          var fn = FN[name] || EXT[name];
+          if (!fn && name in CONST && !args.length) return CONST[name];   // =PI()
+          if (!fn) throw new Error("Unknown function " + name);
+          if (ctx.excel && SCALAR[name]) { var each = liftCall(name, fn, args); if (each !== undefined) return each; }
+          var res = fn(args, ctx);
+          // (the second review) SQRT(-1), LN(0), ACOS(2): #NUM! at once, so that ISERROR, IFERROR and COUNT see it
+          if (typeof res === "number" && !isFinite(res)) { var ne = new Error(name + " has no real answer for this"); ne.code = "#NUM!"; throw ne; }
+          return res;
+        }
+        if (REF.test(name) && ctx.resolve) {
+          if (peek() && peek().v === ":") {
+            next();
+            var t2 = next();
+            if (!t2 || t2.t !== "id" || !REF.test(t2.v)) throw new Error("Bad range");
+            if (!ctx.range) throw new Error("Ranges not allowed here");
+            return ctx.range(name, t2.v);
+          }
+          var cv = ctx.resolve(name);
+          if (typeof cv === "string" && ERRCODE.test(cv)) { var re = new Error(cv); re.code = cv; throw re; }
+          // a text cell is text (=A1, =LEN(A1), =A1="hello"); arithmetic
+          // still turns it into a number or fails. An empty cell is null: 0 in a
+          // sum, nothing in text (=(B2)&"x" is "x"); a formula that gives "" is ""
+          // (=C1+1 is #VALUE!, as in Excel)
+          return cv == null ? null : typeof cv === "string" ? cv : num(cv);
+        }
+        if (name in CONST) return CONST[name];
+        // ANS1, ANS2 ... = the result of the 1st, 2nd ... line of a worked
+        // answer (Assist and Chat pass ctx.ansList; the 35B wrote
+        // =ANS1+ANS2 for two separate results in bench run 7).
+        var ansN = /^ANS(\d{1,2})$/.exec(name);
+        if (ansN && ctx.ansList) {
+          var k = +ansN[1], av = ctx.ansList[k - 1];
+          if (k < 1 || k > ctx.ansList.length) throw new Error(name + " is not a line before this one (there " + (ctx.ansList.length === 1 ? "is 1" : "are " + ctx.ansList.length) + ")");
+          if (typeof av !== "number" && typeof av !== "string") throw new Error(name + " has no result: line " + k + " failed");
+          return av;
+        }
+        throw new Error("Unknown name " + name);
+      }
+      throw new Error("Unexpected " + t.v);
+    }
+    // (1.24.28) a cell or a range on another sheet of the same workbook (ctx.other(name) -> that sheet's {resolve,
+    // range}), or on each of the sheets from one to another (Jan:Mar!B2, ctx.others(from, to) -> a list of them):
+    // a sheet not in the workbook is #REF!, as in Excel
+    function otherSheet(name) {
+      var a = next(), b = null;
+      // a whole column of the other sheet (Jan!B:B): its first to its last row (2000, as many as a sheet has)
+      if (a && a.t === "id" && /^[A-Z]{1,2}$/.test(a.v) && peek() && peek().v === ":" && toks[p + 1] && toks[p + 1].t === "id" && /^[A-Z]{1,2}$/.test(toks[p + 1].v)) {
+        next(); var bc = next().v; a = { t: "id", v: a.v + "1" }; b = bc + "2000";
+      }
+      if (!a || a.t !== "id" || !REF.test(a.v)) throw new Error("Bad reference after " + name + "!");
+      if (!b && peek() && peek().t === "op" && peek().v === ":" && toks[p + 1] && toks[p + 1].t === "id" && REF.test(toks[p + 1].v)) { next(); b = next().v; }
+      var cut = name.indexOf(":"), list = cut > 0 ? (ctx.others ? ctx.others(name.slice(0, cut), name.slice(cut + 1)) : null) : null, one = cut > 0 ? null : ctx.other ? ctx.other(name) : null;
+      if (!one && !(list && list.length)) { var re = new Error("No sheet named " + name + " here"); re.code = "#REF!"; throw re; }
+      if (one && !b) {
+        var cv = one.resolve(a.v);
+        if (typeof cv === "string" && ERRCODE.test(cv)) { var ce = new Error(cv); ce.code = cv; throw ce; }
+        return cv == null ? null : typeof cv === "string" ? cv : num(cv);
+      }
+      if (one) return one.range(a.v, b, ctx.errOk);
+      // the same cells on each sheet: one list of them all, for SUM, AVERAGE, COUNT, MAX and MIN
+      var all = [], rows = [];
+      list.forEach(function (sh) { var g = sh.range(a.v, b || a.v, ctx.errOk); all.push.apply(all, g); rows.push.apply(rows, g.cells || []); if (g.err && !all.err) all.err = g.err; });
+      all.cells = rows;
+      return all;
+    }
+    // liftCall(name, fn, args): the function worked out for each cell of a list given where it takes one value (more
+    // than one cell); undefined when there is none. A cell's error goes to IS... functions as theirs to look at
+    function many(x) { return isList(x) && (x.cells.length > 1 || (!!x.cells[0] && x.cells[0].length > 1)); }
+    function liftCall(name, fn, args) {
+      var spec = SCALAR[name], at = [], i;
+      for (i = 0; i < args.length; i++) if (scalarAt(spec, i) && many(args[i])) at.push(i);
+      if (!at.length) return undefined;
+      var lazy = LAZY[name] === 1;
+      return zip(at.map(function (k) { return args[k]; }), function () {
+        var a = args.slice(), vals = arguments;
+        for (var j = 0; j < at.length; j++) {
+          var v = vals[j];
+          if (typeof v === "string" && ERRCODE.test(v)) { if (!lazy) return v; var le = new Error(v); le.code = v; v = { lazyErr: le }; }
+          // (the third review) ISBLANK is given a cell as a cell, so that an empty one is blank (it says so of a range alone)
+          else if (name === "ISBLANK") { var one = [v]; if (typeof v !== "number") one.length = 0; one.cells = [[v]]; v = one; }
+          a[at[j]] = v;
+        }
+        return fn(a, ctx);
+      }, LOGICALFN.test(name), true);
+    }
+    // (the second review) Excel's @: the one cell of a range in the formula's own row (or column), as Excel 2019 and
+    // before read a range where one value belongs -- =@C2:C9*2 in row 5 is C5*2; of a list, its first value
+    function single(x) {
+      if (!isList(x)) return x;
+      var g = x.cells, v;
+      if (typeof x.r0 !== "number") v = g[0] ? g[0][0] : null;
+      else {
+        var me = /^([A-Z]+)([0-9]+)$/.exec(String(ctx.cell || "")), r = 0, c = 0;
+        if (g.length > 1) { r = me ? +me[2] - 1 - x.r0 : -1; if (r < 0 || r >= g.length) r = -1; }
+        if (g[0].length > 1) { var cn = 0; if (me) for (var k = 0; k < me[1].length; k++) cn = cn * 26 + me[1].charCodeAt(k) - 64; c = me ? cn - 1 - x.c0 : -1; if (c < 0 || c >= g[0].length) c = -1; }
+        if (r < 0 || c < 0) { var ie = new Error("@: the range does not meet the formula's row or column"); ie.code = "#VALUE!"; throw ie; }
+        v = g[r][c];
+      }
+      if (typeof v === "string" && ERRCODE.test(v)) { var ve = new Error(v); ve.code = v; throw ve; }
+      return v;
+    }
+    // blankRef(): an empty cell (or one whose formula gives "") named alone as a whole argument: true, and it is
+    // passed over -- the function is given null (LEN, &, CONCAT see nothing; SUM and IF see 0)
+    function blankRef() {
+      var t = toks[p], t2 = toks[p + 1];
+      if (!t || t.t !== "id" || !REF.test(t.v) || !ctx.resolve || !t2 || t2.t !== "op" || (t2.v !== "," && t2.v !== ")")) return false;
+      var cv = ctx.resolve(t.v);
+      if (cv == null) { next(); return true; }
+      return false;
+    }
+    // rawRef(): a cell named alone as a whole argument, given as that one cell
+    // (A1:A1), blank or not; null when the argument is anything else
+    function rawRef() {
+      var t = peek(), t2 = toks[p + 1];
+      if (!t || t.t !== "id" || !REF.test(t.v) || !t2 || t2.t !== "op" || (t2.v !== "," && t2.v !== ")")) return null;
+      next();
+      return ctx.range(t.v, t.v);
+    }
+    // lazyArg(): one argument whose error is kept, not thrown (IF, IFERROR;
+    // ISNUMBER(MATCH(...)) is 0 when MATCH finds nothing): the rest of the
+    // argument is skipped from where it started
+    function lazyArg(raw) {
+      var at = p;
+      try {
+        var answer = raw && ctx.range && rawRef() || argExpr();
+        if (typeof answer === "number" && !isFinite(answer)) {
+          var limit = new Error("Overflow or no real result"); limit.code = "#NUM!"; throw limit;
+        }
+        return answer;
+      } catch (e) {
+        p = at;
+        for (var depth = 0; p < toks.length; p++) {
+          var tk = toks[p];
+          if (tk.t !== "op") continue;
+          if (tk.v === "(") depth++;
+          else if (tk.v === ")") { if (!depth) break; depth--; }
+          else if (tk.v === "," && !depth) break;
+        }
+        return { lazyErr: e };
+      }
+    }
+    function argExpr() {
+      // (1.24.24) a whole column, A:A or B:D, is rows 1 to the sheet's last; a whole row, 2:2 or 2:5, columns A to the last
+      var c1 = peek(), c2 = toks[p + 1], c3 = toks[p + 2];
+      if (c1 && c1.t === "id" && /^[A-Z]{1,2}$/.test(c1.v) && c2 && c2.t === "op" && c2.v === ":" && c3 && c3.t === "id" && /^[A-Z]{1,2}$/.test(c3.v) && ctx.range) {
+        p += 3;
+        return ctx.range(c1.v + "1", c3.v + (ctx.rows || 100));
+      }
+      if (c1 && c1.t === "num" && c2 && c2.t === "op" && c2.v === ":" && c3 && c3.t === "num" && ctx.range && c1.v % 1 === 0 && c3.v % 1 === 0 && c1.v >= 1 && c3.v >= 1) {
+        p += 3;
+        return ctx.range("A" + c1.v, String.fromCharCode(64 + (ctx.cols || 26)) + c3.v);
+      }
+      // Ranges are only legal as function arguments; compare() handles rest.
+      if (peek() && peek().t === "id" && REF.test(peek().v) &&
+          toks[p + 1] && toks[p + 1].v === ":") {
+        var at0 = p, a = next().v; next();
+        var b = next();
+        if (!b || b.t !== "id" || !REF.test(b.v)) throw new Error("Bad range");
+        if (!ctx.range) throw new Error("Ranges not allowed here");
+        // (1.24.28) a range with a sign after it, (A2:A8="North")*.., is worked out cell by cell (in a sheet)
+        if (ctx.excel && peek() && !(peek().t === "op" && (peek().v === "," || peek().v === ")"))) { p = at0; return compare(); }
+        return ctx.range(a, b.v);
+      }
+      return compare();
+    }
+    // (1.24.28) in a sheet (ctx.excel), as in Excel, LibreOffice and Google Sheets, a minus sign goes before a power
+    // and powers are worked from the left: =-2^2 is 4 and =2^3^2 is 64 (the calculator keeps -4 and 512, as on paper)
+    // (1.24.28, the first Excel review) and a per cent sign after a value goes before a power, as in Excel: =50%^2 is
+    // 0.25 and =2^300% is 8 (17%5 is still Lantern's remainder)
+    function startsValue(tk) { return !!tk && (tk.t === "num" || tk.t === "id" || tk.t === "str" || tk.t === "arr" || tk.t === "sheet" || (tk.t === "op" && tk.v === "\x28")); }
+    function signed() {
+      if (peek() && peek().t === "op" && (peek().v === "-" || peek().v === "+")) { var sg = next().v === "-" ? -1 : 1; return zip([signed()], function (x) { return sg * num(x); }); }
+      var v = primary();
+      while (ctx.excel && peek() && peek().t === "op" && peek().v === "%" && !startsValue(toks[p + 1])) { next(); v = zip([v], function (x) { return num(x) / 100; }); }
+      return v;
+    }
+    function pow(a, b) {
+      var x = num(a), y = num(b);
+      if (x === 0 && y < 0) { var dz = new Error("0 to a power below 0"); dz.code = "#DIV\x2F0!"; throw dz; }
+      if (x === 0 && y === 0) { var nz = new Error("0 to the power 0 has no value in Excel"); nz.code = "#NUM!"; throw nz; }
+      return Math.pow(x, y);
+    }
+    function power() {
+      if (ctx.excel) {
+        var v = signed();
+        while (peek() && peek().t === "op" && peek().v === "^") { next(); v = zip([v, signed()], pow); }
+        return v;
+      }
+      var base = primary();
+      if (peek() && peek().t === "op" && peek().v === "^") {
+        next();
+        return Math.pow(num(base), num(unary()));
+      }
+      return base;
+    }
+    function unary() {
+      if (!ctx.excel && peek() && peek().t === "op" && (peek().v === "-" || peek().v === "+")) {
+        var sgn = next().v === "-" ? -1 : 1;
+        return sgn * num(unary());
+      }
+      return power();
+    }
+    function mulDiv() {
+      var v = unary();
+      while (peek() && peek().t === "op" && (peek().v === "*" || peek().v === "/" || peek().v === "%")) {
+        var op = next().v;
+        // % with no number after it is percent, as on a calculator and in a
+        // spreadsheet (50% = 0.5, 200*5% = 10); 17%5 is still the remainder
+        if (op === "%" && !(peek() && (peek().t === "num" || peek().t === "id" || peek().t === "str" || (peek().t === "op" && peek().v === "(")))) { v = num(v) / 100; continue; }
+        v = zip([v, unary()], function (x, y) {
+          var r = num(y);
+          if (op === "*") return num(x) * r;
+          if (r === 0) { var dz = new Error("Divide by zero"); dz.code = "#DIV\x2F0!"; throw dz; }
+          return op === "%" ? num(x) % r : num(x) / r;
+        });
+      }
+      return v;
+    }
+    function addSub() {
+      var v = mulDiv();
+      while (peek() && peek().t === "op" && (peek().v === "+" || peek().v === "-")) {
+        var op = next().v;
+        v = zip([v, mulDiv()], function (x, y) {
+          var r = num(y), l = num(x), w = op === "+" ? l + r : l - r;
+          // Clear only last-bit decimal noise, e.g. 0.1*3-0.3. An
+          // integer difference of 1 is still 1 even at a trillion.
+          if (w !== 0 && Math.abs(w) < 1e-12 && Math.abs(w) <= 2.220446049250313e-16 * Math.max(Math.abs(l), Math.abs(r)) &&
+              (l % 1 || r % 1) && Math.abs(l).toPrecision(15) === Math.abs(r).toPrecision(15)) w = 0;
+          return w;
+        });
+      }
+      return v;
+    }
+    // (1.24.24) & joins text, as in Excel: ="Total: "&SUM(A1:A3); a number
+    // joins as it would show (0.1+0.2 joins as 0.3), a blank cell as nothing
+    function asText(x) {
+      if (x == null) return "";
+      if (typeof x === "number") return general(num(x));
+      return String(x);
+    }
+    function join() {
+      var lb = blankAt(), v = addSub();
+      while (peek() && peek().t === "op" && peek().v === "&") {
+        next();
+        var rb = blankAt(), r = addSub(), lb0 = lb;
+        v = zip([v, r], function (x, y) { return (lb0 ? "" : asText(x)) + (rb ? "" : asText(y)); });
+        lb = false;
+      }
+      return v;
+    }
+    // (1.24.24) blankAt(): the argument here is an empty cell named alone,
+    // which is "" beside text (=A1="" asks if A1 is empty) and 0 beside a number
+    function blankAt() {
+      var t = toks[p], t2 = toks[p + 1];
+      if (!t || t.t !== "id" || !REF.test(t.v) || !ctx.resolve || (t2 && !(t2.t === "op" && /^(?:=|<>|<|>|<=|>=|,|\x29|&)$/.test(t2.v)))) return false;
+      var cv = ctx.resolve(t.v);
+      return cv == null || cv === "";
+    }
+    function compare() {
+      var lb = blankAt(), v = join();
+      while (peek() && peek().t === "op" &&
+             ["=", "<", ">", "<=", ">=", "<>"].indexOf(peek().v) >= 0) {
+        var op = next().v, rb = blankAt(), r = join(), lb0 = lb;
+        lb = false;
+        v = zip([v, r], function (l, r) {
+          // text against text compares as text, ignoring case; (1.24.24) text against a number: text is
+          // above every number, as in Excel (="10">5 is TRUE, =A1="5" is FALSE when A1 holds 5); numbers
+          // equal to 15 digits are equal (=0.1+0.2=0.3 is TRUE)
+          var lt = typeof l === "string", rt = typeof r === "string";
+          if ((lb0 || l == null) && rt) l = "";
+          if ((rb || r == null) && lt) r = "";
+          var ls = typeof l === "string", rs = typeof r === "string";
+          if (ls && rs) { l = l.toLowerCase(); r = r.toLowerCase(); }
+          else if (ls || rs) {
+            if (ctx.resolve) { l = ls ? 1 : 0; r = rs ? 1 : 0; }
+            else { l = String(l == null ? "" : l).toLowerCase(); r = String(r == null ? "" : r).toLowerCase(); }
+          }
+          else { l = Number(num(l).toPrecision(15)); r = Number(num(r).toPrecision(15)); }
+          return (op === "=" ? l === r : op === "<" ? l < r : op === ">" ? l > r :
+               op === "<=" ? l <= r : op === ">=" ? l >= r : l !== r) ? 1 : 0;
+        }, true);
+      }
+      return v;
+    }
+    var result = compare();
+    if (p < toks.length) throw new Error("Unexpected " + toks[p].v);
+    // (1.24.28) a formula that gives a list shows its first value (an array formula in one cell, as in Excel); (the
+    // second review) so does a range alone, =C2:C4, as Excel 365 shows its first value there
+    if (ctx.excel && isList(result)) {
+      result = result.cells && result.cells[0] ? result.cells[0][0] : null;
+      if (result == null) result = 0;
+      if (typeof result === "string" && ERRCODE.test(result)) { var fe = new Error(result); fe.code = result; throw fe; }
+    }
+    // a text result (="abc", =REVERSE("abc") -- TEXT_FUNCS) stays text
+    return typeof result === "string" ? result : num(result);
+  }
+  // (1.24.28) list(rows): the answer of a function that gives several values (UNIQUE, SORT, FILTER, SEQUENCE), as a
+  // range is given: its numbers, and .cells its rows; a cell whose formula gives one shows its first value
+  function list(rows) {
+    var a = [], r, c;
+    for (r = 0; r < rows.length; r++) for (c = 0; c < rows[r].length; c++) if (typeof rows[r][c] === "number" && isFinite(rows[r][c])) a.push(rows[r][c]);
+    a.cells = rows; a.lifted = true;
+    return a;
+  }
+  return { sumValues: sumValues, ratio: ratio, roundPlaces: roundPlaces,
+    evaluate: evaluate, register: register, REF: REF, isoDay: isoDay, textNum: textNum, dayOf: dayOf, general: general, LAZY: LAZY, RAWREF: RAWREF, list: list,
+    // (1.24.28) scalar(name, i): the function takes one value at its argument i (worked out for each cell of a list)
+    scalar: function (name, i) { var sp = SCALAR[String(name).toUpperCase()]; return !!sp && scalarAt(sp, i); },
+    names: function () { return Object.keys(EXT).sort(); },
+    // (1.24.28) every function a formula can call, the built-in ones too (SUM, IF): which of an Excel file's Lantern has
+    all: function () { if (!CORE) { try { evaluate("0", {}); } catch (e) { } } return (CORE || []).concat(Object.keys(EXT)).sort(); } };
+})();
+// ===========================================================================
+// MODULE: FORMULA - END

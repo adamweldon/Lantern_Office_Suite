@@ -1,0 +1,143 @@
+// MODULE: OFFICE_LIBRARY - START
+// Depends: CORE, STORAGE, SHELL, GUIDE
+// Exports: Lantern.officeLibrary
+// Boundary: Search, sort, copy and recover local office documents.
+// The list lives only while open. Nothing is put in a separate search index,
+// sent off the device or retained in a trash folder on a shared computer.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.el || !L.store) return;
+  var el = L.el;
+  function plain(html) {
+    // Never build a DOM from a document or load its pictures to search it.
+    var t = String(html || "").replace(/<[^<>]*>/g, function (tag) {
+      return /^<\/?(p|div|li|br|td|th|h[1-6])\b/i.test(tag) ? " " : "";
+    });
+    if (t.indexOf("&") < 0) return t;
+    var box = el("textarea");
+    box.innerHTML = t.replace(/</g, "&lt;");
+    return box.value;
+  }
+  function text(d, app) {
+    if (app === "writer") return plain(d.html);
+    if (app === "slides") return d.slides.map(function (s) {
+      return [s.h, s.notes, plain(s.body)].join(" ");
+    }).join(" ");
+    var cells = d.cells || {};
+    return (d.book ? d.book.name + " " + d.book.sheet + " " : "") +
+      Object.keys(cells).map(function (k) { return String(cells[k]); }).join(" ");
+  }
+  function render(api) {
+    var app = api.app, key = app + ".docs", docs = api.col.all();
+    if (!docs.length) return false;
+    var kind = app === "writer" ? "document" : app === "sheet" ? "sheet" : "deck";
+    var last, timer, parts = {}, cap = 24, step = cap;
+    var find = el("input", { type: "search", placeholder: "Find in titles and text", autocomplete: "off",
+      "aria-label": "Find in " + kind + "s", style: "flex:1;min-width:120px;margin-right:6px" });
+    var sort = el("select", { "aria-label": "Sort " + kind + "s" }, [
+      el("option", { value: "new", text: "Newest first" }), el("option", { value: "title", text: "Title A to Z" }),
+      el("option", { value: "old", text: "Oldest first" })
+    ]);
+    var status = el("div", { role: "status", "class": "muted", style: "flex:1;overflow-wrap:anywhere" });
+    var undo = el("button", { text: "Undo delete", onclick: restore });
+    var list = el("div", { style: "min-width:0" });
+    var box = el("section", { "class": "list office-library", "aria-label": "Saved " + kind + "s",
+      style: "grid-template-columns:minmax(0,1fr);max-width:760px" }, [
+      el("div", { "class": "row", style: "column-gap:0" }, [find, sort]),
+      el("div", { "class": "row" }, [status, undo]), list
+    ]);
+    function name(d) { return d.title || "Untitled " + kind; }
+    function book(d) { return app === "sheet" && d.book && d.book.id != null; }
+    function reload(note, ok) {
+      docs = api.col.all(); parts = {};
+      paint(note + (ok === false || !L.store.persistent ? " Change kept in this tab only. Save a backup." : ""));
+    }
+    function restore() {
+      var map = L.store.get(key, null);
+      if (!last || !map || last.id in map) return reload("Cannot restore over another copy.");
+      map[last.id] = last;
+      var ok = L.store.set(key, map);
+      last = null; reload("Restored.", ok); find.focus();
+    }
+    function change(d, erase) {
+      var linked = book(d);
+      if (erase && !window.confirm('Delete "' + name(d) + '"? ' +
+          (linked ? "Other sheets may need this sheet. " : "") +
+          "You can undo the last deletion until you leave this list.")) return;
+      if (!erase && linked && !window.confirm("Copy all sheets in this workbook together? This keeps formulas linked.")) return;
+      // Read again after confirming. A second tab may have changed the file.
+      var map = L.store.get(key, null);
+      if (!map || JSON.stringify(map[d.id]) !== JSON.stringify(d)) return reload("This item changed. Check the list and try again.");
+      var feedback;
+      if (erase) {
+        delete map[d.id]; last = d; feedback = "Deleted " + name(d) + ".";
+      } else {
+        var group = linked ? L.uid() : null, n = 0, ids = Object.keys(map);
+        while (linked && ids.some(function (id) { return book(map[id]) && map[id].book.id === group; })) group += "x";
+        ids.forEach(function (id) {
+          var a = map[id];
+          if (a.id !== d.id && !(linked && book(a) && a.book.id === d.book.id)) return;
+          var c = JSON.parse(JSON.stringify(a));
+          c.id = L.uid(); while (c.id in map) c.id += "x";
+          c.updated = Date.now(); c.title = "Copy of " + name(a);
+          if (linked) { c.book.id = group; c.book.name = "Copy of " + (a.book.name || "workbook"); }
+          map[c.id] = c; n++;
+        });
+        find.value = ""; sort.value = "new"; cap = step;
+        feedback = linked ? "Copied " + n + (n === 1 ? " sheet." : " sheets.") : "Made a copy.";
+      }
+      reload(feedback, L.store.set(key, map));
+      if (erase) undo.focus(); else find.focus();
+    }
+    function row(d) {
+      var info = app === "sheet" ? (book(d) ? d.book.sheet : "") : app === "writer" ?
+        (d.words || 0) + " words" : d.slides.length + (d.slides.length === 1 ? " slide" : " slides");
+      function action(label, fn) {
+        return el("button", { text: label, title: label + " " + name(d), "aria-label": label + " " + name(d),
+          style: "padding:5px 8px;margin-left:5px", onclick: fn });
+      }
+      return el("div", { "class": "item", style: "margin-bottom:8px;gap:0;padding:7px 9px;flex-wrap:wrap;justify-content:flex-end" }, [
+        el("button", { "class": "grow ghost", title: name(d), style: "text-align:left;padding:4px;overflow-wrap:anywhere;flex-basis:160px",
+          onclick: function () { api.open(d.id); } }, [
+          el("span", { "class": "t", style: "display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;white-space:normal;word-break:break-word", text: name(d) }),
+          el("span", { "class": "s", text: (info ? info + " \u00b7 " : "") + new Date(d.updated).toLocaleString() })
+        ]),
+        el("div", {}, [action("Copy", function () { change(d, false); }), action("Delete", function () { change(d, true); })])
+      ]);
+    }
+    function paint(note) {
+      clearTimeout(timer);
+      var words = find.value.toLowerCase().trim().split(/\s+/);
+      var hits = docs.filter(function (d) {
+        var title = name(d).toLowerCase(), id = "$" + d.id;
+        return words.every(function (w) {
+          if (title.indexOf(w) >= 0) return true;
+          if (!(id in parts)) parts[id] = text(d, app).toLowerCase();
+          return parts[id].indexOf(w) >= 0;
+        });
+      });
+      if (sort.value === "old") hits.reverse();
+      if (sort.value === "title") hits.sort(function (a, b) { return name(a).localeCompare(name(b)); });
+      var count = hits.length ? hits.length + (hits.length === 1 ? " " + kind : " " + kind + "s") : (docs.length ? "No matches." : "List empty.");
+      status.textContent = (note ? note + " " : "") + count;
+      undo.style.display = last ? "" : "none";
+      list.innerHTML = "";
+      hits.slice(0, cap).forEach(function (d) { list.appendChild(row(d)); });
+      if (hits.length > cap) list.appendChild(el("button", { text: "Show more", onclick: function () {
+        var at = cap; cap += step; paint();
+        if (list.children[at]) list.children[at].firstChild.focus(); else find.focus();
+      } }));
+    }
+    find.oninput = function () { clearTimeout(timer); cap = step; timer = setTimeout(function () { paint(); }, 100); };
+    sort.onchange = function () { cap = step; paint(); };
+    paint(); api.ws.appendChild(box); return true;
+  }
+  window.Lantern.officeLibrary = { render: render };
+  if (L.guide && L.guide.append) ["writer", "sheet", "slides"].forEach(function (app) {
+    L.guide.append(app, [["Find, copy and undo a deletion", "<p>Type a few words from a title or the text in this list. Try <b>garden</b> to find your planting plan. " +
+      "Sort by title or date. Choose a title to open it, or <b>Copy</b> to work on a separate copy." +
+      (app === "sheet" ? " Copying an imported workbook keeps its sheets together. Search checks cell entries and formulas." : "") +
+      " After deleting an item, <b>Undo delete</b> brings it back. Only the last deletion can be undone, and only until you leave the list.</p>"]]);
+  });
+})();
+// MODULE: OFFICE_LIBRARY - END

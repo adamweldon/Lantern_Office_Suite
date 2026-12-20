@@ -1,0 +1,144 @@
+// MODULE: BACKUP - START
+// Depends: CORE, STORAGE, SHELL
+// Exports: (registers "backup" app)
+// ===========================================================================
+// Keep the original flat backup format. Names refer to whole groups, so
+// replacing "writer.docs" affects every document in the Writer library.
+(function () {
+  var S = Lantern.store, el = Lantern.el;
+  function local(k) {
+    return /^(?:assist\.endpoint|library\.endpoint|__lantern__|constructor|prototype|__proto__)$|(?:^|[._-])(?:password|token|secret|api[._-]?key|authorization|join[._-]?code)(?:$|[._-])/i.test(k);
+  }
+  function object(v) { return v && typeof v === "object" && !Array.isArray(v); }
+  function prepare(data) {
+    if (!object(data) || typeof data.__lantern__ !== "string" || !data.__lantern__.trim()) throw Error("No version");
+    var out = Object.create(null);
+    Object.keys(data).forEach(function (k) {
+      if (local(k)) return;
+      var v = data[k];
+      if (k === "forge.overlays") {
+        if (!object(v)) throw Error("Invalid overlays");
+        Object.keys(v).forEach(function (name) {
+          if (!/^[A-Z_][A-Z_0-9]*$/.test(name) || !object(v[name]) || typeof v[name].text !== "string") throw Error("Invalid overlay");
+          v[name].status = "staged";
+        });
+      }
+      if (/^(?:(?:writer|sheet|slides|invoice)\.docs|cards\.decks|writer\.snaps)$/.test(k)) {
+        if (!object(v) || Object.keys(v).some(function (id) { return !object(v[id]); })) throw Error("Invalid documents");
+      }
+      out[k] = v;
+    });
+    return out;
+  }
+  Lantern.register("backup", {
+    name: "Backup", glyph: "\u21c5", color: "#52525b",
+    desc: "Save or move your work",
+    mount: function (ws) {
+      var box = el("div", { "class": "prose", style: "max-width:720px;overflow-wrap:anywhere" });
+      var fileIn = el("input", { type: "file", accept: ".json,application/json", style: "display:none" });
+      var view = el("div", {}), info = el("p", { role: "status" }), serial = 0;
+      var bad = {};
+      function p(text) { return el("p", { text: text }); }
+      function button(text, fn, cls) { return el("button", { text: text, onclick: fn, "class": cls || "" }); }
+      function status() {
+        var pending = S.pending();
+        info.textContent = !S.persistent ? "Storage is blocked. Export before leaving this tab. Turn on storage before restoring." :
+          pending.length ? "Only in this tab until saved or exported: " + pending.join(", ") : S.keys().filter(function (k) { return !local(k); }).length + " groups available to export.";
+        info.className = pending.length || !S.persistent ? "danger" : "muted";
+        retry.style.display = pending.length && S.persistent ? "" : "none";
+      }
+      var retry = button("Retry saving", function () { S.retry(); status(); });
+      function doExport() {
+        var data = Object.create(null);
+        data.__lantern__ = Lantern.version;
+        try {
+          S.keys(true).forEach(function (k) {
+            if (local(k)) return;
+            data[k] = S.get(k, bad);
+            if (data[k] === bad) throw Error("Unreadable");
+          });
+          Lantern.download("lantern-backup-" + Lantern.today() + ".json", JSON.stringify(data), "application/json");
+        } catch (e) { alert("Could not make a complete backup. Check browser storage and download settings."); }
+      }
+      function clear() { view.innerHTML = ""; serial++; }
+      function preview(data) {
+        var records = prepare(data), keys = Object.keys(records).sort(), here = S.keys(true), choices = [];
+        if (!keys.length) { alert("No portable data in this file."); return; }
+        var title = el("h3", { text: "Choose what to restore", tabindex: "-1" });
+        view.appendChild(title);
+        view.appendChild(p("New groups are checked. A group marked Replace overwrites the whole group, even documents missing from the backup. Leave it unchecked to keep this device’s copy."));
+        if (records["forge.overlays"]) view.appendChild(p("Forge changes will be staged for review. They will stay off until you activate them."));
+        var list = el("div", { style: "max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:8px" });
+        keys.forEach(function (k) {
+          var check = el("input", { type: "checkbox", style: "flex:none;width:20px;min-height:20px;height:20px;margin-right:9px" });
+          var old = here.indexOf(k) !== -1;
+          check.checked = !old;
+          choices.push({ check: check, key: k, old: old, before: old ? JSON.stringify(S.get(k, bad)) : "" });
+          list.appendChild(el("label", { style: "display:flex;align-items:center;min-height:44px;padding:6px 10px;border-bottom:1px solid var(--line);cursor:pointer" }, [
+            check, el("span", { text: k, style: "flex:1;min-width:0" }), el("b", { text: old ? "Replace" : "New", "class": old ? "danger" : "", style: "margin-left:8px;font-size:14px" })
+          ]));
+        });
+        view.appendChild(list);
+        function apply() {
+          var entries = Object.create(null), replacing = 0, now;
+          try { now = S.keys(true); } catch (e) { alert("Storage cannot be read."); return; }
+          for (var i = 0; i < choices.length; i++) {
+            var c = choices[i];
+            if (!c.check.checked) continue;
+            if (c.old !== (now.indexOf(c.key) !== -1) || (c.old && JSON.stringify(S.get(c.key, bad)) !== c.before)) {
+              alert("Stored data changed. Choose the file again to review it."); return;
+            }
+            if (c.old) replacing++;
+            entries[c.key] = records[c.key];
+          }
+          var count = Object.keys(entries).length;
+          if (!count) { alert("Choose at least one group."); return; }
+          if (!S.persistent || S.pending().length) { status(); alert("Export any unsaved work first. Restore needs working storage and no pending changes."); return; }
+          if (!window.confirm("Restore " + count + " groups and reload? " + replacing + " existing groups will be replaced in full. Only continue if you trust this file.")) return;
+          var result = S.restore(entries);
+          if (!result.ok) {
+            status();
+            alert(result.reason === "partial" ? "Restore stopped. Some data may have changed. Keep both backups and check this device." : "Restore stopped. No changes were kept. Check free space and close other Lantern tabs before retrying.");
+            return;
+          }
+          alert("Selected groups restored. Lantern will now reload.");
+          location.reload();
+        }
+        view.appendChild(el("div", { "class":"row", style:"margin:12px 0" }, [button("Restore selected", apply, "primary"), button("Cancel", clear)]));
+        title.focus();
+      }
+      fileIn.onchange = function () {
+        var f = fileIn.files && fileIn.files[0];
+        if (!f) return;
+        clear(); fileIn.value = "";
+        var reader = new FileReader(), turn = serial;
+        reader.onload = function () {
+          if (serial !== turn || !box.parentNode) return;
+          try { preview(JSON.parse(String(reader.result).replace(/^\uFEFF/, ""))); }
+          catch (e) { clear(); alert("Cannot read this backup. Check the file and browser storage."); }
+        };
+        reader.onerror = function () { alert("Could not open this file."); };
+        reader.readAsText(f);
+      };
+      function erase() {
+        if (!window.confirm("Erase all Lantern document groups and settings in this browser, including changes only in this tab?")) return;
+        if (!window.confirm("This cannot be undone. Have you saved a backup you can open?")) return;
+        try {
+          S.keys(true).forEach(function (k) { S.remove(k); });
+          if (S.keys(true).length) throw Error("Still stored");
+        } catch (e) { clear(); status(); alert("Erase incomplete. Some data may still be here."); return; }
+        location.reload();
+      }
+      status();
+      [el("h2", { text: "Back up your work" }), p("Save a copy of your documents and settings to a private place. This file is plain text and may contain personal records."), info,
+       el("div", { "class":"row" }, [button("Export backup file", doExport, "primary"), retry]),
+       el("h2", { text: "Restore from a backup" }), p("Choose a file you trust. You can review it before changing anything. Export a copy of your current work first."),
+       button("Import backup file", function () { fileIn.click(); }), fileIn, view,
+       el("h2", { text: "Shared device" }), p("Backup and erase cover Lantern’s document store in this browser. Audio libraries, downloaded models, files and join codes are separate. Server addresses stay out of backups."),
+       button("Erase document store", erase, "danger")].forEach(function (node) { box.appendChild(node); });
+      ws.appendChild(box);
+    }
+  });
+})();
+// ===========================================================================
+// MODULE: BACKUP - END

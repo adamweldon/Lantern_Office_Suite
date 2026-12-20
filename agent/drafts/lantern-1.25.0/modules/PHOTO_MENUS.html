@@ -1,0 +1,188 @@
+// MODULE: PHOTO_MENUS - START
+// Depends: CORE (Lantern.el), PHOTO_DOC, PHOTO_OPS, PHOTO_DIALOGS, PHOTO_ADJ_UI, PHOTO_FILTER_UI, PHOTO_FILES
+// Exports: Lantern.photo.menus(api) -> [[title, items]], Lantern.photo.menuBar(api) -> element,
+//          Lantern.photo.shortcut(api, e) -> true when a menu's key ran
+// ===========================================================================
+// Photoshop's menus, File to View, with Photoshop's keyboard shortcuts (Ctrl
+// on Windows and Linux; Cmd on a Mac): Ctrl+Z undo, Ctrl+Shift+Z redo,
+// Ctrl+J layer via copy, Ctrl+T free transform, Ctrl+L Levels, Ctrl+M
+// Curves, Ctrl+U Hue/Saturation, Ctrl+I invert, Ctrl+D deselect, Ctrl+Shift+I
+// inverse, Ctrl+E merge down, Ctrl+0 fit on screen ... Each item runs a
+// command (PHOTO_OPS) or opens its box. Menu items that need something (a
+// selection, a second layer) say what when they cannot run.
+(function () {
+  var L = window.Lantern, P = L && L.photo;
+  if (!P || !P.ops || !P.dialog || !L.el) return;
+  var el = L.el, D = P.doc, M = P.math;
+  function dlg(api, title, fields, init, ok) { P.dialog(api, { title: title, fields: fields, init: init, preview: false, ok: ok }); }
+  function num(key, label, min, max, step) { return { key: key, label: label, type: "number", min: min, max: max, step: step || 1 }; }
+  function save(api, fmt, opt) {
+    api.status("saving\u2026");
+    var d = api.d, version = d.ver;
+    P.files.save(d, fmt, opt).then(function (r) {
+      var a = document.createElement("a"); a.href = URL.createObjectURL(r.blob); a.download = r.name; document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 30000);
+      if (api.d !== d) return;
+      if ((fmt === "lphoto" || fmt === "psd" && !P.files.projects) && d.ver === version && !d.open) {
+        D.markSaved(d);
+        if (api.refresh) api.refresh();
+      }
+      var notes = d.notes.splice(0);
+      if (fmt === "psd" && !d.saved && P.files.projects) notes.push("Use Save editable project to keep every edit");
+      api.status("Check Downloads for " + r.name + (notes.length ? " \u2014 " + notes.filter(function (n, i) { return notes.indexOf(n) === i; }).join("; ") : ""));
+    }).catch(function (e) { api.status(e.message); });
+  }
+  function exportBox(api) {
+    dlg(api, "Export As", [{ key: "format", label: "Format", type: "select", options: P.files.FORMATS }, num("quality", "JPEG/WebP quality (1-12)", 1, 12), num("colors", "GIF colours (2-256)", 2, 256),
+      { key: "dither", label: "GIF: dither", type: "check" }, { key: "animate", label: "GIF: each visible layer a frame", type: "check" }, num("delay", "GIF frame time (1/100 s)", 1, 1000), { key: "lzw", label: "TIFF: LZW packing", type: "check" },
+      { type: "note", label: "PNG, WebP, GIF and TIFF keep see-through parts; JPEG, BMP and PDF put white behind them. PSD converts text and shapes to pixels. For editing later use Save editable project. Camera details are excluded." }],
+      { format: "png", quality: 10, colors: 256, dither: true, animate: false, delay: 20, lzw: true }, function (p) { save(api, p.format, p); });
+  }
+  function newBox(api) {
+    var pre = [["custom", "Custom"], ["1920x1080", "HD 1920 \u00d7 1080"], ["1080x1080", "Square 1080"], ["2480x3508", "A4 at 300 ppi"], ["2550x3300", "US Letter at 300 ppi"], ["1200x630", "Web banner 1200 \u00d7 630"], ["800x600", "800 \u00d7 600"]];
+    dlg(api, "New", [{ key: "preset", label: "Preset", type: "select", options: pre }, num("w", "Width (px)", 1, 30000), num("h", "Height (px)", 1, 30000), num("dpi", "Resolution (ppi)", 1, 2400),
+      { key: "bgk", label: "Background", type: "select", options: [["white", "White"], ["black", "Black"], ["bg", "Background colour"], ["clear", "Transparent"]] }, { key: "name", label: "Name", type: "text" }],
+      { preset: "custom", w: 1200, h: 800, dpi: 72, bgk: "white", name: "Untitled" }, function (p) {
+        if (p.preset !== "custom") { var s = p.preset.split("x"); p.w = +s[0]; p.h = +s[1]; if (/3508|3300/.test(p.preset)) p.dpi = 300; }
+        var fill = p.bgk === "white" ? [255, 255, 255] : p.bgk === "black" ? [0, 0, 0] : p.bgk === "bg" ? api.d ? api.d.bg : [255, 255, 255] : null;
+        api.openDoc(D.create(p.w, p.h, { name: p.name || "Untitled", dpi: p.dpi, fill: fill }));
+      });
+  }
+  function adjItems(api, asLayer) { return Object.keys(P.adjUI.TYPES).filter(function (k) { return !(asLayer && P.adjUI.TYPES[k].direct); }).map(function (k) { return { label: P.adjUI.TYPES[k].title + (asLayer ? "" : "\u2026"), key: { levels: "Ctrl+L", curves: "Ctrl+M", hueSat: "Ctrl+U", invert: "Ctrl+I", blackWhite: "Ctrl+Alt+Shift+B", colorBalance: "Ctrl+B" }[k] && !asLayer ? { levels: "Ctrl+L", curves: "Ctrl+M", hueSat: "Ctrl+U", invert: "Ctrl+I", blackWhite: "Ctrl+Alt+Shift+B", colorBalance: "Ctrl+B" }[k] : null, run: function () { P.adjUI.open(api, k, asLayer); } }; }); }
+  // the picture turned level by the Ruler's line; cropped (as Photoshop's Ruler does) to the largest box of the picture's own shape that
+  // has no empty corner, or kept whole with its corners empty
+  function straightenBy(api, crop) {
+    var r = api.d && api.d.ruler; if (!r) { api.status("draw a line along what should be level with the Ruler tool (I) first"); return; }
+    var a = Math.atan2(r.b[1] - r.a[1], r.b[0] - r.a[0]) * 180 / Math.PI; if (a > 45) a -= 90; if (a < -45) a += 90;
+    if (!crop) { api.exec("rotate", { angle: -a }); api.view.fit(); return; }
+    var d = api.d, t = Math.abs(a) * Math.PI / 180, co = Math.cos(t), si = Math.sin(t), s = Math.min(d.w / (d.w * co + d.h * si), d.h / (d.w * si + d.h * co)), w = d.w * s, h = d.h * s;
+    api.exec("crop", { x: d.w / 2 - w / 2, y: d.h / 2 - h / 2, w: w, h: h, angle: a }); api.view.fit();
+  }
+  function menus(api) {
+    var straighten = function (crop) { straightenBy(api, crop); };
+    var X = function (n, p) { return function () { api.exec(n, p || {}); }; };
+    return [
+      ["File", [{ label: "New\u2026", key: "Ctrl+N", run: function () { newBox(api); } }, { label: "Open\u2026", key: "Ctrl+O", run: function () { api.pickFile(false); } }, { label: "Place\u2026 (as a layer)", run: function () { api.pickFile(true); } },
+        { sep: 1 }, { label: "Save editable project (.lphoto)", key: "Ctrl+Shift+S", run: function () { save(api, "lphoto"); } },
+        { label: "Save (.psd, with layers)", key: "Ctrl+S", run: function () { save(api, "psd"); } }, { label: "Export As\u2026", key: "Ctrl+Shift+Alt+W", run: function () { exportBox(api); } },
+        { label: "Quick Export as PNG", run: function () { save(api, "png"); } }, { label: "Open as PDF in the PDF tile", run: function () { P.files.save(api.d, "pdf").then(function (r) { if (L.pdfView) { L.pdfView.pending = { bytes: r.bytes, name: r.name }; location.hash = "pdf"; } }); } },
+        { sep: 1 }, { label: "File Info\u2026", key: "Ctrl+Alt+Shift+I", run: function () { var rows = (api.d.exif || []); P.dialog(api, { title: "File Info", preview: false, fields: [{ type: "note", label: api.d.w + " \u00d7 " + api.d.h + " px, " + api.d.dpi + " ppi, " + (api.d.w / api.d.dpi * 2.54).toFixed(1) + " \u00d7 " + (api.d.h / api.d.dpi * 2.54).toFixed(1) + " cm in print" }].concat(rows.length ? rows.map(function (r) { return { type: "note", label: r[0] + ": " + r[1] }; }) : [{ type: "note", label: "No camera details in this file." }]).concat([{ type: "note", label: "Pictures saved from Lantern carry none of these details." }]), init: {}, ok: function () {} }); } },
+        { label: "Automate", sub: [{ label: "Merge Exposures\u2026 (bracketed shots)", run: function () { api.pickFiles(function (files) { api.mergeExposures(files); }); } },
+          { label: "Fit Image\u2026", run: function () { dlg(api, "Fit Image", [num("w", "Width (px)", 1, 30000), num("h", "Height (px)", 1, 30000), { key: "enlarge", label: "Enlarge too", type: "check" }], { w: 1200, h: 1200, enlarge: false }, function (p) { api.exec("fitImage", p); api.view.fit(); }); } },
+          { label: "Batch\u2026 (the Actions panel)", run: function () { api.status("Choose an action in the Actions panel, then Batch\u2026"); } }] },
+        { label: "Print\u2026", key: "Ctrl+P", run: function () { api.print(); } }]],
+      ["Edit", [{ label: "Undo", key: "Ctrl+Z", run: function () { D.undo(api.d); api.refresh(); } }, { label: "Redo", key: "Ctrl+Shift+Z", run: function () { D.redo(api.d); api.refresh(); } },
+        { label: "Fade\u2026", key: "Ctrl+Shift+F", run: function () { dlg(api, "Fade", [{ key: "opacity", label: "Opacity (%)", type: "range", min: 0, max: 100 }, { key: "blend", label: "Mode", type: "select", options: D.BLENDS }], { opacity: 50, blend: "normal" }, function (p) { api.exec("fade", { opacity: p.opacity / 100, blend: p.blend }); }); } },
+        { sep: 1 }, { label: "Cut", key: "Ctrl+X", run: X("cut") }, { label: "Copy", key: "Ctrl+C", run: X("copy") }, { label: "Copy Merged", key: "Ctrl+Shift+C", run: X("copy", { merged: true }) },
+        { label: "Paste", key: "Ctrl+V", run: function () { api.paste(false); } }, { label: "Paste in Place", key: "Ctrl+Shift+V", run: function () { api.paste(true); } }, { label: "Clear", key: "Delete", run: X("clear") }, { label: "Fill with Foreground", key: "Alt+Delete", run: X("fill", { use: "foreground" }) }, { label: "Fill with Background", key: "Ctrl+Delete", run: X("fill", { use: "background" }) },
+        { sep: 1 }, { label: "Fill\u2026", key: "Shift+F5", run: function () { dlg(api, "Fill", [{ key: "use", label: "Contents", type: "select", options: [["foreground", "Foreground Color"], ["background", "Background Color"], ["color", "Color\u2026"], ["content", "Content-Aware"], ["pattern", "Pattern"], ["black", "Black"], ["gray", "50% Gray"], ["white", "White"]] }, { key: "color", label: "Color", type: "color" }, { key: "opacity", label: "Opacity (%)", type: "range", min: 1, max: 100 }, { key: "blend", label: "Mode", type: "select", options: D.BLENDS }], { use: "foreground", color: api.d.fg, opacity: 100, blend: "normal" }, function (p) { api.status(p.use === "content" ? "filling from round the selection\u2026" : ""); setTimeout(function () { api.exec("fill", { use: p.use, color: p.color, opacity: p.opacity / 100, blend: p.blend }); }, 20); }); } },
+        { label: "Content-Aware Fill", run: function () { api.status("filling from round the selection\u2026"); setTimeout(function () { api.exec("fill", { use: "content" }); }, 20); } },
+        { label: "Content-Aware Scale\u2026", key: "Ctrl+Alt+Shift+C", run: function () { var d = api.d; dlg(api, "Content-Aware Scale", [num("w", "Width (px)", 1, d.w), num("h", "Height (px)", 1, d.h), { key: "protectSelection", label: "Protect the selection", type: "check" }, { type: "note", label: "Takes out the paths of pixels that matter least, so people and buildings keep their shape. Smaller only." }], { w: Math.round(d.w * 0.8), h: d.h, protectSelection: !!d.sel }, function (p) { api.status("taking out seams\u2026"); setTimeout(function () { api.exec("contentAwareScale", p); api.view.fit(); }, 20); }); } },
+        { label: "Fill Path", run: X("fillPath") }, { label: "Stroke Path\u2026", run: function () { dlg(api, "Stroke Path", [num("width", "Width (px)", 1, 250), { key: "color", label: "Color", type: "color" }], { width: 3, color: api.d.fg }, function (p) { api.exec("strokePath", p); }); } },
+        { label: "Stroke\u2026", run: function () { dlg(api, "Stroke", [num("width", "Width (px)", 1, 250), { key: "location", label: "Location", type: "select", options: ["inside", "center", "outside"] }, { key: "color", label: "Color", type: "color" }, { key: "opacity", label: "Opacity (%)", type: "range", min: 1, max: 100 }], { width: 3, location: "center", color: api.d.fg, opacity: 100 }, function (p) { api.exec("stroke", { width: p.width, location: p.location, use: "color", color: p.color, opacity: p.opacity / 100 }); }); } },
+        { sep: 1 }, { label: "Free Transform", key: "Ctrl+T", run: function () { api.setTool("transform"); } },
+        { label: "Transform", sub: [{ label: "Flip Horizontal", run: function () { var d = api.d; api.exec("transform", { matrix: [-1, 0, 0, 1, d.w, 0] }); } }, { label: "Flip Vertical", run: function () { var d = api.d; api.exec("transform", { matrix: [1, 0, 0, -1, 0, d.h] }); } },
+          { label: "Rotate 180\u00b0", run: function () { var d = api.d; api.exec("transform", { matrix: [-1, 0, 0, -1, d.w, d.h] }); } }, { label: "Rotate 90\u00b0 Clockwise", run: function () { var d = api.d; api.exec("transform", { matrix: [0, 1, -1, 0, (d.w + d.h) / 2, (d.h - d.w) / 2] }); } },
+          { label: "Rotate 90\u00b0 Counter Clockwise", run: function () { var d = api.d; api.exec("transform", { matrix: [0, -1, 1, 0, (d.w - d.h) / 2, (d.w + d.h) / 2] }); } }] },
+        { label: "Define Pattern", run: function () { if (api.exec("definePattern")) api.status("Pattern defined: Fill with Pattern, or the Paint Bucket set to pattern, uses it"); } }]],
+      ["Image", [{ label: "Mode", sub: [{ label: "Grayscale", run: X("mode", { to: "grayscale" }) }, { label: "Indexed Color\u2026", run: function () { dlg(api, "Indexed Color", [num("colors", "Colours", 2, 256), { key: "dither", label: "Dither", type: "check" }], { colors: 256, dither: true }, function (p) { api.exec("mode", { to: "indexed", colors: p.colors, dither: p.dither }); }); } },
+          { label: "Bitmap\u2026", run: function () { dlg(api, "Bitmap", [{ key: "method", label: "Method", type: "select", options: [["diffusion", "Diffusion Dither"], ["threshold", "50% Threshold"]] }], { method: "diffusion" }, function (p) { api.exec("mode", { to: "bitmap", method: p.method }); }); } }] },
+        { label: "Adjustments", sub: adjItems(api, false).concat([{ sep: 1 }, { label: "Desaturate", key: "Ctrl+Shift+U", run: function () { api.exec(P.ops.adjustCmd("desaturate"), {}); } }, { label: "Equalize", run: function () { api.exec(P.ops.adjustCmd("equalize"), {}); } }]) },
+        { sep: 1 }, { label: "Auto Tone", key: "Ctrl+Shift+L", run: function () { api.exec(P.ops.adjustCmd("autoTone"), {}); } }, { label: "Auto Contrast", key: "Ctrl+Alt+Shift+L", run: function () { api.exec(P.ops.adjustCmd("autoContrast"), {}); } }, { label: "Auto Color", key: "Ctrl+Shift+B", run: function () { api.exec(P.ops.adjustCmd("autoColor"), {}); } },
+        { sep: 1 }, { label: "Image Size\u2026", key: "Ctrl+Alt+I", run: function () { var d = api.d; dlg(api, "Image Size", [num("w", "Width (px)", 1, 30000), num("h", "Height (px)", 1, 30000), { key: "keep", label: "Keep proportions", type: "check" }, num("dpi", "Resolution (ppi)", 1, 2400), { key: "method", label: "Resample", type: "select", options: [["bicubic", "Bicubic (smooth gradients)"], ["smoother", "Bicubic Smoother (enlargement)"], ["sharper", "Bicubic Sharper (reduction)"], ["lanczos", "Lanczos (sharpest)"], ["bilinear", "Bilinear"], ["nearest", "Nearest Neighbor (hard edges)"]] }], { w: d.w, h: d.h, keep: true, dpi: d.dpi, method: "bicubic" }, function (p) { if (p.keep) { if (p.w !== d.w) p.h = Math.round(d.h * p.w / d.w); else if (p.h !== d.h) p.w = Math.round(d.w * p.h / d.h); } api.exec("imageSize", { w: p.w, h: p.h, method: p.method, dpi: p.dpi }); api.view.fit(); }); } },
+        { label: "Canvas Size\u2026", key: "Ctrl+Alt+C", run: function () { var d = api.d; dlg(api, "Canvas Size", [num("w", "Width (px)", 1, 30000), num("h", "Height (px)", 1, 30000), { key: "anchor", label: "Anchor", type: "select", options: [["0,0", "Top left"], ["0.5,0", "Top"], ["1,0", "Top right"], ["0,0.5", "Left"], ["0.5,0.5", "Centre"], ["1,0.5", "Right"], ["0,1", "Bottom left"], ["0.5,1", "Bottom"], ["1,1", "Bottom right"]] }], { w: d.w, h: d.h, anchor: "0.5,0.5" }, function (p) { api.exec("canvasSize", { w: p.w, h: p.h, anchor: p.anchor.split(",").map(Number) }); api.view.fit(); }); } },
+        { label: "Image Rotation", sub: [{ label: "180\u00b0", run: function () { api.exec("rotate", { angle: 180 }); api.view.fit(); } }, { label: "90\u00b0 Clockwise", run: function () { api.exec("rotate", { angle: 90 }); api.view.fit(); } }, { label: "90\u00b0 Counter Clockwise", run: function () { api.exec("rotate", { angle: -90 }); api.view.fit(); } },
+          { label: "Arbitrary\u2026", run: function () { dlg(api, "Rotate Canvas", [num("angle", "Angle (\u00b0, clockwise)", -359.99, 359.99, 0.01)], { angle: 0 }, function (p) { api.exec("rotate", { angle: p.angle }); api.view.fit(); }); } },
+          { label: "Straighten by the Ruler line", run: function () { straighten(true); } }, { label: "Straighten by the Ruler line, keeping the corners", run: function () { straighten(false); } },
+          { sep: 1 }, { label: "Flip Canvas Horizontal", run: X("flip", { horizontal: true }) }, { label: "Flip Canvas Vertical", run: X("flip", { vertical: true }) }] },
+        { label: "Crop (to the selection)", run: function () { var d = api.d, r = d.sel && P.sel.bounds(D.selMask(d), d.w, d.h); if (!r) { api.status("select what to keep first, or use the Crop tool (C)"); return; } api.exec("crop", r); api.view.fit(); } },
+        { label: "Trim\u2026", run: function () { dlg(api, "Trim", [{ key: "by", label: "Based on", type: "select", options: [["transparent", "Transparent Pixels"], ["topleft", "Top Left Pixel Color"], ["bottomright", "Bottom Right Pixel Color"]] }], { by: "transparent" }, function (p) { api.exec("trim", p); api.view.fit(); }); } },
+        { label: "Reveal All", run: function () { api.exec("revealAll"); api.view.fit(); } }]],
+      ["Layer", [{ label: "New Layer", key: "Ctrl+Shift+N", run: X("newLayer") }, { label: "Layer via Copy", key: "Ctrl+J", run: X("layerVia") }, { label: "Layer via Cut", key: "Ctrl+Shift+J", run: X("layerVia", { cut: true }) },
+        { label: "Duplicate Layer", run: X("duplicateLayer") }, { label: "Delete Layer", run: X("deleteLayer") }, { sep: 1 },
+        { label: "New Group", run: X("newGroup") }, { label: "Group Layers", key: "Ctrl+G", run: X("groupLayers") }, { label: "Ungroup Layers", key: "Ctrl+Shift+G", run: X("ungroupLayers") }, { sep: 1 }, { label: "Layer Style\u2026", run: function () { P.panels.styleDialog(api); } },
+        { label: "New Fill Layer", sub: [{ label: "Solid Color", run: function () { api.exec("newFill", { fillSpec: { type: "solid", color: api.d.fg.slice() }, name: "Color Fill" }); } }, { label: "Gradient", run: function () { var d = api.d; api.exec("newFill", { fillSpec: { type: "gradient", gradient: { stops: [[0, d.fg.slice(), 1], [1, d.bg.slice(), 1]] }, x0: 0, y0: 0, x1: 0, y1: d.h }, name: "Gradient Fill" }); } }, { label: "Pattern", run: function () { if (!api.d.pattern) { api.status("define a pattern first (Edit > Define Pattern)"); return; } api.exec("newFill", { fillSpec: { type: "pattern" }, name: "Pattern Fill" }); } }] },
+        { label: "New Adjustment Layer", sub: adjItems(api, true) },
+        { label: "Layer Mask", sub: [{ label: "Reveal All", run: X("addMask", { how: "reveal" }) }, { label: "Hide All", run: X("addMask", { how: "hide" }) }, { label: "Reveal Selection", run: X("addMask", { how: "selection" }) },
+          { label: "From Transparency", run: X("addMask", { how: "transparency" }) }, { label: "Delete", run: X("deleteMask") }, { label: "Apply", run: X("applyMask") }] },
+        { label: "Create / Release Clipping Mask", key: "Ctrl+Alt+G", run: function () { var l = D.active(api.d); api.exec("setLayer", { clip: !(l && l.clip) }); } },
+        { label: "Rasterize", run: X("rasterizeLayer") }, { sep: 1 },
+        { label: "Align to the selection or canvas", sub: [["left", "Left Edges"], ["hcenter", "Horizontal Centers"], ["right", "Right Edges"], ["top", "Top Edges"], ["vcenter", "Vertical Centers"], ["bottom", "Bottom Edges"]].map(function (a) { return { label: a[1], run: X("alignLayers", { how: a[0] }) }; }) },
+        { label: "Stack Mode (visible layers)", sub: [["median", "Median (takes away what moves)"], ["mean", "Mean (less noise)"], ["max", "Maximum"], ["min", "Minimum"]].map(function (a) { return { label: a[1], run: X("stack", { mode: a[0] }) }; }) },
+        { sep: 1 }, { label: api.d && D.active(api.d) && D.active(api.d).kind === "group" ? "Merge Group" : "Merge Down", key: "Ctrl+E", run: function () { var l = D.active(api.d); api.exec(l && l.kind === "group" && P.ops.list.mergeGroup ? "mergeGroup" : "mergeDown", {}); } }, { label: "Merge Visible", key: "Ctrl+Shift+E", run: X("mergeVisible") }, { label: "Stamp Visible", key: "Ctrl+Alt+Shift+E", run: X("stampVisible") }, { label: "Flatten Image", run: X("flatten") }]],
+      ["Select", [{ label: "All", key: "Ctrl+A", run: X("selectAll") }, { label: "Deselect", key: "Ctrl+D", run: X("deselect") }, { label: "Reselect", key: "Ctrl+Shift+D", run: X("reselect") }, { label: "Inverse", key: "Ctrl+Shift+I", run: X("inverse") },
+        { sep: 1 }, { label: "Subject (on a plain background)", run: function () { api.exec("selectSubject", { tolerance: 24 }); } },
+        { label: "Color Range\u2026", run: function () { dlg(api, "Color Range", [{ key: "color", label: "Colour to select", type: "color" }, { key: "fuzziness", label: "Fuzziness", type: "range", min: 0, max: 200 }, { type: "note", label: "Tip: pick the colour with the Eyedropper (I) first; it fills in here." }], { color: api.d.fg, fuzziness: 40 }, function (p) { api.exec("colorRange", { colors: [p.color], fuzziness: p.fuzziness }); }); } },
+        { label: "Modify", sub: ["border", "smooth", "expand", "contract", "feather"].map(function (k) { return { label: k.charAt(0).toUpperCase() + k.slice(1) + "\u2026", key: k === "feather" ? "Shift+F6" : null, run: function () { dlg(api, k.charAt(0).toUpperCase() + k.slice(1), [num("px", k === "feather" ? "Radius (px)" : k === "border" ? "Width (px)" : k === "smooth" ? "Sample radius (px)" : "By (px)", 0.1, 500, 0.1)], { px: k === "border" ? 10 : 5 }, function (p) { api.exec("modify", { how: k, px: p.px }); }); } }; }) },
+        { label: "Grow", run: X("modify", { how: "grow" }) }, { label: "Similar", run: X("modify", { how: "similar" }) }, { sep: 1 },
+        { label: "Load Selection from the layer", run: X("selectLayerAlpha") }, { label: "Make Selection from Path", run: X("pathToSelection", { feather: 0 }) }, { label: "Delete Path", run: X("deletePath") }, { label: "Save Selection", run: function () { api.exec("saveSelection", { name: "Alpha " + (api.d.channels.length + 1) }); } },
+        { label: "Edit in Quick Mask Mode", key: "Q", run: function () { api.quickMask(); } }]],
+      ["Filter", [{ label: "Last Filter", key: "Ctrl+Alt+F", run: function () { var l = P.filterUI.last(); if (l) P.filterUI.open(api, l.name, true); else api.status("no filter has run yet"); } }, { sep: 1 }].concat(P.filterUI.MENU.map(function (g) {
+        return { label: g[0], sub: g[1].map(function (n) { return { label: P.filterUI.F[n][0] + (P.filterUI.F[n][1].length ? "\u2026" : ""), run: function () { P.filterUI.open(api, n); } }; }) };
+      })).concat([{ label: "Lens Correction\u2026", key: "Ctrl+Shift+R", run: function () { P.filterUI.open(api, "lens"); } }, { label: "Liquify\u2026", key: "Ctrl+Shift+X", run: function () { if (P.liquify) P.liquify.open(api); } }])],
+      ["View", [{ label: "Zoom In", key: "Ctrl+=", run: function () { api.view.zoomTo(api.view.zoom * 1.25); } }, { label: "Zoom Out", key: "Ctrl+-", run: function () { api.view.zoomTo(api.view.zoom / 1.25); } },
+        { label: "Fit on Screen", key: "Ctrl+0", run: function () { api.view.fit(); } }, { label: "100%", key: "Ctrl+1", run: function () { api.view.zoomTo(1); } }, { sep: 1 },
+        { label: "Show / Hide Grid", key: "Ctrl+'", run: function () { api.d.showGrid = !api.d.showGrid; api.view.render(); } }, { label: "Show / Hide Selection Edges", key: "Ctrl+H", run: function () { api.d.hideEdges = !api.d.hideEdges; api.view.render(); } },
+        { label: "New Guide\u2026", run: function () { dlg(api, "New Guide", [{ key: "dir", label: "Orientation", type: "select", options: [["v", "Vertical"], ["h", "Horizontal"]] }, num("at", "Position (px)", -30000, 30000)], { dir: "v", at: Math.round(api.d.w / 2) }, function (p) { D.run(api.d, "New Guide", function () { api.d.guides = api.d.guides.concat([p.dir === "v" ? { v: p.at } : { h: p.at }]); }); api.view.render(); }); } },
+        { label: "Clear Guides", run: function () { D.run(api.d, "Clear Guides", function () { api.d.guides = []; }); api.view.render(); } }]]
+    ];
+  }
+  function menuBar(api) {
+    var bar = el("div", { "class": "ph-menubar", role: "menubar" }), openM = null;
+    function closeAll() {
+      document.removeEventListener("pointerdown", outside);
+      if (openM) { openM.remove(); openM = null; }
+    }
+    // a menu kept inside the window (a phone is narrow), again whenever a submenu opens in it
+    function clampMenu(mn) {
+      var vw = document.documentElement.clientWidth || window.innerWidth, left = mn.owner ? mn.owner.offsetLeft : 0; mn.style.left = left + "px";
+      var mr = mn.getBoundingClientRect(), over = mr.right - vw + 4; if (over > 0) mn.style.left = Math.max(-bar.getBoundingClientRect().left + 2, left - over) + "px";
+    }
+    P.closeMenus = closeAll;
+    function outside(e) { if (openM && !openM.contains(e.target) && !bar.contains(e.target)) closeAll(); }
+    function list(items, x, y) {
+      var m = el("div", { "class": "ph-menu", role: "menu" });
+      items.forEach(function (it) {
+        if (it.sep) { m.appendChild(el("div", { "class": "ph-msep" })); return; }
+        var row = el("button", { "class": "ph-mitem", role: "menuitem" }, [el("span", { text: it.label }), el("span", { "class": "ph-mkey", text: it.sub ? "\u25b8" : (it.key || "").replace("Ctrl", /Mac/.test(navigator.platform) ? "\u2318" : "Ctrl") })]);
+        row.onclick = function (e) {
+          e.stopPropagation();
+          if (it.sub) {
+            var mine = row.nextSibling && row.nextSibling.classList && row.nextSibling.classList.contains("ph-sub");
+            Array.prototype.forEach.call(m.querySelectorAll(":scope > .ph-sub"), function (x) { x.remove(); });
+            if (mine) return;
+            var sub = list(it.sub); sub.classList.add("ph-sub"); m.insertBefore(sub, row.nextSibling); if (openM) clampMenu(openM); return;
+          }
+          closeAll(); if (!api.d && !/New|Open/.test(it.label)) { api.status("open or make a picture first"); return; }
+          if (api.busy && api.busy()) return;
+          try { it.run(); } catch (err) { api.status(err.message); }
+        };
+        m.appendChild(row);
+      });
+      return m;
+    }
+    menus(api).forEach(function (mn) {
+      var b = el("button", { "class": "ph-mbtn", text: mn[0], role: "menuitem", "aria-haspopup": "true" });
+      b.onclick = function () { var was = openM && openM.owner === b; closeAll(); if (was) return; openM = list(menus(api).filter(function (x) { return x[0] === mn[0]; })[0][1]); openM.owner = b; openM.style.left = b.offsetLeft + "px"; bar.appendChild(openM);
+        document.addEventListener("pointerdown", outside);
+        openM.style.maxWidth = "calc(100vw - 8px)"; clampMenu(openM); };
+      bar.appendChild(b);
+    });
+    return bar;
+  }
+  // a key pressed: the menu item with that shortcut runs
+  function shortcut(api, e) {
+    var parts = []; if (e.ctrlKey || e.metaKey) parts.push("Ctrl"); if (e.altKey) parts.push("Alt"); if (e.shiftKey) parts.push("Shift");
+    var k = e.key.length === 1 ? e.key.toUpperCase() : e.key; if (k === "+") k = "="; if (k === "_") k = "-"; if (k === "Backspace") k = "Delete"; if (k === "\x22") k = "'";
+    // a shortcut as written in the menu (Ctrl+Shift+Alt+W) and as pressed (Ctrl+Alt+Shift+W) are the same keys in any order
+    var canon = function (s) { var ps = s.toUpperCase().split("+"), key = ps.pop(); return ["CTRL", "ALT", "SHIFT"].filter(function (m) { return ps.indexOf(m) >= 0; }).concat([key]).join("+"); };
+    var want = canon(parts.concat([k]).join("+")), found = null;
+    (function walk(items) { items.forEach(function (it) { if (found) return; if (it.sub) walk(it.sub); else if (it.key && canon(it.key) === want) found = it; }); })([].concat.apply([], menus(api).map(function (m) { return m[1]; })));
+    if (!found || (!parts.length && k !== "Delete" && k !== "Q")) return false;
+    if (!api.d && !/New|Open/.test(found.label)) return false;
+    e.preventDefault(); if (api.busy && api.busy()) return true; try { found.run(); } catch (err) { api.status(err.message); }
+    return true;
+  }
+  P.menus = menus; P.menuBar = menuBar; P.shortcut = shortcut; P.saveAs = save;
+})();
+// MODULE: PHOTO_MENUS - END

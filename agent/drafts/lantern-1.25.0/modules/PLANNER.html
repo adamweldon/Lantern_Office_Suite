@@ -1,0 +1,201 @@
+// MODULE: PLANNER - START
+// Depends: CORE, STORAGE, SHELL
+// Exports: Lantern.plannerDocs (registers "planner" app)
+// ===========================================================================
+// Events live under their start date. Matching repeats resolve at display time.
+(function () {
+  var el = Lantern.el, ws, view, selDate, wantedDay, draft, cycle;
+  var MONTHS = ["January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"];
+  var CYCLES = [["none", "Does not repeat"], ["daily", "Every day"],
+    ["weekly", "Every week"], ["monthly", "Every month"], ["yearly", "Every year"]];
+
+  function events() { return Lantern.store.get("planner.events", {}); }
+  function saveEvents(map) { Lantern.store.set("planner.events", map); }
+  function iso(d) {
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).replace(/^(\d)$/, "0$1") +
+      "-" + String(d.getDate()).replace(/^(\d)$/, "0$1");
+  }
+  function parseIso(s) { var p = s.split("-"); return new Date(+p[0], +p[1] - 1, +p[2], 12, 0, 0); }
+  function validDate(s) {
+    return typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && iso(parseIso(s)) === s;
+  }
+  function choose(day) {
+    selDate = day; view = parseIso(day); wantedDay = view.getDate(); paint();
+  }
+  function move(by) {
+    // Keep the requested day across short months, e.g. Jan 31, Feb 29, Mar 31.
+    var year = view.getFullYear(), month = view.getMonth() + by;
+    view = new Date(year, month, Math.min(wantedDay, new Date(year, month + 1, 0).getDate()), 12);
+    selDate = iso(view); paint();
+  }
+  function dayDiff(aIso, bIso) { return Math.round((parseIso(bIso) - parseIso(aIso)) / 86400000); }
+
+  // Does an event that starts on startIso occur on dIso?
+  function occursOn(ev, startIso, dIso) {
+    var diff = dayDiff(startIso, dIso);
+    if (diff < 0) return false;
+    var r = ev.repeat || "none";
+    if (r === "none") return diff === 0;
+    if (r === "daily") return true;
+    if (r === "weekly") return diff % 7 === 0;
+    var s = parseIso(startIso), d = parseIso(dIso);
+    if (r === "monthly") return s.getDate() === d.getDate();
+    if (r === "yearly") return s.getMonth() === d.getMonth() && s.getDate() === d.getDate();
+    return false;
+  }
+  // All events (including repeats) landing on dIso, with where each is stored.
+  function eventsOn(map, dIso) {
+    var out = [];
+    for (var startIso in map) {
+      var list = map[startIso];
+      for (var i = 0; i < list.length; i++)
+        if (occursOn(list[i], startIso, dIso)) out.push({ ev: list[i], start: startIso });
+    }
+    return out;
+  }
+  function repLabel(r) {
+    return r === "daily" ? "\u21bb every day" : r === "weekly" ? "\u21bb every week"
+      : r === "monthly" ? "\u21bb every month" : r === "yearly" ? "\u21bb every year" : "";
+  }
+  function removeEvent(start, id) {
+    var m = events();
+    m[start] = (m[start] || []).filter(function (x) { return x.id !== id; });
+    if (!m[start].length) delete m[start];
+    saveEvents(m);
+  }
+
+  function paint() {
+    var map = events();
+    ws.innerHTML = "";
+    var days = new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate();
+    var first = new Date(view.getFullYear(), view.getMonth(), 1);
+    var pad = (first.getDay() + 6) % 7; // Monday start
+    var todayIso = Lantern.today();
+
+    ws.appendChild(el("div", { "class": "toolbar" }, [
+      el("button", { text: "\u25c0", "aria-label": "Previous month", onclick: function () {
+        move(-1);
+      } }),
+      el("b", { text: MONTHS[view.getMonth()] + " " + view.getFullYear(), style: "flex:1;text-align:center" }),
+      el("button", { text: "Today", onclick: function () { choose(Lantern.today()); } }),
+      el("button", { text: "\u25b6", "aria-label": "Next month", onclick: function () {
+        move(1);
+      } })
+    ]));
+
+    var cells = [];
+    var dows = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    for (var d = 0; d < 7; d++) cells.push(el("div", { "class": "dow", text: dows[d] }));
+    for (var p = 0; p < pad; p++) cells.push(el("button", { "class": "day pad", text: "", tabindex: "-1" }));
+    for (var day = 1; day <= days; day++) (function (day) {
+      var dIso = iso(new Date(view.getFullYear(), view.getMonth(), day));
+      var has = eventsOn(map, dIso).length > 0;
+      var kids = [document.createTextNode(String(day))];
+      if (has) kids.push(el("span", { "class": "dot" }));
+      cells.push(el("button", {
+        "class": "day" + (dIso === todayIso ? " today" : "") + (dIso === selDate ? " sel" : ""),
+        "aria-label": dIso + (has ? ", has events" : ""),
+        onclick: function () { choose(dIso); }
+      }, kids));
+    })(day);
+    ws.appendChild(el("div", { "class": "cal" }, cells));
+
+    var wrap = el("div", { "class": "wrap", style: "max-width:760px" });
+    wrap.appendChild(el("h3", { text: "Events on " + selDate, style: "margin:8px 0" }));
+    var todays = eventsOn(map, selDate);
+    for (var i = 0; i < todays.length; i++) (function (row) {
+      var tag = repLabel(row.ev.repeat);
+      wrap.appendChild(el("div", { "class": "item", style: "margin:6px 0" }, [
+        el("div", { "class": "grow" }, [
+          el("div", { "class": "t", text: row.ev.text }),
+          tag ? el("div", { "class": "s", text: tag }) : null
+        ]),
+        el("button", { text: "\u00d7", title: "Delete event", onclick: function () {
+          var rep = row.ev.repeat && row.ev.repeat !== "none";
+          if (rep && !window.confirm("Delete the whole repeating series \"" + row.ev.text + "\"?")) return;
+          removeEvent(row.start, row.ev.id); paint();
+        } })
+      ]));
+    })(todays[i]);
+
+    var evIn = el("input", { placeholder: "New event (e.g. clinic 9am)", style: "flex:1;min-width:140px", "aria-label": "New event" });
+    var repOpts = "";
+    for (var c = 0; c < CYCLES.length; c++) repOpts += "<option value='" + CYCLES[c][0] + "'>" + CYCLES[c][1] + "</option>";
+    var repSel = el("select", { "aria-label": "Repeat", html: repOpts });
+    // Keep the draft across repaints for this visit.
+    evIn.value = draft; repSel.value = cycle;
+    evIn.oninput = function () { draft = evIn.value; };
+    repSel.onchange = function () { cycle = repSel.value; };
+    function add() {
+      if (!evIn.value.trim()) return;
+      Lantern.plannerDocs.add(selDate, evIn.value.trim(), repSel.value);
+      draft = ""; cycle = "none"; paint();
+    }
+    evIn.addEventListener("keydown", function (e) { if (e.key === "Enter") add(); });
+    wrap.appendChild(el("div", { "class": "row", style: "margin-top:8px" }, [
+      evIn,
+      el("label", { "class": "muted", style: "display:flex;align-items:center;gap:6px" }, [
+        document.createTextNode("Repeat:"), repSel
+      ]),
+      el("button", { "class": "primary", text: "Add", onclick: add })
+    ]));
+
+    // Next 7 days at a glance (repeats resolved).
+    var up = [];
+    for (var o = 0; o < 7; o++) {
+      var dd = new Date(); dd.setDate(dd.getDate() + o);
+      var k = iso(dd), rows = eventsOn(map, k);
+      for (var j = 0; j < rows.length; j++) {
+        var t = repLabel(rows[j].ev.repeat);
+        up.push((o === 0 ? "Today" : o === 1 ? "Tomorrow" : k) + " \u2014 " + rows[j].ev.text + (t ? "  (" + t + ")" : ""));
+      }
+    }
+    if (up.length) {
+      wrap.appendChild(el("h3", { text: "Coming up", style: "margin:16px 0 4px" }));
+      for (var u = 0; u < up.length; u++)
+        wrap.appendChild(el("p", { "class": "muted", text: up[u] }));
+    }
+
+    // Where it is saved.
+    wrap.appendChild(el("div", { "class": "savenote" }, [
+      el("span", { html: Lantern.store.persistent && (!Lantern.store.ok || Lantern.store.ok("planner.events"))
+        ? "Saved on this device only. To move everything to another phone or computer, use "
+        : "<b class='danger'>Changes are only in this tab. Save a backup before closing it.</b> See " }),
+      el("button", { "class": "ghost", text: "Backup", style: "min-height:32px;padding:2px 8px;text-decoration:underline",
+        onclick: function () { location.hash = "backup"; } })
+    ]));
+    ws.appendChild(wrap);
+  }
+
+  // Used by MAKE PLAN. Invalid dates must never roll forward into March.
+  Lantern.plannerDocs = {
+    on: function (dIso) { if (!validDate(dIso)) return []; return eventsOn(events(), dIso).map(function (r) { return { id: r.ev.id, text: r.ev.text, repeat: r.ev.repeat || "none", start: r.start }; }); },
+    add: function (dIso, text, repeat) {
+      if (!validDate(dIso)) return null;
+      var m = events(), ev = { id: Lantern.uid(), text: String(text), repeat: /^(daily|weekly|monthly|yearly)$/.test(repeat) ? repeat : "none" };
+      (m[dIso] = m[dIso] || []).push(ev);
+      saveEvents(m);
+      return ev.id;
+    },
+    remove: removeEvent,
+    open: function (dIso) {
+      Lantern.plannerOpenRequest = validDate(dIso) ? dIso : Lantern.today();
+      if (ws && document.contains(ws) && document.body.getAttribute("data-app") === "planner") { choose(Lantern.plannerOpenRequest); Lantern.plannerOpenRequest = null; return; }
+      location.hash = "planner";
+    }
+  };
+  Lantern.register("planner", {
+    name: "Planner", glyph: "\u25a6", color: "#0d9488",
+    desc: "Calendar & events",
+    mount: function (el) {
+      ws = el;
+      var want = Lantern.plannerOpenRequest;
+      Lantern.plannerOpenRequest = null;
+      draft = ""; cycle = "none"; choose(validDate(want) ? want : Lantern.today());
+    },
+    unmount: function () { draft = ""; cycle = "none"; }
+  });
+})();
+// ===========================================================================
+// MODULE: PLANNER - END

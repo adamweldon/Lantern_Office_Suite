@@ -1,0 +1,188 @@
+// MODULE: CORE - START
+// Depends: (none)
+// Exports: Lantern, Lantern.el, Lantern.esc, Lantern.download, Lantern.csv,
+//          Lantern.uid, Lantern.fmtNum, Lantern.today,
+//          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
+// ===========================================================================
+var Lantern = window.Lantern = {
+  version: "1.25.0",
+  apps: {},
+  order: []
+};
+
+// el(tag, attrs, children) -- tiny DOM builder, the only UI primitive.
+Lantern.el = function (tag, attrs, children) {
+  var node = document.createElement(tag);
+  attrs = attrs || {};
+  for (var k in attrs) {
+    if (k === "text") node.textContent = attrs[k];
+    else if (k === "html") node.innerHTML = attrs[k];
+    else if (k.indexOf("on") === 0) node.addEventListener(k.slice(2), attrs[k]);
+    else if (k === "style") node.setAttribute("style", attrs[k]);
+    else node.setAttribute(k, attrs[k]);
+  }
+  if (children) {
+    for (var i = 0; i < children.length; i++) {
+      if (children[i]) node.appendChild(children[i]);
+    }
+  }
+  return node;
+};
+
+Lantern.esc = function (s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/\x22/g, "&quot;");
+};
+
+// download(name, text, mime) -- works offline, no server required.
+Lantern.download = function (name, text, mime) {
+  var blob = new Blob([text], { type: mime || "text/plain;charset=utf-8" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function () {
+    URL.revokeObjectURL(a.href);
+    document.body.removeChild(a);
+  }, 200);
+};
+
+// Minimal CSV: quotes fields containing , " or newline; parses same.
+Lantern.csv = {
+  stringify: function (rows) {
+    var out = [];
+    for (var r = 0; r < rows.length; r++) {
+      var cells = [];
+      for (var c = 0; c < rows[r].length; c++) {
+        var v = rows[r][c] == null ? "" : String(rows[r][c]);
+        if (/[\x22,\r\n]/.test(v)) v = '"' + v.replace(/\x22/g, '""') + '"';
+        cells.push(v);
+      }
+      out.push(cells.join(","));
+    }
+    return out.join("\r\n");
+  },
+  parse: function (text) {
+    text = String(text).replace(/^\uFEFF/, "");
+    var rows = [[]], field = "", inQ = false, row = rows[0];
+    for (var i = 0; i < text.length; i++) {
+      var ch = text[i];
+      if (inQ) {
+        if (ch === '"' && text[i + 1] === '"') { field += '"'; i++; }
+        else if (ch === '"') inQ = false;
+        else field += ch;
+      } else if (ch === '"') inQ = true;
+      else if (ch === ",") { row.push(field); field = ""; }
+      else if (ch === "\n" || ch === "\r") {
+        if (ch === "\r" && text[i + 1] === "\n") i++;
+        row.push(field); field = "";
+        row = []; rows.push(row);
+      } else field += ch;
+    }
+    row.push(field);
+    if (rows.length > 1 && rows[rows.length - 1].length === 1 &&
+        rows[rows.length - 1][0] === "") rows.pop();
+    return rows;
+  }
+};
+
+Lantern.uid = function () {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+};
+
+// fmtNum -- trims float noise for display (0.30000000000000004 -> 0.3).
+// Very small and very large numbers keep 12 significant digits: rounding them
+// to 10 decimals showed Planck's constant (and 47 pF) as 0 and 1e300 as
+// Infinity (1.16.0).
+Lantern.fmtNum = function (v) {
+  if (typeof v !== "number" || !isFinite(v)) return String(v);
+  var a = Math.abs(v);
+  if (a !== 0 && (a < 1e-6 || a >= 1e15)) return String(Number(v.toPrecision(12)));
+  var r = Number(v.toFixed(10));
+  return String(r);
+};
+
+Lantern.today = function () {
+  var d = new Date();
+  var m = ("0" + (d.getMonth() + 1)).slice(-2);
+  var day = ("0" + d.getDate()).slice(-2);
+  return d.getFullYear() + "-" + m + "-" + day;
+};
+// lists -- how a list inside a list is numbered: as Word and Google Docs number
+// it (Adam, 2026-11-19). A numbered list with no style of its own counts
+// 1, 2, 3 at the first level, a, b, c at the second, i, ii, iii at the third,
+// then 1, a, i again; bullets go disc, circle, square the same way. A list's
+// level is how many lists it is inside (Word has nine levels; a deeper list
+// is shown as the ninth). Writer's page, its Save .html, .txt and .pdf and
+// its Word file all ask here, so they agree.
+//   level(el)    -> 0 for a list in no list, 1 inside one ... (at most 8)
+//   type(el)     -> an <ol>'s "1" | "a" | "A" | "i" | "I"; a <ul>'s "disc" | "circle" | "square"
+//   own(el)      -> true when the list has a type="..." of its own
+//   start(v)     -> a start="" or value="" as a browser reads it (" 4", "+3", "1e3" is 1), or null
+//                   (none, or past what a browser counts: 2147483648 is no start)
+//   mark(t, n, own) -> "1." "b." "iv." for a number, the sign for a bullet
+//   css(scope)   -> CSS rules that show lists so inside scope (".page")
+// Past z a level's letters go aa, bb, cc as Word's do (a list's own type="a"
+// goes aa, ab, as a browser draws it: CSS cannot tell its a from A).
+Lantern.lists = (function () {
+  var OL = ["1", "a", "i"], UL = ["disc", "circle", "square"], OWN = { "1": 1, a: 1, A: 1, i: 1, I: 1 };
+  var CSS = { "1": "decimal", a: "lower-alpha", A: "upper-alpha", i: "lower-roman", I: "upper-roman" };
+  var SIGN = { disc: "\u2022", circle: "\u25e6", square: "\u25aa" };
+  function level(el) {
+    var n = 0;
+    for (var p = el.parentNode; p && p.nodeType === 1; p = p.parentNode) if (/^(?:OL|UL|MENU)$/i.test(p.tagName)) n++;
+    return Math.min(8, n);
+  }
+  // a type="..." of its own wins (one the browser does not know shows 1, 2, 3, as the browser shows it)
+  function type(el) {
+    var own = el.getAttribute ? el.getAttribute("type") : null, d = level(el);
+    if (/^ol$/i.test(el.tagName)) return own == null ? OL[d % 3] : OWN[own] ? own : "1";
+    own = String(own || "").toLowerCase();
+    return SIGN[own] ? own : UL[d % 3];
+  }
+  function own(el) { return !!(el.getAttribute && el.getAttribute("type") != null); }
+  function start(v) {
+    var m = /^[\t\n\f\r ]*([+-]?\d+)/.exec(v == null ? "" : String(v)), n = m ? parseInt(m[1], 10) : NaN;
+    return isNaN(n) || Math.abs(n) > 2147483647 ? null : n;
+  }
+  // letters as a browser counts them (z, aa, ab), or as Word does (z, aa, bb: word); Roman to 3999; past those,
+  // and at 0 or less, the number
+  function letters(n, word) {
+    var s = "";
+    if (word) { s = String.fromCharCode(97 + (n - 1) % 26); return new Array(Math.floor((n - 1) / 26) + 2).join(s); }
+    while (n > 0) { n--; s = String.fromCharCode(97 + n % 26) + s; n = Math.floor(n / 26); }
+    return s;
+  }
+  function roman(n) {
+    var V = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1], R = ["m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i"], s = "", i;
+    for (i = 0; i < V.length; i++) while (n >= V[i]) { s += R[i]; n -= V[i]; }
+    return s;
+  }
+  function mark(t, n, isOwn) {
+    if (SIGN[t]) return SIGN[t];
+    var s = String(n);
+    if ((t === "a" || t === "A") && n > 0) s = letters(n, t === "a" && !isOwn);
+    else if ((t === "i" || t === "I") && n > 0 && n < 4000) s = roman(n);
+    return (t === "A" || t === "I" ? s.toUpperCase() : s) + ".";
+  }
+  // a rule for each level; the :is() rules count bullets and numbers both, and a browser too old for
+  // :is() keeps the rules that count numbered lists only
+  // a browser without @counter-style keeps lower-alpha (z, aa, ab)
+  function css(scope) {
+    var out = ["@counter-style lp-word-alpha{system:symbolic;symbols:" + "abcdefghijklmnopqrstuvwxyz".split("").join(" ") + ";}"], d, k, a, b;
+    function rule(t) { return t === "a" ? "list-style-type:lower-alpha;list-style-type:lp-word-alpha;" : "list-style-type:" + CSS[t] + ";"; }
+    for (d = 1; d <= 8; d++) {
+      a = ""; b = "";
+      for (k = 0; k < d; k++) { a += "ol "; b += ":is(ol,ul,menu) "; }
+      out.push(scope + " " + a + "ol:not([type]){" + rule(OL[d % 3]) + "}");
+      out.push(scope + " " + b + "ol:not([type]){" + rule(OL[d % 3]) + "}");
+      out.push(scope + " " + b + "ul:not([type]){list-style-type:" + UL[d % 3] + ";}");
+    }
+    return out.join("\n");
+  }
+  return { level: level, type: type, own: own, start: start, mark: mark, css: css };
+})();
+// ===========================================================================
+// MODULE: CORE - END

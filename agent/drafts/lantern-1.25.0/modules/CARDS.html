@@ -1,0 +1,182 @@
+// MODULE: CARDS - START
+// Depends: CORE, STORAGE, SHELL
+// Exports: Lantern.cardDocs (registers "cards" app), Lantern.cardLibraryTools (mount callbacks)
+// ===========================================================================
+// Flashcards with Leitner boxes: box N comes due every N days. Simple
+// enough to explain to anyone, effective enough to matter for exams,
+// languages, and trade certifications.
+(function () {
+  Lantern.cardLibraryTools = Lantern.cardLibraryTools || [];
+  var DAY = 86400000;
+  var col = Lantern.store.collection("cards.decks");
+  var ws, deck = null;
+
+  function due(d) {
+    var n = Date.now();
+    return d.cards.filter(function (c) { return (c.due || 0) <= n; });
+  }
+
+  function studyView() {
+    ws.innerHTML = "";
+    var queue = due(deck);
+    var count = Lantern.el("span", { "class": "muted", role: "status", text: queue.length + " cards due" });
+    ws.appendChild(Lantern.el("div", { "class": "toolbar" }, [
+      Lantern.el("button", { "class": "ghost", text: "\u2190 " + (deck.title || "Deck"), onclick: function () { deckView(deck.id); } }),
+      count
+    ]));
+    if (!queue.length) {
+      var next = deck.cards.reduce(function (n, c) { return Math.min(n, c.due); }, Infinity);
+      ws.appendChild(Lantern.el("p", { "class": "muted", style: "text-align:center;margin-top:30px",
+        text: isFinite(next) ? "Nothing due right now. Next review on " + new Date(next).toLocaleString() + "." : "Add some cards to begin." }));
+      return;
+    }
+    var i = 0, showingBack = false;
+    var cardEl = Lantern.el("button", { "class": "card", type: "button", onclick: flip,
+      style: "width:calc(100% - 24px);white-space:pre-wrap;overflow-wrap:anywhere", "aria-live": "polite" });
+    var ctl = Lantern.el("div", { "class": "cardctl" });
+    function paint() {
+      var c = queue[i];
+      count.textContent = (i + 1) + " of " + queue.length + " due";
+      cardEl.textContent = showingBack ? c.b : c.f;
+      cardEl.setAttribute("aria-label", (showingBack ? "Answer. " + c.b + " Show question" : "Question. " + c.f + " Show answer"));
+      cardEl.style.background = showingBack ? "var(--soft)" : "#fff";
+      ctl.innerHTML = "";
+      if (!showingBack) {
+        ctl.appendChild(Lantern.el("button", { text: "Show answer", "class": "primary", onclick: flip }));
+      } else {
+        ctl.appendChild(Lantern.el("button", { text: "Again (soon)", onclick: function () { grade(false); } }));
+        ctl.appendChild(Lantern.el("button", { "class": "primary", text: "Got it", onclick: function () { grade(true); } }));
+      }
+    }
+    function flip() { showingBack = !showingBack; paint(); cardEl.focus(); }
+    function grade(ok) {
+      var c = queue[i];
+      c.box = ok ? Math.min((c.box || 1) + 1, 7) : 1;
+      c.due = Date.now() + (ok ? c.box * DAY : 10 * 60000);
+      col.put(deck);
+      showingBack = false;
+      i++;
+      if (i >= queue.length) return studyView();
+      paint(); cardEl.focus();
+    }
+    ws.appendChild(cardEl);
+    ws.appendChild(ctl);
+    paint(); cardEl.focus();
+  }
+
+  function deckView(id) {
+    deck = col.get(id);
+    if (!deck) return libView();
+    ws.innerHTML = "";
+    var f = Lantern.el("input", { "aria-label": "Front (question)", placeholder: "Front (question)", style: "flex:1;min-width:130px" });
+    var b = Lantern.el("input", { "aria-label": "Back (answer)", placeholder: "Back (answer)", style: "flex:1;min-width:130px" });
+    function add() {
+      if (!f.value.trim() || !b.value.trim()) return;
+      deck.cards.push({ id: Lantern.uid(), f: f.value.trim(), b: b.value.trim(), box: 1, due: 0 });
+      col.put(deck);
+      f.value = ""; b.value = ""; f.focus();
+      paintList();
+    }
+    b.addEventListener("keydown", function (e) { if (e.key === "Enter") add(); });
+    var studyButton = Lantern.el("button", { "class": "primary", onclick: studyView });
+    ws.appendChild(Lantern.el("div", { "class": "toolbar" }, [
+      Lantern.el("button", { "class": "ghost", text: "\u2190 Decks", onclick: libView }),
+      f, b,
+      Lantern.el("button", { text: "Add card", onclick: add }),
+      Lantern.el("span", { "class": "sp" }),
+      studyButton
+    ]));
+    var listEl = Lantern.el("div", { "class": "list" });
+    function paintList() {
+      studyButton.textContent = "Study (" + due(deck).length + " due)";
+      listEl.innerHTML = "";
+      if (!deck.cards.length) {
+        listEl.appendChild(Lantern.el("p", { "class": "muted", text: "No cards yet. Add question/answer pairs above." }));
+      }
+      deck.cards.forEach(function (c, idx) {
+        listEl.appendChild(Lantern.el("div", { "class": "item" }, [
+          Lantern.el("div", { "class": "grow" }, [
+            Lantern.el("div", { "class": "t", text: c.f }),
+            Lantern.el("div", { "class": "s", text: c.b + " \u00b7 box " + (c.box || 1) })
+          ]),
+          Lantern.el("button", { text: "\u00d7", title: "Delete card", "aria-label": "Delete card " + (idx + 1), onclick: function () {
+            if (!Lantern.confirmDel("this card")) return;
+            deck.cards.splice(idx, 1); col.put(deck); paintList();
+          } })
+        ]));
+      });
+    }
+    ws.appendChild(listEl);
+    paintList();
+  }
+
+  function libView() {
+    deck = null;
+    ws.innerHTML = "";
+    var items = col.all().map(function (d) {
+      return Lantern.el("div", { "class": "item" }, [
+        Lantern.el("button", { "class": "grow ghost", style:"text-align:left", onclick: function () { deckView(d.id); } }, [
+          Lantern.el("div", { "class": "t", text: d.title || "Untitled deck" }),
+          Lantern.el("div", { "class": "s", text: d.cards.length + (d.cards.length === 1 ? " card" : " cards") + " \u00b7 " + due(d).length + " due" })
+        ]),
+        Lantern.el("button", { text: "Delete", onclick: function () {
+          if (Lantern.confirmDel('"' + (d.title || "Untitled deck") + '"')) { col.del(d.id); libView(); }
+        } })
+      ]);
+    });
+    var nameIn = Lantern.el("input", { "aria-label": "New deck name", placeholder: "New deck name (e.g. English words)", style: "flex:1;min-width:150px" });
+    ws.appendChild(Lantern.el("div", { "class": "toolbar" }, [
+      nameIn,
+      Lantern.el("button", { "class": "primary", text: "+ Create deck", onclick: function () {
+        var d = col.put({ id: Lantern.uid(), title: nameIn.value.trim() || "Untitled deck", cards: [] });
+        deckView(d.id);
+      } })
+    ]));
+    (Lantern.cardLibraryTools || []).forEach(function (mount) {
+      if (typeof mount === "function") { try { mount(ws); } catch (e) {} }
+    });
+    ws.appendChild(Lantern.el("div", { "class": "list" },
+      items.length ? items : [Lantern.el("p", { "class": "muted", text: "Flashcards remember for you: cards you know come back less often, cards you miss come back sooner." })]));
+
+    // Ready-made decks (see CARDS_STARTERS_*): tap Use to add your own copy.
+    var starters = window.Lantern.cardDecks || [];
+    if (window.Lantern.starters && starters.length) {
+      var block = Lantern.starters.block(
+        "Ready-made decks \u2014 tap Use to add your own copy",
+        starters.map(function (s) { return { label: s.title, sub: s.cat + " \u00b7 " + s.cards.length + " cards" }; }),
+        function (i) {
+          var s = starters[i];
+          var cards = s.cards.map(function (p) { return { id: Lantern.uid(), f: p[0], b: p[1], box: 1, due: 0 }; });
+          var d = col.put({ id: Lantern.uid(), title: s.title, cards: cards });
+          deckView(d.id);
+        });
+      if (block) ws.appendChild(block);
+    }
+  }
+
+  // Public API for other modules (the AI's MAKE CARDS): decks in and out of
+  // Flashcards without touching its storage. create(title, [[front, back]]).
+  Lantern.cardDocs = {
+    list: function () { return col.all().map(function (d) { return { id: d.id, title: d.title || "", cards: d.cards.length }; }); },
+    create: function (title, pairs) {
+      return col.put({ id: Lantern.uid(), title: title || "Untitled deck", cards: (pairs || []).map(function (p) { return { id: Lantern.uid(), f: String(p[0]), b: String(p[1]), box: 1, due: 0 }; }) }).id;
+    },
+    open: function (id) {
+      if (ws && document.contains(ws) && document.body.getAttribute("data-app") === "cards") { deckView(id); return; }
+      Lantern.cardsOpenRequest = id;
+      location.hash = "cards";
+    }
+  };
+  Lantern.register("cards", {
+    name: "Flashcards", glyph: "\u2750", color: "#be185d",
+    desc: "Study and memorize",
+    mount: function (el) {
+      ws = el;
+      var want = Lantern.cardsOpenRequest;
+      Lantern.cardsOpenRequest = null;
+      if (want && col.get(want)) deckView(want); else libView();
+    }
+  });
+})();
+// ===========================================================================
+// MODULE: CARDS - END

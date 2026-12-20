@@ -1,0 +1,158 @@
+// MODULE: STORAGE - START
+// Depends: CORE
+// Exports: Lantern.store (get, set, remove, collection, persistent, keys, ok, pending, retry, restore)
+// ===========================================================================
+// Keep a failed save in this tab, ahead of its old copy on disk. A smaller
+// successful save elsewhere must not remove it from the recovery list.
+Lantern.store = (function () {
+  var mem = Object.create(null), persistent = false, full = false;
+  var bar = null, warnedAt = 0, watching = false;
+  try {
+    var t = "__lantern_test__";
+    try { localStorage.setItem(t, "1"); localStorage.removeItem(t); persistent = true; }
+    catch (e1) {
+      // A full browser may still hold readable documents.
+      if (localStorage.length > 0 && typeof localStorage.getItem === "function") { persistent = true; full = true; }
+    }
+  } catch (e) { persistent = false; }
+
+  function pending() { return Object.keys(mem); }
+  function leave(e) { if (pending().length) { e.preventDefault(); e.returnValue = ""; } }
+  function dismiss() { if (bar && bar.parentNode) bar.parentNode.removeChild(bar); bar = null; }
+  function clear(key) {
+    delete mem[key];
+    if (!pending().length) {
+      if (watching) window.removeEventListener("beforeunload", leave);
+      watching = false; dismiss();
+    }
+  }
+  function warn() {
+    if (!watching && typeof window !== "undefined" && window.addEventListener && window.removeEventListener) {
+      window.addEventListener("beforeunload", leave); watching = true;
+    }
+    if (typeof document === "undefined" || !document.body || bar || Date.now() - warnedAt < 30000) return;
+    warnedAt = Date.now();
+    bar = document.createElement("div");
+    bar.setAttribute("role", "alert");
+    bar.style.cssText = "position:fixed;left:8px;right:8px;bottom:8px;z-index:10000;background:#7f1d1d;color:#fff;padding:10px 12px;border-radius:10px;font:15px/1.4 system-ui,sans-serif;box-shadow:0 4px 20px rgba(0,0,0,.3)";
+    bar.appendChild(document.createTextNode("Unsaved changes are only in this tab. Browser storage is full or blocked. Export a backup before closing or reloading. "));
+    var b = document.createElement("button"), x = document.createElement("button");
+    b.textContent = "Open Backup"; b.onclick = function () { dismiss(); location.hash = "backup"; };
+    x.textContent = "Dismiss"; x.style.marginLeft = "6px"; x.onclick = dismiss;
+    bar.appendChild(b); bar.appendChild(x); document.body.appendChild(bar);
+  }
+  function get(key, fallback) {
+    try {
+      var raw = key in mem ? mem[key] : persistent ? localStorage.getItem("lantern." + key) : null;
+      if (raw == null) return fallback;
+      return JSON.parse(raw);
+    } catch (e) { return fallback; }
+  }
+  function write(key, raw) {
+    if (persistent) {
+      try { localStorage.setItem("lantern." + key, raw); clear(key); full = false; return true; }
+      catch (e) {}
+    }
+    mem[key] = raw; full = true; warn(); return false;
+  }
+  function set(key, value) { return write(key, JSON.stringify(value)); }
+  function retry() {
+    pending().forEach(function (key) { write(key, mem[key]); });
+    return !pending().length;
+  }
+  function remove(key) {
+    if (persistent) {
+      try {
+        localStorage.removeItem("lantern." + key);
+        if (localStorage.getItem("lantern." + key) !== null) return false;
+      } catch (e) { return false; }
+    }
+    clear(key); return true;
+  }
+
+  // Preflight all values. Apply shrinking writes first. On a write error
+  // restore touched keys in reverse order, verifying disk instead of mem.
+  function restore(entries) {
+    var ops = [], done = [], i, op, failed = false;
+    if (!persistent || pending().length) return { ok: false, reason: "pending" };
+    try {
+      Object.keys(entries).forEach(function (k) {
+        var key = "lantern." + k, old = localStorage.getItem(key), next = JSON.stringify(entries[k]);
+        if (next === undefined) throw Error("Missing value");
+        if (old !== next) ops.push({ key: key, old: old, next: next, delta: next.length - (old || "").length });
+      });
+      ops.sort(function (a, b) { return a.delta - b.delta; });
+      for (i = 0; i < ops.length; i++) {
+        op = ops[i];
+        if (localStorage.getItem(op.key) !== op.old) throw Error("Changed in another tab");
+        localStorage.setItem(op.key, op.next);
+        done.push(op);
+        if (localStorage.getItem(op.key) !== op.next) throw Error("Write failed");
+      }
+      return { ok: true, written: done.length };
+    } catch (e) {
+      while (done.length) {
+        op = done.pop();
+        try {
+          var now = localStorage.getItem(op.key);
+          if (now === op.old) continue;
+          if (now !== op.next) { failed = true; continue; }
+          if (op.old === null) localStorage.removeItem(op.key);
+          else localStorage.setItem(op.key, op.old);
+          if (localStorage.getItem(op.key) !== op.old) throw Error("Undo failed");
+        } catch (undoError) {
+          failed = true;
+          // Quota or access can change mid-restore. Keep the previous value
+          // for export and retry if even writing the old copy was refused.
+          if (op.old !== null) { mem[op.key.slice(8)] = op.old; full = true; }
+        }
+      }
+      if (pending().length) warn();
+      return { ok: false, reason: failed ? "partial" : "write" };
+    }
+  }
+
+  // collection(name): a map of documents {id: doc}, each doc carries
+  // id/title/updated. One JSON blob per app keeps writes cheap and atomic.
+  function collection(name) {
+    return {
+      all: function () {
+        var map = get(name, {});
+        var arr = [];
+        for (var id in map) arr.push(map[id]);
+        arr.sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); });
+        return arr;
+      },
+      get: function (id) { return get(name, {})[id] || null; },
+      put: function (doc) {
+        var map = get(name, {});
+        doc.updated = Date.now();
+        map[doc.id] = doc;
+        set(name, map);
+        return doc;
+      },
+      del: function (id) {
+        var map = get(name, {});
+        delete map[id];
+        set(name, map);
+      }
+    };
+  }
+  // keys(): every stored key (for Backup's full export/erase).
+  function keys(strict) {
+    var arr = [], i, k;
+    if (persistent) try {
+      for (i = 0; i < localStorage.length; i++) {
+        k = localStorage.key(i);
+        if (k && k.indexOf("lantern.") === 0) arr.push(k.slice(8));
+      }
+    } catch (e) { if (strict) throw e; }
+    for (k in mem) if (arr.indexOf(k) < 0) arr.push(k);
+    return arr;
+  }
+  return { get: get, set: set, remove: remove, keys: keys, collection: collection, persistent: persistent,
+    pending: pending, retry: retry, restore: restore,
+    ok: function (key) { return arguments.length ? persistent && !(key in mem) : !full; } };
+})();
+// ===========================================================================
+// MODULE: STORAGE - END

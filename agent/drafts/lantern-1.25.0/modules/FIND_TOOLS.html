@@ -1,0 +1,90 @@
+// MODULE: FIND_TOOLS - START
+// Depends: CORE, GUIDE, SHELL, SEARCH, SUITE_INDEX, SUITE_SEARCH
+// Exports: Lantern.findTools
+// Boundary: Adapt the local catalog and help to the user-facing search interface.
+// Adapt the public registries on demand. Keep the AI's smaller reference
+// set intact. No document collections or study notes enter this index.
+(function(){
+  var L=window.Lantern;
+  if(!L || !L.search || !L.suite || !L.suite.entries)return;
+  var S=L.suite;
+  function fold(t){
+    t=String(t||"").toLowerCase();
+    if(t.normalize)t=t.normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+    return t.replace(/[\u2010-\u2015_-]/g," ").replace(/\s+/g," ").trim();
+  }
+  function catalog(extra){
+    var rows=[], used=Object.create(null), help=Object.create(null);
+    (L.formulaHelp||[]).forEach(function(h){help[h.n]=h;});
+    function add(e){
+      var tile=e.kind==="tile", func=e.kind==="function", h=func && help[e.id], a=L.apps[e.app];
+      var desc=(h&&h.d)||e.desc||"", title=h?h.n+(h.s||""):e.title;
+      var lines=(e.text||[]).map(function(u){return u.t||"";}).join(" ");
+      var alt=(tile&&a ? a.name+" "+a.desc : "")+(h?" "+h.k+" "+h.cat:"");
+      var from=e.appName||(a?a.name:""), name=fold(title), body=fold(lines);
+      rows.push({e:e,kind:e.kind,title:title,app:from,desc:desc,lines:lines,
+        name:name,key:func||tile?fold(e.id):"",tags:fold(desc+" "+alt),owner:fold(from),body:body,rank:rows.length});
+      if(func)used[e.id]=true;
+    }
+    (extra||[]).forEach(function(x){
+      add({kind:"shortcut",title:x.label,desc:x.hint,open:x.run});
+    });
+    S.entries().forEach(add);
+    if(L.formula && L.formula.all)L.formula.all().forEach(function(n){
+      if(!used[n])add({kind:"function",id:n,title:n,app:"sheet",desc:"Sheets function"});
+    });
+    return rows;
+  }
+  function find(rows,query,type){
+    var q=fold(query), words=q?q.split(" "):[], hits=[];
+    rows.forEach(function(r){
+      if(type && type!==r.kind)return;
+      var score=0, pos=-1;
+      for(var j=0;j<words.length;j++){
+        var w=words[j], t=r.name.indexOf(w), b;
+        if(t>=0)score+=t===0?13:10;
+        else if(r.tags.indexOf(w)>=0)score+=6;
+        else if(r.owner.indexOf(w)>=0 || r.key.indexOf(w)>=0)score+=4;
+        else if((b=r.body.indexOf(w))>=0){ if(pos<0)pos=b;score++; }
+        else return;
+      }
+      if(q){
+        if(q===r.name || q===r.key)score+=500;
+        else if(r.name.indexOf(q)===0)score+=70;
+        else if(r.name.indexOf(q)>0)score+=30;
+        else if(r.tags.indexOf(q)>=0)score+=12;
+        else if(words.length>1 && r.body.indexOf(q)>=0){pos=r.body.indexOf(q);score+=9;}
+      }
+      hits.push({r:r,score:score,pos:pos});
+    });
+    if(q)hits.sort(function(a,b){return b.score-a.score||a.r.rank-b.r.rank;});
+    return hits;
+  }
+  function excerpt(hit){
+    var r=hit.r, useText=hit.pos>=0 || !r.desc, text=useText?r.lines:r.desc;
+    var at=useText && hit.pos>55 ? hit.pos-55:0;
+    if(at){var gap=text.lastIndexOf(" ",at);at=gap>=at-18?gap+1:at;}
+    var length=r.kind==="function"?450:185;
+    return (at?"…":"")+text.slice(at,at+length)+(text.length>at+length?"…":"");
+  }
+  function visit(hit,q){
+    var e=hit.r.e;
+    if(e.kind==="guide" && L.guide && L.guide.has(e.id)){L.guide.open(e.id,q);return;}
+    if(e.kind==="tile" && e.id==="search"){L.search.open("");return;}
+    if(typeof e.open==="function")e.open();
+    else if(e.app && L.apps[e.app])location.hash=e.app;
+  }
+  function directory(hits){
+    var lines=["Lantern "+L.version+"   •   Offline directory","Open Search and type an entry title to find it.",""];
+    hits.forEach(function(x){
+      var r=x.r;
+      if(r.kind==="shortcut")return;
+      lines.push([r.title,r.app,S.kinds[r.kind]||r.kind].filter(Boolean).join("  /  "));
+      if(r.desc)lines.push("  "+r.desc);
+      lines.push("");
+    });
+    return lines.join("\r\n");
+  }
+  Lantern.findTools = {catalog:catalog,find:find,visit:visit,excerpt:excerpt,directory:directory,fold:fold};
+})();
+// MODULE: FIND_TOOLS - END

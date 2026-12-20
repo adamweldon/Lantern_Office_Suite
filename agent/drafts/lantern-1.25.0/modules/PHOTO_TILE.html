@@ -1,0 +1,257 @@
+// MODULE: PHOTO_TILE - START
+// Depends: CORE, SHELL (Lantern.register, Lantern.el, Lantern.store), PHOTO_VIEW, PHOTO_TOOLS, PHOTO_MENUS, PHOTO_PANELS,
+//          PHOTO_FILES; PHOTO_ACTIONS -- feature-detected
+// Exports: Lantern.photo.open(file or {bytes, name}) (other tiles hand a picture over), Lantern.photo.pending;
+//          registers the "photo" app
+// ===========================================================================
+// The Photo tile (1.24.42): a picture editor that does, on this device and
+// with no internet, what Photoshop does as far as Lantern can work it out
+// without a trained model. Menus across the top; the tool's options under
+// them; the tools down the left (with the foreground and background
+// colours: D sets black and white, X swaps them; Q is Quick Mask); the
+// picture in the middle; Layers, History, Histogram, Info, Channels and
+// Actions on the right (below the picture on a phone). Photoshop's keys
+// work: a tool's letter picks it (again: the next tool of its kind), [ and ]
+// change the brush's size, Space held moves the picture, and the menus' Ctrl
+// keys. Nothing leaves the device: a picture opened here is read here.
+(function () {
+  var L = window.Lantern, P = L && L.photo;
+  if (!P || !L.register || !L.el || !P.view || !P.tools || !P.menuBar || !P.panels || !P.files) return;
+  var el = L.el, T = P.tools, D = P.doc, M = P.math;
+  var CSS = ".ph-root{display:flex;flex-direction:column;height:calc(100vh - 70px);min-height:480px}" +
+    ".ph-menubar{display:flex;flex-wrap:wrap;gap:2px;position:relative;border-bottom:1px solid var(--line);padding:2px 0}.ph-mbtn{background:none;border:0;padding:4px 10px;border-radius:6px}.ph-mbtn:hover{background:var(--soft)}" +
+    ".ph-menu{position:absolute;top:100%;z-index:50;background:var(--bg,#fff);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.18);min-width:250px;padding:4px;max-height:75vh;overflow:auto}" +
+    ".ph-mitem{display:flex;justify-content:space-between;width:100%;text-align:left;background:none;border:0;padding:5px 8px;border-radius:5px;position:relative}.ph-mitem:hover{background:var(--soft)}" +
+    ".ph-mkey{margin-left:12px;white-space:nowrap;color:#6b7280;font-size:12px}.ph-msep{height:1px;background:var(--line);margin:4px 0}.ph-sub{position:static;box-shadow:none;margin:2px 0 2px 10px;border-style:dashed}" +
+    ".ph-opts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:4px 2px;font-size:13px;min-height:30px}.ph-opts input[type=range]{width:90px}" +
+    ".ph-main{display:flex;flex:1;min-height:0;gap:6px}.ph-tools{display:grid;grid-template-columns:repeat(2,34px);gap:3px;align-content:start;overflow:auto}" +
+    ".ph-root .ph-tool{width:34px;height:34px;min-width:0;min-height:0;padding:0;font-size:16px;border-radius:7px}.ph-root .ph-eye,.ph-root .ph-sw,.ph-root .ph-hsrc,.ph-root .ph-lbar button,.ph-root .ph-mitem{min-width:0;min-height:0}.ph-tool.on{background:#1e3a8a;color:#fff}" +
+    ".ph-swatch{position:relative;width:70px;height:56px;margin:6px 0;grid-column:1/3}.ph-swatch input{position:absolute;width:34px;height:34px;padding:0;border:2px solid #fff;outline:1px solid #555}" +
+    ".ph-center{flex:1;min-width:0;position:relative;display:flex;flex-direction:column}.ph-view{flex:1;min-height:200px;position:relative;overflow:hidden;border-radius:8px;outline:none}.ph-view canvas{display:block}" +
+    ".ph-side{width:270px;flex:none;overflow:auto;display:flex;flex-direction:column;gap:6px}.ph-panel{border:1px solid var(--line);border-radius:8px;padding:6px;background:var(--soft)}" +
+    ".ph-ptitle{font-weight:600;font-size:13px;margin-bottom:4px;display:flex;gap:6px;align-items:center}.ph-lctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;margin-bottom:4px}" +
+    ".ph-layers{max-height:260px;overflow:auto;background:var(--bg,#fff);border-radius:6px}.ph-lrow{display:flex;align-items:center;gap:5px;padding:3px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px}" +
+    ".ph-lrow.on{background:#dbeafe}.ph-lrow.clip{padding-left:18px}.ph-eye{width:26px;padding:0;background:none;border:0}.ph-thumb{width:32px;height:32px;border:1px solid #9ca3af;flex:none;display:inline-flex;align-items:center;justify-content:center}" +
+    ".ph-thumb.on{outline:2px solid #2563eb}.ph-lname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ph-lbar{display:flex;flex-wrap:wrap;gap:3px;margin-top:4px}.ph-lbar button{padding:2px 7px}" +
+    ".ph-hist{max-height:170px;overflow:auto;background:var(--bg,#fff);border-radius:6px;font-size:13px}.ph-hrow{display:flex;gap:6px;align-items:center;padding:2px 4px;cursor:pointer}.ph-hrow.on{background:#dbeafe}.ph-hrow.undone{color:#9ca3af}" +
+    ".ph-hsrc{background:none;border:0;padding:0 2px}.ph-info{font-size:12px;margin:0;white-space:pre-wrap}.ph-status{font-size:12px;color:#374151;padding:3px 2px;min-height:18px}" +
+    ".ph-dialog{position:absolute;right:10px;top:10px;z-index:40;background:var(--bg,#fff);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.25);width:370px;max-width:calc(100% - 20px);max-height:calc(100% - 20px);overflow:auto;padding:10px}" +
+    ".ph-dtitle{font-weight:700;margin-bottom:6px}.ph-drow{display:flex;align-items:center;gap:6px;margin:5px 0;font-size:13px;flex-wrap:wrap}.ph-drow>span:first-child{min-width:110px}.ph-drow input[type=range]{flex:1;min-width:90px}" +
+    ".ph-dfoot{display:flex;gap:8px;align-items:center;margin-top:10px}.ph-note{font-size:12px;margin:4px 0}" +
+    ".ph-typebox{position:absolute;z-index:30;background:rgba(255,255,255,.6);border:1px dashed #2563eb;resize:none;padding:0;line-height:1.2;overflow:hidden}" +
+    ".ph-start{max-width:760px;margin:0 auto;padding:10px}.ph-drop{border:2px dashed var(--line);border-radius:12px;padding:24px;text-align:center;margin:12px 0}" +
+    ".ph-print{display:none}@media print{body.ph-printing>*{display:none!important}body.ph-printing>.ph-print{display:block!important}.ph-print img{max-width:100%}}" +
+    "@media (max-height:900px) and (min-width:821px){.ph-tools{grid-template-columns:repeat(3,30px)}.ph-root .ph-tool{width:30px;height:30px;font-size:15px}.ph-swatch{grid-column:1/4}}" +
+    ".ph-modal{position:absolute;inset:0;z-index:39;background:rgba(0,0,0,.04);cursor:not-allowed}" +
+    "@media (max-width:820px){.ph-root{height:auto}.ph-main{flex-direction:column}.ph-tools{grid-template-columns:repeat(auto-fill,34px);grid-auto-flow:row}.ph-swatch{grid-column:auto}.ph-view{height:60vh;flex:none}.ph-side{width:auto}}";
+  function style() { if (document.getElementById("ph-style")) return; var st = document.createElement("style"); st.id = "ph-style"; st.textContent = CSS; document.head.appendChild(st); }
+  var S = { opening: 0, d: null, root: null, view: null, tool: "move", prevTool: "move", panels: [], stat: null, lastIn: {}, opts: (L.store && L.store.get("photo.opts", {})) || {} };
+  var api = {
+    get d() { return S.d; }, get view() { return S.view; }, get prevTool() { return S.prevTool; },
+    opts: function (id) { var t = T.byId[id], o = {}; (t && t.opts || []).forEach(function (f) { o[f.key] = f.def; }); var s = S.opts[id] || {}; for (var k in s) o[k] = s[k]; return o; },
+    setOpt: function (id, k, v) { S.opts[id] = S.opts[id] || {}; S.opts[id][k] = v; if (L.store) L.store.set("photo.opts", S.opts); },
+    status: function (t) { if (S.stat) S.stat.textContent = t || ""; },
+    exec: function (n, p) {
+      if (n !== "transform" && api.busy()) return null;
+      try {
+        var r, d = S.d;
+        // Define Pattern used to be a temporary tool setting. It is part of a saved project.
+        if (n === "definePattern" && d) {
+          var before = d.pattern;
+          D.run(d, "Define Pattern", function () {
+            P.ops.exec(d, n, p || {});
+            if (before === d.pattern) return false;
+            d.layers.forEach(function (l) { l.ver++; });
+            r = true;
+          });
+        } else r = P.ops.exec(d, n, p || {});
+        after();
+        if (d && d.notes && d.notes.length) api.status(d.notes.splice(0).join("; "));
+        return r;
+      } catch (e) { api.status(e.message); after(); return null; }
+    },
+    refresh: function () { after(); },
+    showOpts: function () { paintOpts(); },
+    setTool: function (id) { if (!T.byId[id]) return; if (T.byId[id].key) S.lastIn[T.byId[id].key] = id; if (S.tool !== id && id === "transform") S.prevTool = S.tool; S.tool = id; if (S.view) S.view.setTool(T.byId[id]); paintTools(); paintOpts(); },
+    dialogHost: function () { return S.dlg || S.startDlg; }, dialogClosed: function () { after(); },
+    boxOpen: function () { var h = S.dlg || S.startDlg; return !!(h && h.querySelector(".ph-dialog")); },
+    // a box open or a Free Transform under way holds the picture: anything else asked for says so and does nothing
+    busy: function () {
+      var h = S.dlg || S.startDlg, box = h && h.querySelector(".ph-dialog");
+      if (box) { api.status("finish the \u201c" + ((box.querySelector(".ph-dtitle") || {}).textContent || "open") + "\u201d box first: OK or Cancel"); box.style.outline = "3px solid #2563eb"; setTimeout(function () { box.style.outline = ""; }, 400); return true; }
+      if (S.tool === "transform" && T.byId.transform && T.byId.transform.active && T.byId.transform.active()) { api.status("Free Transform is under way: Enter applies it, Esc leaves it"); return true; }
+      return false;
+    },
+    hover: function (pt) { if (S.info) S.info.show(pt); },
+    zoomed: function (z) { if (S.zl) S.zl.textContent = Math.round(z * 100) + "%"; },
+    pickFile: function (place) { S.place = place; S.fileIn.click(); },
+    pickFiles: function (cb) { var inp = el("input", { type: "file", multiple: "multiple", accept: "image/*,.psd,.tif,.tiff", style: "display:none" }); inp.onchange = function () { var f = Array.prototype.slice.call(inp.files || []); inp.remove(); if (f.length) cb(f); }; document.body.appendChild(inp); inp.click(); },
+    // File > Automate > Merge Exposures: the shots opened, each as it looks, fused into a new picture
+    mergeExposures: function (files) {
+      if (files.length < 2) { api.status("choose two or more shots of the same scene, taken lighter and darker"); return; }
+      api.status("merging " + files.length + " shots\u2026");
+      var job = ++S.opening;
+      Promise.all(files.map(function (f) { return P.files.open(f); })).then(function (docs) {
+        if (job !== S.opening || api.busy()) return;
+        var w = docs[0].w, h = docs[0].h;
+        if (docs.some(function (x) { return x.w !== w || x.h !== h; })) throw new Error("the shots are not all the same size: they must be of one scene, from one camera");
+        var out = P.fuse(docs.map(function (x) { return M.pixels(P.compose.all(x)); })), cv = P.files.canvasOfRGBA(w, h, out.data);
+        var merged = D.fromCanvas(cv, "Merged exposures");
+        merged.saved = merged.hist[0].saved = false;
+        if (!api.openDoc(merged)) return;
+        api.status("Merged " + files.length + " shots (they are not moved into line: a tripod's shots merge best)");
+      }).catch(function (e) { api.status(e.message); });
+    },
+    openDoc: function (d) {
+      var old = S.d;
+      if (old && (old.open || !old.saved) && !window.confirm("Discard unsaved changes to " + old.name + "? Cancel to keep editing or save a project first.")) {
+        api.status("Kept the current picture."); return false;
+      }
+      S.opening++; S.d = d;
+      D.on(d, function () { if (S.d === d && S.view) S.view.render(); });
+      try { build(); }
+      catch (e) { S.d = old; build(); throw e; }
+      return true;
+    },
+    paste: function (inPlace) {
+      if (navigator.clipboard && navigator.clipboard.read) navigator.clipboard.read().then(function (items) {
+        var it = items.filter(function (x) { return x.types.some(function (t) { return /^image\x2F/.test(t); }); })[0];
+        if (!it) throw new Error("none");
+        return it.getType(it.types.filter(function (t) { return /^image\x2F/.test(t); })[0]).then(function (b) { return b.arrayBuffer(); }).then(function (buf) { return P.files.open({ bytes: new Uint8Array(buf), name: "Pasted" }); }).then(function (d2) { api.exec("paste", { canvas: d2.layers[0].cv }); });
+      }).catch(function () { api.exec("paste", { inPlace: inPlace }); });
+      else api.exec("paste", { inPlace: inPlace });
+    },
+    print: function () {
+      var cv = P.compose.all(S.d), box = el("div", { "class": "ph-print" }, [el("img", { src: cv.toDataURL("image/png"), alt: S.d.name })]);
+      document.body.appendChild(box); document.body.classList.add("ph-printing");
+      setTimeout(function () { window.print(); setTimeout(function () { document.body.classList.remove("ph-printing"); box.remove(); }, 500); }, 100);
+    },
+    quickMask: function () { var d = S.d; d.quickMask = !d.quickMask; if (d.quickMask && !d.sel) { var all = new Uint8Array(d.w * d.h); all.fill(255); D.setSel(d, all); }   /* nothing selected is everything selected: no red, black paint takes away */ api.status(d.quickMask ? "Quick Mask: paint white to select, black to unselect; Q again to finish" : ""); paintTools(); S.view.render(); }
+  };
+  P.api = api;
+  function after() { if (!S.d || !S.root) return; S.panels.forEach(function (p) { try { p.update(); } catch (e) { /* a panel's trouble stays its own */ } }); paintTools(); if (S.view) S.view.render(); if (S.title) S.title.textContent = S.d.name + " \u2014 " + S.d.w + " \u00d7 " + S.d.h + (S.d.saved ? "" : " *"); }
+  function paintTools() {
+    if (!S.toolsEl) return;
+    Array.prototype.forEach.call(S.toolsEl.querySelectorAll(".ph-tool"), function (b) { b.classList.toggle("on", b.getAttribute("data-id") === S.tool); });
+    if (S.fgIn && S.d) { S.fgIn.value = M.hex(S.d.fg); S.bgIn.value = M.hex(S.d.bg); }
+    if (S.qmB && S.d) S.qmB.classList.toggle("on", !!S.d.quickMask);
+  }
+  function paintOpts() {
+    if (!S.optsEl) return; var t = T.byId[S.tool]; S.optsEl.innerHTML = "";
+    S.optsEl.appendChild(el("strong", { text: t ? t.name : "" }));
+    var o = api.opts(S.tool);
+    (t && t.opts || []).forEach(function (f) {
+      var inp;
+      if (f.type === "select") { inp = el("select", { "aria-label": f.label || f.key }, f.options.map(function (v) { var op = el("option", { value: v, text: String(v).replace(/-/g, " ") }); if (String(o[f.key]) === String(v)) op.selected = true; return op; })); inp.onchange = function () { api.setOpt(S.tool, f.key, inp.value); if (t.optChange) t.optChange(api, api.opts(S.tool)); }; }
+      else if (f.type === "check") { inp = el("input", { type: "checkbox" }); inp.checked = !!o[f.key]; inp.onchange = function () { api.setOpt(S.tool, f.key, inp.checked); }; }
+      else if (f.type === "range") {
+        var n = el("input", { type: "number", min: f.min, max: f.max, value: o[f.key], style: "width:58px" }); inp = el("input", { type: "range", min: f.min, max: f.max, value: o[f.key] });
+        inp.oninput = function () { n.value = inp.value; api.setOpt(S.tool, f.key, +inp.value); }; n.onchange = function () { inp.value = n.value; api.setOpt(S.tool, f.key, +n.value); };
+        S.optsEl.appendChild(el("label", {}, [el("span", { text: f.label + " " }), inp, n])); return;
+      } else { inp = el("input", { type: "number", min: f.min, max: f.max, step: f.step || "any", value: o[f.key], style: "width:62px" }); inp.onchange = function () { api.setOpt(S.tool, f.key, +inp.value); if (t.optChange) t.optChange(api, api.opts(S.tool)); }; }
+      S.optsEl.appendChild(el("label", {}, [el("span", { text: f.label ? f.label + " " : "" }), inp]));
+    });
+    if (t && t.tip) S.optsEl.appendChild(el("span", { "class": "muted", text: t.tip, style: "font-size:12px" }));
+  }
+  function build() {
+    var r = S.root; r.innerHTML = "";
+    var fileIn = el("input", { type: "file", accept: "image/*,.lphoto,.psd,.psb,.tif,.tiff,.svg", style: "display:none" });
+    fileIn.onchange = function () { var f = fileIn.files && fileIn.files[0]; fileIn.value = ""; if (f) openFile(f, S.place); };
+    S.fileIn = fileIn; r.appendChild(fileIn);
+    if (!S.d) {
+      var start = el("div", { "class": "ph-start" }, [el("h2", { text: "Photo" }), el("p", { "class": "muted", text: "Edit photos and pictures on this device, with no internet: layers and masks, selections, retouching, colour and light, filters, words and shapes, and Photoshop's own files (.psd) with their layers. Nothing you open leaves this device." })]);
+      var drop = el("div", { "class": "ph-drop" }, [el("button", { "class": "primary", text: "Open a picture or project", onclick: function () { api.pickFile(false); } }), el("span", { text: "  " }), el("button", { text: "New\u2026", onclick: function () { newQuick(); } }),
+        el("div", { "class": "muted", style: "margin-top:8px", text: "or drop a .lphoto project or picture here (JPEG, PNG, GIF, WebP, TIFF, PSD, BMP, SVG), or paste one (Ctrl+V)" })]);
+      drop.addEventListener("dragover", function (e) { e.preventDefault(); }); drop.addEventListener("drop", function (e) { e.preventDefault(); });   /* (opened by the tile-wide drop, once) */
+      start.appendChild(drop); S.stat = el("div", { "class": "ph-status", "aria-live": "polite" }); start.appendChild(S.stat);
+      S.startDlg = el("div", { style: "position:relative;min-height:0" }); start.appendChild(S.startDlg); r.appendChild(start); return;
+    }
+    S.title = el("span", { "class": "muted", style: "font-size:12px;margin-left:auto;padding:4px 8px" });
+    var mb = P.menuBar(api); mb.appendChild(S.title); r.appendChild(mb);
+    S.optsEl = el("div", { "class": "ph-opts" }); r.appendChild(S.optsEl);
+    var main = el("div", { "class": "ph-main" }); r.appendChild(main);
+    S.toolsEl = el("div", { "class": "ph-tools", role: "toolbar", "aria-label": "Tools" });
+    T.list.filter(function (t) { return !t.hidden; }).forEach(function (t) { S.toolsEl.appendChild(el("button", { "class": "ph-tool", "data-id": t.id, text: t.icon, title: t.name + (t.key ? " (" + t.key + ")" : "") + (t.tip ? " \u2014 " + t.tip : ""), "aria-label": t.name, onclick: function () { api.setTool(t.id); } })); });
+    S.fgIn = el("input", { type: "color", title: "Foreground colour", "aria-label": "Foreground colour", style: "left:0;top:0;z-index:2" }); S.bgIn = el("input", { type: "color", title: "Background colour", "aria-label": "Background colour", style: "left:24px;top:20px" });
+    S.fgIn.oninput = function () { S.d.fg = M.rgbOfHex(S.fgIn.value); }; S.bgIn.oninput = function () { S.d.bg = M.rgbOfHex(S.bgIn.value); };
+    S.toolsEl.appendChild(el("div", { "class": "ph-swatch" }, [S.fgIn, S.bgIn]));
+    S.toolsEl.appendChild(el("button", { "class": "ph-tool", text: "\u21c4", title: "Swap colours (X)", onclick: function () { var t = S.d.fg; S.d.fg = S.d.bg; S.d.bg = t; paintTools(); } }));
+    S.toolsEl.appendChild(el("button", { "class": "ph-tool", text: "\u25a3", title: "Black and white (D)", onclick: function () { S.d.fg = [0, 0, 0]; S.d.bg = [255, 255, 255]; paintTools(); } }));
+    S.qmB = el("button", { "class": "ph-tool", text: "\u25ce", title: "Quick Mask (Q): paint the selection", onclick: function () { api.quickMask(); } }); S.toolsEl.appendChild(S.qmB);
+    main.appendChild(S.toolsEl);
+    var center = el("div", { "class": "ph-center" }); main.appendChild(center);
+    S.view = P.view(center, S.d, api);
+    S.dlg = el("div"); S.view.el.appendChild(S.dlg);
+    S.zl = el("span", { text: "100%" }); S.stat = el("span", { "aria-live": "polite" });
+    center.appendChild(el("div", { "class": "ph-status" }, [S.zl, el("span", { text: "  " }), S.stat]));
+    var side = el("div", { "class": "ph-side" }); main.appendChild(side);
+    var lay = P.panels.layers(api), his = P.panels.history(api), hg = P.panels.histogram(api); S.info = P.panels.info(api);
+    S.panels = [lay, his, hg, S.info, P.panels.channels(api)].concat(P.panels.swatches ? [P.panels.swatches(api)] : []).concat(P.actions ? [P.actions.panel(api)] : []);
+    S.panels.forEach(function (p, i) { side.appendChild(i < 2 ? p.el : el("details", i === 3 ? { open: "open" } : {}, [el("summary", { text: (p.el.querySelector(".ph-ptitle").firstChild || {}).textContent || p.el.querySelector(".ph-ptitle").textContent }), p.el])); });
+    api.setTool(T.byId[S.tool] && !T.byId[S.tool].hidden ? S.tool : "move");
+    setTimeout(function () { S.view.fit(); api.zoomed(S.view.zoom); after(); }, 0);
+    if (S.d.notes && S.d.notes.length) api.status(S.d.notes.splice(0).join("; "));
+  }
+  function newQuick() { var m = P.menus(api)[0][1][0]; m.run(); }
+  // a picture dropped anywhere on the tile: opened, or placed as a layer on the picture open (as Photoshop places one); never left to
+  // the browser, which would open the file in place of Lantern and lose the work
+  function dropped(e) {
+    if (!S.root || !document.contains(S.root) || document.body.getAttribute("data-app") !== "photo") return;
+    var dt = e.dataTransfer; if (!dt || Array.prototype.indexOf.call(dt.types || [], "Files") < 0) return;
+    e.preventDefault();
+    if (e.type === "drop" && dt.files && dt.files[0]) { if (api.boxOpen()) { api.status("finish the open box first (OK or Cancel)"); return; } openFile(dt.files[0], !!S.d); }
+  }
+  document.addEventListener("dragover", dropped); document.addEventListener("drop", dropped);
+  function openFile(f, place, pasted) {
+    var job = ++S.opening;
+    api.status("opening " + (f.name || "") + "\u2026");
+    P.files.open(f).then(function (d) {
+      if (job !== S.opening || api.busy()) return;
+      if (pasted) d.saved = d.hist[0].saved = false;
+      if (place && S.d) { var cv = P.compose.all(d), s = Math.min(1, S.d.w / cv.width, S.d.h / cv.height); if (s < 1) { var c2 = M.canvas(cv.width * s, cv.height * s); M.ctx(c2).drawImage(cv, 0, 0, c2.width, c2.height); cv = c2; } api.exec("place", { canvas: cv, name: d.name }); return; }
+      api.openDoc(d);
+    }).catch(function (e) { if (job === S.opening) api.status(e.message); });
+  }
+  P.open = function (f) { if (S.root && document.contains(S.root)) openFile(f); else P.pending = f; };
+  document.addEventListener("keydown", function (e) {
+    if (!S.root || !document.contains(S.root) || document.body.getAttribute("data-app") !== "photo") return;
+    // only a field being typed in keeps the keys (a ticked box, a slider or a chosen list item gives them back to the picture)
+    var tg = e.target, ty = tg && tg.tagName === "INPUT" ? (tg.type || "text").toLowerCase() : "", typing = tg && (tg.tagName === "TEXTAREA" || tg.isContentEditable || (tg.tagName === "INPUT" && /^(text|number|search|email|url|password|tel)$/.test(ty)));
+    if (typing) { if (e.key === "Enter" && tg.tagName === "INPUT" && !(tg.closest && tg.closest(".ph-dialog"))) tg.blur(); return; }
+    if (tg && tg.tagName === "SELECT" && /^(Arrow|Page|Home|End)/.test(e.key)) return;
+    if (e.key === "Escape" && document.querySelector(".ph-menu")) { if (P.closeMenus) P.closeMenus(); e.preventDefault(); return; }
+    if (api.boxOpen && api.boxOpen()) { var hb = S.dlg || S.startDlg, cb = hb && hb.querySelector(".ph-dialog .ph-dfoot button:not(.primary)"); if (e.key === "Escape" && cb) cb.click(); var okb = hb && hb.querySelector(".ph-dialog .ph-dfoot button.primary"); if (e.key === "Enter" && okb) { e.preventDefault(); okb.click(); } return; }
+    if (!S.d) { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") { e.preventDefault(); api.pickFile(false); } return; }
+    if (e.key === " " && S.view) { S.view.spaceDown = true; e.preventDefault(); return; }
+    var t = T.byId[S.tool];
+    if (t && t.onKey && t.onKey(e.key, e, api)) { e.preventDefault(); return; }
+    if (S.d.open && e.key !== "Shift" && e.key !== "Alt" && e.key !== "Control") { e.preventDefault(); return; }   // a stroke or drag under way: no command till the button is let go
+    if (P.shortcut(api, e)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var k = e.key.toUpperCase();
+    if (k === "X") { var c = S.d.fg; S.d.fg = S.d.bg; S.d.bg = c; paintTools(); return; }
+    if (k === "D") { S.d.fg = [0, 0, 0]; S.d.bg = [255, 255, 255]; paintTools(); return; }
+    if (e.key === "[" || e.key === "]") { var o = api.opts(S.tool); if (o.size != null) { var s = Math.max(1, Math.round(o.size * (e.key === "]" ? 1.2 : 1 / 1.2) + (e.key === "]" ? 1 : -1))); api.setOpt(S.tool, "size", s); paintOpts(); S.view.render(); } return; }
+    // a stroke or drag under way keeps its tool until the button is let go; Shift+letter moves along the letter's group (as Photoshop)
+    var nt = e.shiftKey ? T.byKey(k, t) : (t && t.key === k ? t : (S.lastIn[k] && T.byId[S.lastIn[k]]) || T.byKey(k, null)); if (nt) { api.setTool(nt.id); e.preventDefault(); }
+  });
+  document.addEventListener("keyup", function (e) { if (e.key === " " && S.view) S.view.spaceDown = false; });
+  window.addEventListener("beforeunload", function (e) { if (S.d && (!S.d.saved || S.d.open)) { e.preventDefault(); e.returnValue = ""; } });
+  document.addEventListener("paste", function (e) {
+    if (!S.root || !document.contains(S.root) || document.body.getAttribute("data-app") !== "photo") return;
+    var f = e.clipboardData && Array.prototype.filter.call(e.clipboardData.files || [], function (x) { return /^image\x2F/.test(x.type); })[0];
+    if (!f) return; e.preventDefault();
+    if (!S.d) { openFile(f, false, true); return; }
+    var target = S.d;
+    P.files.open(f).then(function (d2) { if (S.d === target) api.exec("paste", { canvas: P.compose.all(d2) }); }).catch(function (err) { api.status(err.message); });
+  });
+  function mount(ws) {
+    style();
+    S.root = el("div", { "class": "ph-root" }); ws.appendChild(S.root);
+    S.root.addEventListener("change", function (e) { var x = e.target; if (x && !(x.closest && x.closest(".ph-dialog")) && (x.tagName === "SELECT" || (x.tagName === "INPUT" && /^(checkbox|radio|range|color)$/.test(x.type)))) setTimeout(function () { x.blur(); }, 0); });
+    build();
+    if (P.pending) { var f = P.pending; P.pending = null; openFile(f); }
+  }
+  L.register("photo", { name: "Photo", glyph: "\u25a8", color: "#7c3aed", desc: "Edit photos and pictures: layers, masks, retouching, filters, PSD", mount: mount });
+})();
+// MODULE: PHOTO_TILE - END

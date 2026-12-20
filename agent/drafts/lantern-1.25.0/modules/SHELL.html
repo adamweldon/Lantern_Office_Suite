@@ -1,0 +1,145 @@
+// MODULE: SHELL - START
+// Depends: CORE, STORAGE, STYLES, LOCALE, HOME_DESK, HOME_STYLE, HOME_ICONS
+// Exports: Lantern.register, Lantern.shell, Lantern.confirmDel
+// ===========================================================================
+// The shell owns: header bar, hash routing (#writer, #sheet...), and the
+// home screen. Apps own everything inside the workspace element they get.
+Lantern.register = function (id, spec) {
+  Lantern.apps[id] = spec; // {name, glyph, color, desc, mount(workspace)}
+  Lantern.order.push(id);
+};
+
+Lantern.confirmDel = function (what) {
+  return window.confirm(Lantern.t("ui.confirmDelete", "Delete") + " " + what + "? " +
+    Lantern.t("ui.cannotUndo", "This cannot be undone."));
+};
+
+Lantern.shell = (function () {
+  var root, bar, title, workspace, helpBtn, current = null;
+
+  function goHome() { if(Lantern.desk) Lantern.desk.reset(); location.hash = ""; }
+
+  function renderBar() {
+    helpBtn = Lantern.el("button", {
+      "class": "helpbtn", text: "?", style: "display:none",
+      "aria-label": "Help and tutorial for this app",
+      onclick: function () { if (current && Lantern.guide) Lantern.guide.open(current); }
+    });
+    bar = Lantern.el("header", { "class": "bar" }, [
+      Lantern.el("span", { "class": "mark", "aria-hidden": "true" }, [Lantern.desk ? Lantern.deskIcon("lamp") : null]),
+      title = Lantern.el("h1", { text: "Lantern Office" }),
+      helpBtn,
+      Lantern.el("button", { "class": Lantern.desk ? "ld-back" : "", text: Lantern.t("ui.home", "Home"), onclick: goHome, "aria-label": "Back to home screen" })
+    ]);
+    root.appendChild(bar);
+  }
+
+  function renderHome() {
+    document.body.setAttribute("data-app", "");
+    title.textContent = Lantern.desk ? "Lantern" : "Lantern Office";
+    workspace.innerHTML = "";
+    var tiles = [];
+    if (!Lantern.desk) for (var i = 0; i < Lantern.order.length; i++) {
+      (function (id) {
+        var a = Lantern.apps[id];
+        tiles.push(Lantern.el("button", {
+          "class": "tile", style: "--tc:" + a.color,
+          onclick: function () { location.hash = id; }
+        }, [
+          Lantern.el("div", { "class": "glyph", text: a.glyph, "aria-hidden": "true" }),
+          Lantern.el("div", { "class": "name", text: Lantern.t("app." + id + ".name", a.name) }),
+          Lantern.el("div", { "class": "desc", text: Lantern.t("app." + id + ".desc", a.desc) })
+        ]));
+      })(Lantern.order[i]);
+    }
+    // Language switcher (only shown if more than one language is available).
+    var langRow = null;
+    if (window.Lantern.i18n && Lantern.i18n.langs().length > 1) {
+      var sel = Lantern.el("select", { "aria-label": Lantern.t("ui.language", "Language") });
+      Lantern.i18n.langs().forEach(function (code) {
+        var o = Lantern.el("option", { value: code, text: Lantern.i18n.meta[code] || code });
+        if (code === Lantern.i18n.get()) o.setAttribute("selected", "selected");
+        sel.appendChild(o);
+      });
+      sel.addEventListener("change", function () { Lantern.i18n.set(sel.value);
+        if (!Lantern.store.persistent || (Lantern.store.pending && Lantern.store.pending().length)) {
+          document.documentElement.lang=Lantern.i18n.get(); route(); return;
+        }
+        location.reload(); });
+      langRow = Lantern.el("div", { "class": "langrow" }, [
+        Lantern.el("span", { text: Lantern.t("ui.language", "Language") + ":" }), sel
+      ]);
+    }
+    var share = Lantern.el("div", { "class": "sharebox", html:
+        Lantern.t("home.share", "<b>Share it forward:</b> this whole suite is one file. Copy it to a USB stick, SD card, or send it over Bluetooth. It belongs to everyone.") +
+        (Lantern.store.persistent ? "" :
+         "<br><b class='danger'>" + Lantern.t("home.storageBlocked", "Note: this browser is blocking storage, so work will not be saved after closing.") + "</b>")
+      });
+    if (Lantern.desk) {
+      Lantern.desk.mount(workspace, bar, langRow, share);
+      return;
+    }
+    var home = Lantern.el("div", { "class": "home" }, [
+      langRow,
+      Lantern.el("div", { "class": "hero" }, [
+        Lantern.el("h2", { text: Lantern.t("home.title", "Free tools that work anywhere.") }),
+        Lantern.el("p", { text: Lantern.t("home.sub", "One file, no internet, no account, no cost. Your work stays on this device.") })
+      ]),
+      Lantern.el("div", { "class": "tiles" }, tiles),
+      share
+    ]);
+    workspace.appendChild(home);
+  }
+
+  function route() {
+    if (Lantern.desk) Lantern.desk.leave();
+    var id = location.hash.replace("#", "");
+    if (current && Lantern.apps[current] && Lantern.apps[current].unmount) {
+      try { Lantern.apps[current].unmount(); } catch (e) {}
+    }
+    current = null;
+    if (id && Object.prototype.hasOwnProperty.call(Lantern.apps,id) && Lantern.apps[id]) {
+      current = id;
+      var a = Lantern.apps[id];
+      document.body.setAttribute("data-app", id);
+      title.textContent = Lantern.t("app." + id + ".name", a.name);
+      workspace.innerHTML = "";
+      a.mount(workspace);
+      if(Lantern.guide && Lantern.guide.lessonLinks)Lantern.guide.lessonLinks(workspace);
+      window.scrollTo(0, 0);
+    } else {
+      renderHome();
+      window.scrollTo(0,0);
+    }
+    // GUIDE is optional (guarded) so the shell still boots without it.
+    helpBtn.style.display =
+      (current && window.Lantern.guide && Lantern.guide.has(current)) ? "" : "none";
+  }
+
+  function start() {
+    Lantern.injectStyles();
+    if (Lantern.deskStyle) Lantern.deskStyle();
+    if (Lantern.i18n) document.documentElement.lang=Lantern.i18n.get();
+    root = document.body;
+    renderBar();
+    workspace = Lantern.el("main", {});
+    root.appendChild(workspace);
+    window.addEventListener("hashchange", route);
+    // Esc closes the dialog on top, in every app (Writer's Stats and
+    // History, Slides' Notes and Theme ... ignored it, 1.16.0). A dialog
+    // that handles Esc itself calls preventDefault first.
+    window.addEventListener("keydown", function (e) {
+      if ((e.key !== "Escape" && e.keyCode !== 27) || e.defaultPrevented) return;
+      var ovs = document.querySelectorAll(".guide-overlay");
+      if (!ovs.length) return;
+      var top = ovs[ovs.length - 1];
+      if(top.lanternClose)top.lanternClose();
+      else if (top.parentNode) top.parentNode.removeChild(top);
+      e.preventDefault();
+    });
+    route();
+  }
+  return { start: start };
+})();
+// ===========================================================================
+// MODULE: SHELL - END

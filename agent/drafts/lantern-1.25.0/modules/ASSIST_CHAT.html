@@ -1,0 +1,823 @@
+// MODULE: ASSIST_CHAT - START
+// Depends: CORE, STORAGE, SHELL, ASSIST_CORE, MOD_FORGE, ASSIST_CHAT_STATE, ASSIST_CHAT_KIND, ASSIST_CHAT_SYSTEM, ASSIST_CHAT_HISTORY, ASSIST_CHAT_VIEW
+// Exports: Lantern.CHAT (buildSystem, parseProposals, trimHistory, turn,
+//          converse, askSearch, toolText, forgetPictures), registers "chat"
+//          app; reads the hooks Lantern.chatSystem, chatAbout, chatContext,
+//          chatCommands, chatPictures and chatNoBlock (see the header, rule 10)
+// ===========================================================================
+// The inverted flow: the person talks to the model, and the model drives
+// Lantern. Each model turn may contain = lines (run here on the real engine,
+// results fed back automatically as TOOL RESULTS for up to three rounds),
+// one ANSWER: line, one NEED: question, or a PROPOSE MODULE block -- which is
+// NEVER applied directly: it is staged into the Forge gate for review. The
+// model proposes; Lantern verifies; the person stays in charge of persisting.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.CHAT || !L.CHAT._) return;
+  var A = Lantern.assist, F = Lantern.forge;
+  var C = window.Lantern.CHAT, P = C._;
+  function el(t, a, k) { return Lantern.el(t, a, k); }
+  // (1.24.50) Lantern.CHAT and what the turn shares are made by ASSIST_CHAT_STATE; the kinds, the instructions, the
+  // history sent and the bubbles are in ASSIST_CHAT_KIND, _SYSTEM, _HISTORY and _VIEW. The turn, the conversation, the
+  // call and the page stay here; without the instructions or the history there is no turn to take.
+  var ASSIST_CHAT_ready = !!(C.buildSystem && C.trimHistory && C.parseProposals && C.toolText);
+  // askSearch(msgs, q) -> the AI's own search words for a question that
+  // leans on the conversation ("Is this how you work?", "How are they
+  // trained?"): it knows what "this" and "they" are, a keyword search does
+  // not (a 35B transcript, 1.9.5: "work" found a song and "Women's work").
+  // "none" when it says the question is not about the world.
+  C.askSearch = async function (msgs, q, call) {
+    var ask = msgs.concat([{ role: "user", content: q + "\n\n(Lantern: before you answer, reply with ONLY one line: LOOKUP: <2 to 5 search words " +
+      "for the encyclopedia topic of this question, using the conversation for what words like this, it or they mean>. " +
+      "If the question is about you, Lantern or this conversation rather than about the world, reply: LOOKUP: none)" }]);
+    var r = "";
+    ask.asked = msgs.asked; ask.askedText = msgs.askedText; ask.askedFrom = msgs.askedFrom;
+    try { r = await call(C.trimHistory(ask), { max_tokens: 40 }); } catch (e) { return ""; }
+    var m = /LOOKUP:\s*([^\n]+)/i.exec(String(r || ""));
+    if (!m) return "";
+    var w = m[1].replace(/[\x22\x27\u201c\u201d*]/g, "").replace(/^\s+|\s+$/g, "");
+    return /^(none|n\/a|nothing)\b/i.test(w) ? "none" : w;
+  };
+  // turn(msgs, q, ui, opts) -> Promise<record>: one question in a
+  // conversation, from the library's reading to the checked answer. ui shows
+  // it (Chat) or is silent (the bench, C.converse); msgs is the history.
+  // record = {q, final, answer, declined, value, searches: [{query, how}],
+  //   self, noLibrary, contextual, carried, sources, backed, quotesOk,
+  //   stillDoubt, notes, rounds, made}
+  if (ASSIST_CHAT_ready) C.turn = async function (msgs, q, ui, opts) {
+    opts = opts || {};
+    var call = opts.call || function (m, o) { return C.callChat(null, null, m, o); };
+    P.st.puzzleOff = !!opts.noPuzzle;
+    var rec = { q: q, final: "", answer: null, declined: false, value: null, searches: [], self: false, noLibrary: false, contextual: false, pointed: null, puzzles: [],
+      carried: false, sources: null, backed: 0, quotesOk: null, stillDoubt: null, notes: [], rounds: 0, made: null };
+    function note(text, cls) { rec.notes.push(text); if (ui.note) ui.note(text, cls || "muted"); }
+    function show(fn) { if (ui.node) ui.node(fn); }
+    var seen = msgs.seen = msgs.seen || [];
+    var history = msgs.some(function (m) { return m.role === "user"; });
+    var hints = A.match(q), i;
+    var content = q;
+    // Recipe hints only help a calculation: a question with numbers that is
+    // not asking Lantern to make something. (A unit-conversion hint on every
+    // message leaked into a 35B answer about how it reasons.)
+    if (!/\d/.test(q) || (window.Lantern.aiAct && window.Lantern.aiAct.relevant(q).length)) hints = [];
+    if (hints.length) {
+      var hl = [];
+      for (i = 0; i < hints.length && i < 3; i++) hl.push(hints[i].ask + " -> " + hints[i].compose);
+      content += "\n\n[Recipe hints]\n" + hl.join("\n");
+    }
+    // (1.24.6) ... and a change of unit the question calls for, when no
+    // recipe does it already (Lantern.aiUnitNote -- AI_UNITS): a sum only,
+    // as for the hints
+    var unitNote = !hints.length && /\d/.test(q) && window.Lantern.aiUnitNote && !(window.Lantern.aiAct && window.Lantern.aiAct.relevant(q).length) ? window.Lantern.aiUnitNote(q) : "";
+    if (unitNote) content += "\n\n(Lantern: " + unitNote + ")";
+    var lastValue = null, questioned = false, stillDoubt = null, looked = false, sources = null, detail = false, nudged = false, showed = false, steered = false, pointed = false, madeShown = null, blockAsked = false, restHeld = null,
+      puzzleRuns = 0, pzFixed = false, puzzled = false, helped = false, cmdRuns = 0, canMore = false, pzSelf = false, needHelped = false, lastSteps = null, docAsked = false,
+      needLooked = "", moreLk = null;
+    // (1.24.30) a question asking for several things Lantern makes (AI_PARTS): made one at a time
+    var PARTS = window.Lantern.aiParts, askParts = null;
+    try { askParts = PARTS && PARTS.split && !opts.noParts ? PARTS.split(q) : null; } catch (e) { askParts = null; }
+    if (askParts) rec.parts = askParts.map(function (p) { return { text: p.text, kind: p.kind }; });
+    P.st.prevQ = history ? P.st.currentQ : "";
+    P.st.currentQ = q;
+    rec.self = A.aboutSelf(q); rec.noLibrary = A.noLibrary(q); rec.contextual = A.dependsOnContext(q, history);
+    var ownWords = rec.self || rec.noLibrary;
+    // Pictures the person gave Chat (Lantern.chatPictures -- CHAT_PICTURES:
+    // pasted, dropped or picked). A provider returns them only when the AI
+    // in use can see; otherwise it hands them to Text Reader itself, whose
+    // document passages then arrive below like any document (1.11.0).
+    var pics = [], PIC = window.Lantern.chatPictures || [];
+    for (i = 0; i < PIC.length && !opts.headless; i++) {
+      var got = null;
+      try { got = await PIC[i].take(q); } catch (e) { got = null; }
+      if (got && got.length) pics = pics.concat(got);
+    }
+    // Questions about what Lantern has -- its tiles, lessons, tools,
+    // commands (Lantern.chatAbout -- SUITE_CHAT): Lantern sends its real
+    // catalog, read from its modules, instead of letting the AI guess
+    // ("does Lantern have a farming module?" was answered "no", 1.10.0).
+    var about = null, AB = window.Lantern.chatAbout || [];
+    for (i = 0; i < AB.length && !about && !rec.noLibrary; i++) {
+      try { about = await AB[i].provide(q, msgs); } catch (e) { about = null; }
+      if (about && !about.prompt) about = null;
+    }
+    // Not every question is for the encyclopedia: about the AI itself,
+    // Lantern or this chat -- or "without regard to the library" -- it
+    // answers from its own reasoning, marked as such.
+    if (rec.noLibrary) content += "\n\n(Lantern: the person asks you to answer from your own knowledge and reasoning, not the library. " +
+      "Answer fully, in plain sentences, with no [n] or QUOTE lines, and do not say \x22Not in my library\x22.)";
+    else if (about) {
+      ownWords = true; rec.catalog = about.id || "catalog";
+      content += "\n\n" + about.prompt;
+      note(about.note || "Lantern gave the AI its own catalog of tiles, lessons and tools\u2026");
+      if (about.view) show(about.view);
+    }
+    else if (rec.self) content += "\n\n(Lantern: this question is about you, Lantern or this conversation, not a fact about the world. " +
+      "Answer it from your own reasoning, plainly, with no [n] or QUOTE lines, and do not say \x22Not in my library\x22.)";
+    // Explanation questions ("explain", "in detail", "how does"): Lantern
+    // reads the library BEFORE the model answers, so the passages are in
+    // front of it while it reasons (1.9.4). A question that leans on the
+    // conversation gets the AI's own search words first (1.9.6).
+    var guarded = !!(Lantern.ai && Lantern.ai.guard && Lantern.ai.guard(q));
+    // A document the person attached (Lantern.chatContext providers, such as
+    // Text Reader's): its passages come first, and the answer is checked
+    // against them exactly as against library passages (1.10.0).
+    var CTX = window.Lantern.chatContext || [];
+    for (i = 0; i < CTX.length && !guarded && !ownWords && !sources; i++) {
+      var dc = null;
+      try { dc = await CTX[i].provide(q, msgs, { wantsDetail: !!(Lantern.library && Lantern.library.wantsDetail && Lantern.library.wantsDetail(q)) }); } catch (e) { dc = null; }
+      if (dc && dc.sources && dc.sources.length) {
+        // dc.more: the library may still be read when the AI declines
+        // (Lantern's own lessons -- SUITE_CHAT); a document closes it.
+        sources = dc.sources; looked = !dc.more; canMore = !!dc.more; detail = !!dc.detail;
+        seen.push({ sources: sources, detail: detail });
+        rec.searches.push({ query: dc.query || "", how: dc.how || "document" });
+        if (!dc.how || dc.how === "document") rec.document = dc.label || "document";
+        content += "\n\n" + dc.prompt;
+        note(dc.note || ("Lantern gave the AI " + dc.sources.length + " passage" + (dc.sources.length === 1 ? "" : "s") + " from " + (dc.label || "your document") + "\u2026"));
+      }
+    }
+    if (window.Lantern.chatReadFirst && !sources && !guarded && !ownWords && P.libReady() && Lantern.library.wantsDetail(q) && !/\d/.test(q)) {
+      if (ui.status) ui.status("reading the library\u2026");
+      var query = "";
+      if (rec.contextual) {
+        query = await C.askSearch(msgs, q, call);
+        if (query && query !== "none") note("This question refers to earlier ones, so Lantern asked the AI what to look up: \u201c" + query + "\u201d.");
+      }
+      var pre = null;
+      if (query !== "none") { try { pre = await window.Lantern.chatReadFirst(q, query); } catch (e) { pre = null; } }
+      if (pre && pre.sources && pre.sources.length) {
+        sources = pre.sources; looked = true; detail = true;
+        seen.push({ sources: sources, detail: true });
+        rec.searches.push({ query: pre.query, how: rec.contextual ? "asked" : "read-first" });
+        content += "\n\n" + pre.prompt;
+        note("Lantern read " + pre.sources.length + " passage" + (pre.sources.length === 1 ? "" : "s") +
+          " from " + (pre.book || "its offline library") + " first (searched for \u201c" + pre.query + "\u201d), so the AI answers with them in front of it\u2026");
+      }
+    }
+    if (pics.length) {
+      // the question and its pictures in one message, kept in view for later
+      // questions until the person takes the picture away (C.forgetPictures)
+      var parts = [{ type: "text", text: content + "\n\n(Lantern: the person attached " + (pics.length === 1 ? "a picture" : pics.length + " pictures") +
+        " to this message" + (pics[0].name ? " (" + pics.map(function (x) { return x.name; }).join(", ") + ")" : "") + ". Look at " + (pics.length === 1 ? "it" : "them") +
+        " when the question is about " + (pics.length === 1 ? "it" : "them") + ".)" }];
+      pics.forEach(function (x) { parts.push({ type: "image_url", image_url: { url: x.url } }); });
+      msgs.push({ role: "user", content: parts });
+      msgs.keepPicture = msgs[msgs.length - 1];
+      rec.pictures = pics.length;
+    } else msgs.push({ role: "user", content: content });
+    msgs.turnStart = msgs.length - 1;   // this question's own passages are kept whole (C.trimHistory)
+    // the person's questions, marked (C.trimHistory tells them from Lantern's own messages: third review of 1.24.17)
+    if (!msgs.asked) { msgs.asked = []; msgs.askedText = []; msgs.askedFrom = msgs.length - 1; }
+    msgs.asked.push(msgs[msgs.length - 1]); msgs.askedText.push(q);
+    if (ui.status) ui.status("thinking\u2026");
+    // What the person has said so far (for Lantern's checks), without the
+    // passages and notes Lantern added (a message with the person's picture
+    // counts by its text; Lantern's own drawing shown to the AI does not).
+    var said = msgs.filter(function (m) { return m.role === "user" && !/^This is the picture Lantern drew/.test(P.textOf(m.content)) && !/^(TOOL RESULTS|Lantern questioned|Lantern checked|LIBRARY:|LESSONS:|LANTERN CATALOG|The LIBRARY|The LESSONS|This is not|Passage \[\d+\] says|PUZZLE RESULTS|LOOK RESULTS|Lantern ran your|Lantern tracks and solves|Lantern\u2019s own lessons)/.test(P.textOf(m.content)); })
+      .map(function (m) { return P.textOf(m.content).split("\n\n[Recipe hints]")[0].split("\n\n(Lantern:")[0].replace(P.LIBRE, ""); }).join("\n");
+    // what Lantern made earlier in this chat (the AI's schematic or table the
+    // person saw) is given too: its values are not invented later (1.12.5)
+    said += "\n" + msgs.filter(function (m) { return m.role === "assistant"; }).map(function (m) {
+      return (P.textOf(m.content).match(/^[ \t*]*MAKE [A-Za-z][\s\S]*?^[ \t]*END\b/gm) || []).join("\n"); }).join("\n");
+    var rounds, gram = null, wholeAsked = false, GF = window.Lantern.aiAct && window.Lantern.aiAct.grammarFor;
+    function holdTo(kind) { try { gram = GF ? GF(kind) : null; } catch (e) { gram = null; } }
+    for (rounds = 0; rounds < 6 + (askParts ? 3 * (askParts.length - 1) : 0); rounds++) {   // tools or library, answer, one correction (and three more for each part after the first)
+      var sent = C.trimHistory(msgs), OWNK = window.Lantern.chatOwn;
+      if (OWNK) sent = sent.map(OWNK.message);   // "Not in my library" -> "say so, then your own knowledge, said"
+      // (1.24.31) after Lantern asked for only a block, the reply is held to that block's shape (AI_ACTIONS' grammarFor)
+      var co = opts.max_tokens ? { max_tokens: opts.max_tokens } : undefined;
+      if (gram) { co = co || {}; co.grammar = gram; gram = null; }
+      var reply = await call(sent, co);
+      if (co && co.grammar && window.Lantern.ai && window.Lantern.ai.lastGrammar) rec.grammar = (rec.grammar || 0) + 1;
+      rec.rounds++;
+      // (1.24.5) said: what Lantern read differently in the reply (AI_READ), and
+      // a request it had to shorten for the model (AI_FIT)
+      var AIX = window.Lantern.ai;
+      if (AIX && AIX.lastRead && AIX.lastRead.length) { rec.read = (rec.read || []).concat(AIX.lastRead); note("Lantern read " + AIX.lastRead.join("; ") + "."); AIX.lastRead = []; }
+      if (AIX && AIX.lastFit && !AIX.lastFit.told) { AIX.lastFit.told = true; rec.fitted = true; note("That was more than the AI model can hold at once; Lantern sent it a shorter version of the conversation."); }
+      msgs.push({ role: "assistant", content: reply });
+      var props = C.parseProposals(reply), p;
+      var shown = reply.replace(/^PROPOSE MODULE:[\s\S]*?^END PROPOSAL[ \t]*$/gm, "").replace(/^\s+|\s+$/g, "");
+      // (1.24.6) "[n]" written as the instructions spell it names no passage:
+      // Lantern takes it off, looks for each sentence in the passages itself,
+      // and says so (the 4B and the 2B, both on 1.24.4, the same question)
+      var RNB = sources && window.Lantern.libraryRenumber ? window.Lantern.libraryRenumber(shown, sources) : null;
+      if (RNB) {
+        shown = RNB.text;
+        if (RNB.literal) { rec.literalN = (rec.literalN || 0) + RNB.literal; note("The AI wrote \u201c[n]\u201d as the instructions spell it, with no number; Lantern looked for each of its sentences in the passages itself."); }
+      }
+      var parsed = A.parseReply(shown);
+      var quotes = /^\s*QUOTE\s*\x5B?\s*\d/im.test(shown);
+      rec.final = shown;
+      // A decline about the person's document (Lantern.chatDeclineChecks --
+      // CHAT_DOC_DECLINE, 1.14.2): pages it never saw are asked for once, and
+      // a guess about the person's own item from the AI's own knowledge is
+      // left out of the answer.
+      var DCL = window.Lantern.chatDeclineChecks || [], docAgain = null;
+      if (DCL.length && rec.document && /\bnot in the document\b/i.test(shown)) {
+        for (var dci = 0; dci < DCL.length && !docAgain; dci++) {
+          var dcr = null;
+          try { dcr = DCL[dci](q, shown, { seen: seen, asked: docAsked, commands: rec.commands || [] }); } catch (e) { dcr = null; }
+          if (!dcr) continue;
+          if (dcr.again) { if (!docAsked) docAgain = dcr; continue; }
+          if (dcr.text != null) {
+            shown = dcr.text; rec.final = shown; parsed = A.parseReply(shown); msgs[msgs.length - 1].content = shown;
+            note(dcr.note); rec.ownLeftOut = true;
+          }
+        }
+      }
+      if (docAgain) {
+        docAsked = true;
+        if (shown && ui.reply) ui.reply(shown);
+        note(docAgain.note);
+        msgs.push({ role: "user", content: docAgain.again });
+        continue;
+      }
+      // Something to MAKE (a schematic, a drawing, a table): Lantern checks
+      // the block (one corrected block when it finds problems), shows it,
+      // and -- when the model can see -- shows it the picture once.
+      var made = window.Lantern.aiAct ? window.Lantern.aiAct.build(shown, q) : null;
+      // Code written straight into the reply, when a program was asked for and
+      // Lantern finds problems: back once, like a MAKE block (1.14.1).
+      var rcode = !made && !questioned && window.Lantern.aiAct && window.Lantern.aiAct.replyCode ? window.Lantern.aiAct.replyCode(shown, q) : null;
+      if (rcode) {
+        questioned = true;
+        if (shown && ui.reply) ui.reply(shown);
+        note("Lantern checked the code in the reply: " + rcode.problems.join("; ") + ". Asking the AI again\u2026");
+        msgs.push({ role: "user", content: window.Lantern.aiAct.replyCodeText(rcode) });
+        continue;
+      }
+      // A reply stuck in a loop is shown, and kept for the model, without
+      // the repeats (1.9.8).
+      if (made && made.trimmed) msgs[msgs.length - 1].content = made.trimmed;
+      if (shown && ui.reply) ui.reply(made && made.trimmed ? made.trimmed : made && made.replyText ? made.replyText : shown);
+      if (made && made.runaway) note("The AI\u2019s reply got stuck repeating one line (" + made.runaway.n + " times" +
+        (made.runaway.cut ? ", until it was cut off" : "") + "); Lantern left the repeats out.");
+      if (made) {
+        // (the second review) a block no part still to make takes (the control again when the piping was asked for, a
+        // MAKE SCHEMATIC for it) is neither shown nor sent back as that part: the part asked for is asked for again, once
+        if (askParts && (askParts.cur || askParts.some(function (p) { return p.done; })) && PARTS.stray && PARTS.stray(askParts, made)) {
+          var sp0 = askParts[askParts.cur], ns = PARTS.next(askParts, made, shown);
+          if (ns) { note(ns.note, ns.wrong ? null : "danger"); msgs.push({ role: "user", content: ns.prompt }); holdTo(ns.part && ns.part.kind); questioned = false; madeShown = null; blockAsked = false; continue; }
+          note("The " + ["first", "second", "third", "fourth", "fifth"][sp0.n - 1] + " part (MAKE " + sp0.kind + ") was not made: the AI wrote another block instead.", "danger");
+          break;
+        }
+        // (1.24.31) a question a tool takes whole (a pump station) answered with another block: that tool asked for once
+        var WQc = !wholeAsked && window.Lantern.aiAct.wholeFor ? window.Lantern.aiAct.wholeFor(q) : null;
+        if (WQc && made.action !== WQc && made.readAs !== WQc.kind) {
+          wholeAsked = true;
+          note("The AI wrote a MAKE " + made.block.kind + " block; the question asks for " + WQc.title + ", so Lantern asked for its MAKE " + WQc.kind + " block\u2026");
+          msgs.push({ role: "user", content: window.Lantern.aiAct.strayText(made, WQc, q) });
+          holdTo(WQc.kind); madeShown = made.plan ? made : madeShown;
+          continue;
+        }
+        // The corrected block may be worse than the first: keep the last
+        // one that could be drawn.
+        if (made.plan) madeShown = made;
+        else if (questioned && madeShown) { note("The corrected block could not be made either; here is what Lantern could make of the first one."); made = madeShown; }
+        if (!askParts || !askParts.cur) rec.made = made;
+        if (!made.ok && !questioned) {
+          questioned = true;
+          // (1.24.34) the reply's other blocks are kept, and shown once the corrected one is (the corrected reply has only it)
+          if (!askParts && window.Lantern.aiAct.rest && !restHeld) { try { restHeld = window.Lantern.aiAct.rest(shown, q, made); } catch (e) { restHeld = null; } }
+          note("Lantern checked the " + (made.fixBlocks ? "blocks" : made.readAs && made.fixKind && made.block && String(made.block.kind).toUpperCase() !== made.fixKind ? "MAKE " + made.block.kind + " block, read as MAKE " + made.fixKind : "MAKE " + (made.fixKind || made.block.kind) + " block") + ": " + made.problems.join("; ") + ". Asking the AI again\u2026");
+          msgs.push({ role: "user", content: window.Lantern.aiAct.fixText ? window.Lantern.aiAct.fixText(made, q) : "Lantern checked your MAKE " + made.block.kind + " block: " + made.problems.join("; ") +
+            ".\nReply with the corrected block only (MAKE ... END)." });
+          holdTo(window.Lantern.aiAct.fixKind ? window.Lantern.aiAct.fixKind(made) : made.block.kind);
+          continue;
+        }
+        show(function () { return window.Lantern.aiAct.view(made); });
+        // (1.24.34) the reply's other blocks, each made and shown with what Lantern found (a question in parts has its own
+        // way, below); not sent back -- the person sees what each one came to
+        if (!askParts && window.Lantern.aiAct.rest) {
+          var rest0 = [];
+          try { rest0 = window.Lantern.aiAct.rest(shown, q, made); } catch (e) { rest0 = []; }
+          // those held from the reply before a correction, unless the corrected reply wrote that kind again (the first
+          // review: a held circuit of the same title as the corrected one was dropped; a held table rewritten under another
+          // title was shown twice)
+          // (the second review) nor one the same as the block made (the AI corrected itself in the reply)
+          var sk0 = rest0.skipped || [];
+          if (restHeld) { rest0 = restHeld.filter(function (h) { return !rest0.some(function (x) { return x.block && h.block && String(x.block.kind) === String(h.block.kind); }) && !(h.block && made.block && String(h.block.kind) === String(made.block.kind) && (h.block.lines || []).join("\n") === (made.block.lines || []).join("\n")); }).concat(rest0); restHeld = null; }
+          // (the second review) rec.more is the library's other titles (1.24.18): the other blocks are rec.moreMade
+          rest0.forEach(function (m3) { (rec.moreMade = rec.moreMade || []).push(m3); show(function () { return window.Lantern.aiAct.view(m3); }); });
+          // a pump station's drawings written beside its MAKE STATION block: said, not made into a second station, with
+          // what they say otherwise
+          if (sk0.length) note("The AI also wrote " + sk0.map(function (b) { return "MAKE " + b.kind + ": " + b.title + (b.differs && b.differs.length ? " (it " + b.differs.join("; ") + ")" : ""); }).join(", ") + "; Lantern made " + (made.fromStation || !made.action || made.action.id === "station" || !made.action.title ? "the station" : made.action.title) + " from " + (made.fromStation ? "its MAKE STATION block" : made.block && made.action && made.action.whole ? "its MAKE " + made.block.kind + " block" : "the block before it") + " and did not read " + (sk0.length > 1 ? "them" : "it") + ".");
+        }
+        // (1.24.30) the next part of a question that asks for several things, with its own instructions; a block of
+        // it already written in this reply is built now
+        if (askParts && (made.ok || questioned)) {
+          var np = PARTS.next(askParts, made, shown), more = null, m2 = null;
+          (rec.mades = rec.mades || []).push(made);
+          while (np && (more = PARTS.inReply(askParts, shown)) && (m2 = window.Lantern.aiAct.build(more.text, q)) && m2.ok) {
+            (function (mm) { show(function () { return window.Lantern.aiAct.view(mm); }); })(m2);
+            rec.mades.push(m2);
+            np = PARTS.next(askParts, m2, shown); m2 = null;
+          }
+          if (np && m2 && !m2.ok) {
+            questioned = true; madeShown = m2.plan ? m2 : null; blockAsked = false;
+            note("Lantern checked the MAKE " + m2.block.kind + " block: " + m2.problems.join("; ") + ". Asking the AI again\u2026");
+            msgs.push({ role: "user", content: window.Lantern.aiAct.fixText ? window.Lantern.aiAct.fixText(m2, q) : "Lantern checked your MAKE " + m2.block.kind + " block: " + m2.problems.join("; ") + ".\nReply with the corrected block only (MAKE ... END)." });
+            holdTo(window.Lantern.aiAct.fixKind ? window.Lantern.aiAct.fixKind(m2) : m2.block.kind);
+            continue;
+          }
+          if (np) { note(np.note); msgs.push({ role: "user", content: np.prompt }); holdTo(np.part && np.part.kind); questioned = false; madeShown = null; blockAsked = false; continue; }
+        }
+        var png = made.ok && !showed && !opts.headless && made.png && Lantern.ai && Lantern.ai.canSee && Lantern.ai.canSee() ? made.png() : null;
+        if (png) {
+          showed = true;
+          note("Lantern showed the AI the picture it made, so it can check it\u2026");
+          msgs.push({ role: "user", content: [{ type: "text", text: window.Lantern.aiAct.lookText(made, q) }, { type: "image_url", image_url: { url: png } }] });
+          continue;
+        }
+        break;
+      }
+      // No MAKE block where Lantern could make what was asked (the hook
+      // Lantern.chatNoBlock -- MUSIC_CHAT, 1.22.0: the 35B said Lantern could
+      // not make an orchestra's file, after writing the parts out in prose):
+      // what to write goes back, once a question.
+      // (1.24.30) a later part of the question answered with prose: its block asked for, once
+      var pAgain = askParts && askParts.cur && PARTS.again ? PARTS.again(askParts, shown) : null;
+      if (pAgain) { note(pAgain.note); msgs.push({ role: "user", content: pAgain.prompt }); holdTo(askParts[askParts.cur] && askParts[askParts.cur].kind); continue; }
+      // (the first review) asked twice and still not written: that part is left, said, and the next one asked for
+      // (the third review) the first part too, when its block was asked for once and prose came again
+      if (askParts && !askParts.cur && blockAsked && askParts[0] && !askParts[0].done) askParts[0].asked = true;
+      var pSkip = askParts && (askParts.cur || (askParts[0] && askParts[0].asked)) && PARTS.skip ? PARTS.skip(askParts) : null;
+      if (pSkip) { note(pSkip.note, "danger"); if (pSkip.prompt) { msgs.push({ role: "user", content: pSkip.prompt }); holdTo(pSkip.part && pSkip.part.kind); questioned = false; madeShown = null; continue; } }
+      var NB = window.Lantern.chatNoBlock || [], nbr = null;
+      for (var nbi = 0; nbi < NB.length && !nbr && !blockAsked && !parsed.exprText; nbi++) { try { nbr = NB[nbi](q, shown, { msgs: msgs, chat: true, noPuzzle: P.st.puzzleOff }); } catch (e) { nbr = null; } }
+      if (nbr && nbr.prompt) {
+        blockAsked = true;
+        note(nbr.note || "Lantern told the AI what to write\u2026");
+        msgs.push({ role: "user", content: nbr.prompt });
+        if (nbr.kinds && nbr.kinds.length === 1) holdTo(nbr.kind);
+        continue;
+      }
+      // A puzzle block (TRACK, TURN, SOLVE -- AI_PUZZLE): Lantern does the
+      // bookkeeping exactly, shows every step, and sends the results back
+      // for the ANSWER; a block it cannot finish goes back once (1.9.9).
+      var PZ = P.st.puzzleOff ? null : window.Lantern.aiPuzzle;
+      var pz = PZ && puzzleRuns < 3 ? PZ.run(shown, q) : null;
+      if (pz) {
+        puzzleRuns++;
+        rec.puzzles.push({ kind: pz.block.kind, ok: pz.ok, problems: pz.problems.slice(), final: pz.final || "", lines: pz.block.lines.slice(0, 40) });
+        show(function () { return PZ.view(pz); });
+        if (!pz.ok && !pzFixed) {
+          pzFixed = true;
+          note("Lantern could not finish the " + pz.block.kind + " block: " + pz.problems.join("; ") + ". Asking the AI again\u2026");
+          msgs.push({ role: "user", content: "Lantern ran your " + pz.block.kind + " block: " + pz.problems.join("; ") +
+            ".\nReply with the corrected block only (" + pz.block.kind + ": ... END)." });
+          continue;
+        }
+        if (pz.text) {
+          puzzled = true;
+          msgs.push({ role: "user", content: PZ.resultText(pz) + "\nNow answer the question from these results: reply ANSWER: <the answer>." });
+          continue;
+        }
+        // the corrected block failed too: the AI works it out itself rather
+        // than leave a block as the answer (1.13.1)
+        if (!pzSelf) {
+          pzSelf = true;
+          note("Lantern could not run the corrected block either (" + pz.problems.join("; ") + "), so the AI works it out itself\u2026", "danger");
+          msgs.push({ role: "user", content: "Lantern could not run that block either: " + pz.problems.join("; ") + ".\nWork the puzzle out yourself, step by step, " +
+            "without a " + pz.block.kind + " block, and end with ANSWER: <the answer>." });
+          puzzleRuns = 3;
+          continue;
+        }
+        note("\u26a0 Lantern could not run the puzzle block, so the answer below is the AI\u2019s own.", "danger");
+      }
+      if (PZ && !helped && new RegExp("^[\\s*]*" + PZ.ASK, "im").test(shown)) {
+        helped = true;
+        note("The AI asked for Lantern\u2019s puzzle tools\u2026");
+        msgs.push({ role: "user", content: PZ.help() + "\n\nQUESTION: " + q });
+        continue;
+      }
+      if (showed && window.Lantern.aiAct && window.Lantern.aiAct.LOOKS.test(shown)) {
+        note("The AI looked at the picture and says it shows what was asked.");
+        break;
+      }
+      // Commands other modules give the AI (Lantern.chatCommands -- LESSON:
+      // and MODULES from SUITE_CHAT, and any added later): a reply line that
+      // starts with one is run by its module and the result goes back to the
+      // AI, at most three times a question (1.11.0).
+      var CMD = window.Lantern.chatCommands || [], cmdHit = null, ci;
+      for (ci = 0; ci < CMD.length && !cmdHit && cmdRuns < 3 && !parsed.exprText; ci++) {
+        var carg = null;
+        try { carg = CMD[ci].test ? CMD[ci].test(shown) : null; } catch (e) { carg = null; }
+        if (carg != null) cmdHit = { c: CMD[ci], arg: String(carg), verb: CMD[ci].verb || CMD[ci].id || "command" };
+      }
+      if (cmdHit) {
+        cmdRuns++;
+        rec.commands = rec.commands || [];
+        var cres = null, again = rec.commands.some(function (x) { return x.verb === cmdHit.verb && x.arg.toLowerCase() === cmdHit.arg.toLowerCase(); });
+        rec.commands.push({ verb: cmdHit.verb, arg: cmdHit.arg });
+        for (var am = msgs.length - 1; am >= 0; am--) if (msgs[am].role === "assistant") { if (typeof msgs[am].content === "string") msgs[am].content = P.once(msgs[am].content); break; }
+        if (again) { msgs.push({ role: "user", content: "That is already above. Answer the QUESTION now.\n\nQUESTION: " + q }); continue; }
+        if (ui.status) ui.status("Lantern is running " + cmdHit.verb + "\u2026");
+        try { cres = await cmdHit.c.run(cmdHit.arg, q, { msgs: msgs, sources: sources, status: ui.status }); } catch (e) { cres = null; }
+        if (cres && cres.view) show(cres.view);
+        if (cres && cres.sources && cres.sources.length) {
+          sources = cres.sources; detail = !!cres.detail; canMore = !!cres.more;
+          seen.push({ sources: sources, detail: detail });
+          rec.searches.push({ query: cres.query || cmdHit.arg, how: cres.how || cmdHit.c.id || "command" });
+        }
+        note((cres && cres.note) || ("Lantern ran " + cmdHit.verb + (cmdHit.arg ? " \u201c" + cmdHit.arg + "\u201d" : "") + "\u2026"));
+        msgs.push({ role: "user", content: cres && cres.prompt ? cres.prompt : "Lantern could not run " + cmdHit.verb + ". Answer the QUESTION now.\n\nQUESTION: " + q });
+        if (ui.status) ui.status("thinking\u2026");
+        continue;
+      }
+      // Quotes from passages read earlier in this chat are real quotes, not
+      // inventions (the 35B quoted turn 1's passage in turn 2, and Lantern
+      // threw its good answer away for a search on "Is this how you work?").
+      if (quotes && !sources && window.Lantern.libraryGround) {
+        for (var k = seen.length - 1; k >= 0 && !sources; k--) {
+          var gq = window.Lantern.libraryGround(shown, seen[k].sources, said);
+          if (gq.quotes.length && gq.quotes.every(function (x) { return x.ok; })) { sources = seen[k].sources; detail = seen[k].detail; rec.carried = true; }
+        }
+        if (rec.carried) note("Its quotes come from passages Lantern read earlier in this chat; they are checked against those.");
+      }
+      // The offline library: the AI asked to LOOKUP (or wrote =LOOKUP(...)),
+      // declined, asked for encyclopedia data, or wrote QUOTE lines with no
+      // passages behind them. One reading turn per question; none when the
+      // person asked for no library, and only an asked-for one for a
+      // question about the AI itself.
+      // A NEED Lantern can answer itself (how many eggs in 3 dozen, metres
+      // in a mile -- Lantern.aiNeedAnswer): once, with the fact (1.13.1).
+      var needAns = parsed.need && !parsed.exprText && !needHelped && window.Lantern.aiNeedAnswer ? window.Lantern.aiNeedAnswer(parsed.need, q) : null;
+      if (needAns) {
+        needHelped = true; rec.needAnswered = needAns;
+        note("The AI asked \u201c" + parsed.need + "\u201d; Lantern knows that: " + needAns.replace(/^Lantern:\s*/, ""));
+        // a puzzle goes back to its tool block (TURN, TRACK, SOLVE), not = lines
+        var pzNeed = !P.st.puzzleOff && window.Lantern.aiPuzzle && window.Lantern.aiPuzzle.prompt ? window.Lantern.aiPuzzle.prompt(q) : "";
+        msgs.push({ role: "user", content: needAns + (/\nNow /.test(needAns) ? "" : pzNeed ? "\nNow reply with Lantern\u2019s puzzle tool block (or the = lines) and the ANSWER line." :
+          "\nNow reply with the = lines and the ANSWER line.") });
+        continue;
+      }
+      // Lantern's own lessons did not cover it (canMore): the encyclopedia
+      // gets its look, even when the decline is a sentence, not an ANSWER.
+      var moreLook = canMore && !!sources && /\bnot in my library\b/i.test(shown);
+      var wantLook = parsed.lookup || moreLook || (!ownWords && (A.isDecline(parsed.answer) || A.needEcho(parsed.need, q) || A.needLibrary(parsed.need) || (quotes && !sources && P.libReady())));
+      if (!looked && !rec.noLibrary && window.Lantern.assistLookup && !parsed.exprText && wantLook) {
+        looked = true; canMore = false;
+        // (1.24.12, review 2) a LOOKUP written over and over stays in the conversation once, as a command does
+        if (parsed.lookup) for (var al = msgs.length - 1; al >= 0; al--) if (msgs[al].role === "assistant") { if (typeof msgs[al].content === "string") msgs[al].content = P.once(msgs[al].content); break; }
+        var lk = null, wantDetail = !!(Lantern.library && Lantern.library.wantsDetail && Lantern.library.wantsDetail(q)), words = parsed.lookup || "";
+        if (!words && rec.contextual) words = await C.askSearch(msgs.slice(0, -2), q, call);
+        if (words !== "none") { try { lk = await window.Lantern.assistLookup(q, words, { detail: wantDetail }); } catch (e) { lk = null; } }
+        if (lk && lk.sources && lk.sources.length) {
+          sources = lk.sources; detail = wantDetail;
+          needLooked = parsed.need || ""; moreLk = lk.more && lk.more.length ? lk : null;
+          seen.push({ sources: sources, detail: wantDetail });
+          rec.searches.push({ query: lk.query, how: parsed.lookup ? "lookup" : quotes ? "quotes" : "decline" });
+          note((quotes && !parsed.lookup ? "The AI wrote quotes without any passages in front of it. " : "") +
+            "Lantern searched its offline library" + (lk.query ? " for \u201c" + lk.query + "\u201d" : "") +
+            " and sent the AI " + lk.sources.length + " passage" + (lk.sources.length === 1 ? "" : "s") + "\u2026");
+          msgs.push({ role: "user", content: lk.prompt });
+          continue;
+        }
+        if (parsed.lookup) {
+          msgs.push({ role: "user", content: "The offline library has nothing on that. Reply with the ANSWER line only." });
+          continue;
+        }
+      }
+      // It declined with the passages in front of it, and Lantern read an article whose title is the question's own words
+      // (Ghana; Samsung Galaxy S7 Battery Replacement) that ranked below the three it sent: it goes too, once (1.24.18)
+      if (moreLk && sources && A.bareDecline(shown)) {
+        var mk = moreLk; moreLk = null; rec.more = mk.more.map(function (m) { return m.title; });
+        sources = sources.concat(mk.more); seen.push({ sources: sources, detail: detail });
+        note("The AI said the library has nothing on this; Lantern also had \u201c" + rec.more.join("\u201d and \u201c") + "\u201d, and sent " + (rec.more.length === 1 ? "it" : "them") + "\u2026");
+        msgs.push({ role: "user", content: mk.morePrompt });
+        continue;
+      }
+      // It declined with short passages in front of it, and one sentence
+      // there looks like the answer: Lantern points at it, once (1.9.7).
+      if (sources && !detail && !pointed && !parsed.exprText && A.isDecline(parsed.answer) && window.Lantern.libraryPointer) {
+        var pt = window.Lantern.libraryPointer(q, rec.more ? sources.slice(3).concat(sources.slice(0, 3)) : sources);
+        if (pt) {
+          pointed = true; rec.pointed = pt.n;
+          note("The AI said the library has nothing on this, but passage [" + pt.n + "] looks like the answer; Lantern pointed it out\u2026");
+          msgs.push({ role: "user", content: pt.prompt });
+          continue;
+        }
+      }
+      // It asked the person for something ("NEED: How many chickens do you have ...?"), Lantern looked in the library
+      // first, and the library had nothing: its question to the person stands (1.24.18; Adam's set B runs, twice)
+      if (needLooked && sources && A.bareDecline(shown) && A.needAsksPerson(needLooked, q)) {
+        shown = "NEED: " + needLooked; rec.final = shown; parsed = A.parseReply(shown); msgs[msgs.length - 1].content = shown; rec.needKept = needLooked;
+        needLooked = "";
+        note("The library had nothing on it, so the AI\u2019s question to you stands.");
+      }
+      // It asked to look up what it already has in front of it: once, say so.
+      if (sources && detail && parsed.lookup && !parsed.answer && !nudged) {
+        nudged = true;
+        msgs.push({ role: "user", content: "The LIBRARY passages above are what the library has on this. Answer from them now, " +
+          "with [n] at the end of each sentence that uses passage n." });
+        continue;
+      }
+      // A question for its own reasoning, declined anyway: once, say so.
+      if (ownWords && !sources && !steered && !(OWNK && OWNK.mark.test(shown)) && (A.isDecline(parsed.answer) || /not in my library/i.test(shown))) {
+        steered = true;
+        msgs.push({ role: "user", content: rec.catalog ? "This is not a library question. Answer it from the LANTERN CATALOG above, in plain sentences." :
+          "This is not a library question. Answer it from your own reasoning, in plain sentences." });
+        continue;
+      }
+      if (!sources && quotes)
+        note("\u26a0 These QUOTE lines were not checked: Lantern gave the AI no library passages for this answer, so they come from its memory, not from the encyclopedia.", "danger");
+      if (Lantern.ai && Lantern.ai.lastFinish === "length")
+        note("The answer was cut short \u2014 send \u201ccontinue\u201d for the rest.");
+      if (ui.proposal) for (i = 0; i < props.length; i++) { p = props[i]; ui.proposal(p); }
+      if (parsed.exprText) {
+        var run = A.run(parsed.exprText);
+        lastSteps = run.steps;
+        if (run.value != null) { lastValue = run.value; rec.value = run.value; }
+        if (ui.tool) ui.tool(run);
+        var resultText = C.toolText(run), doubts = [];
+        if (run.value != null) (window.Lantern.assistChecks || []).forEach(function (c) {
+          var r = null; try { r = c(said, parsed.exprText, run, { text: shown, parsed: parsed, sources: null }); } catch (e) { r = null; }
+          if (r) doubts.push(String(r));
+        });
+        if (OWNK) doubts = doubts.filter(function (dd) { return !OWNK.dropDoubt(q, shown, dd); });   // a value it says it knows itself
+        // a line that retyped an earlier result with its own rounding: Lantern
+        // runs its own result there instead, when that leaves nothing to
+        // question (bench run 14, 1.14.2)
+        var RCN2 = window.Lantern.aiResultChecks, rnc = doubts.length && !questioned && RCN2 && RCN2.rechainNumbers ? RCN2.rechainNumbers(parsed.exprText, run.steps, said) : null;
+        var runC = rnc ? A.run(rnc.expr) : null;
+        if (runC && runC.value != null && runC.steps.every(function (x) { return x.ok; })) {
+          var crc = RCN2.carry ? RCN2.carry(parsed.answer, run.steps, runC.steps, said) : null, pC = {}, dC = [];
+          for (var pk2 in parsed) pC[pk2] = parsed[pk2];
+          pC.exprText = rnc.expr; if (crc) pC.answer = crc.text;
+          (window.Lantern.assistChecks || []).forEach(function (c) {
+            var r = null; try { r = c(said, rnc.expr, runC, { text: shown, parsed: pC, sources: null }); } catch (e) { r = null; }
+            if (r) dC.push(String(r));
+          });
+          if (!dC.length) {
+            run = runC; lastSteps = runC.steps; lastValue = runC.value; rec.value = runC.value; parsed = pC;
+            rec.rechained = rnc.changes.map(function (c) { return c.from + " -> " + c.to; });
+            if (crc) rec.repaired = crc.changes.map(function (c) { return c.from + " -> " + c.to; });
+            if (ui.tool) ui.tool(runC);
+            note("The AI typed a result out with its own rounding; Lantern used its own result there instead: " +
+              rnc.changes.map(function (c) { return c.from + " \u2192 " + c.to; }).join(", ") + (crc ? "; in the sentence: " + crc.changes.map(function (c) { return c.from + " \u2192 " + c.to; }).join(", ") : "") + ".");
+            doubts = [];
+          }
+        }
+        if (doubts.length && !questioned) {   // one more turn with Lantern's reason (as Assist does)
+          questioned = true;
+          note("Lantern questioned this: " + doubts.join("; ") + ". Asking the AI again\u2026");
+          // (1.24.56) the lab's wording B for a number not in the question, measured only on the question and the model's reply: the old words once
+          // passages or the catalog were given (Chat's record), once Lantern has sent anything after this turn's question (msgs.asked marks the
+          // person's), or where an earlier message not marked as the person's holds passages trimHistory keeps (P.PASSRE; history with no msgs.seen)
+          var qsa = msgs.asked || [], qsi = msgs.lastIndexOf(qsa[qsa.length - 1]), qsay = null;
+          if (typeof window.Lantern.aiQuestionSay === "function") { try { qsay = window.Lantern.aiQuestionSay(doubts.slice(), { sources: !!sources || seen.length > 0 || !!rec.catalog || qsi < 0 ||
+            msgs.some(function (m, k) { return m.role === "user" && (k > qsi || (k < qsi && qsa.indexOf(m) < 0 && (!P.PASSRE || P.PASSRE.test(P.textOf(m.content))))); }) }); } catch (e) { qsay = null; } }
+          msgs.push({ role: "user", content: typeof qsay === "string" && qsay ? qsay : "Lantern questioned that: " + doubts.join("; ") +
+            ".\nIf the question does not give a number you need, reply NEED: <what is missing>.\nOtherwise reply again with corrected = lines and the ANSWER line only." });
+          continue;
+        }
+        stillDoubt = doubts.length ? doubts : null;
+        // the corrected lines still type a result out (with mistakes) instead
+        // of ANSj: Lantern runs them again with its own results in place, and
+        // says so (bench run 12: "rortegifer" for line 1's "rotaregirfer")
+        var RCX = window.Lantern.aiResultChecks, rch = stillDoubt && RCX && RCX.rechain ? RCX.rechain(parsed.exprText, run.steps, said) : null;
+        if (rch) {
+          var run2 = A.run(rch.expr);
+          if (run2.value != null && run2.steps.every(function (x) { return x.ok; })) {
+            run = run2; lastSteps = run2.steps; lastValue = run2.value; rec.value = run2.value; parsed.exprText = rch.expr;
+            rec.rechained = rch.changes.map(function (c) { return c.from + " -> " + c.to; });
+            if (ui.tool) ui.tool(run2);
+            note("The AI typed results out instead of using them; Lantern ran its lines again with its own results in place: " +
+              rch.changes.map(function (c) { return c.from + " \u2192 " + c.to; }).join(", ") + ".");
+            var d2 = [];
+            (window.Lantern.assistChecks || []).forEach(function (c) {
+              var r = null; try { r = c(said, rch.expr, run2, { text: shown, parsed: parsed, sources: null }); } catch (e) { r = null; }
+              if (r) d2.push(String(r));
+            });
+            stillDoubt = d2.length ? d2 : null;
+          }
+        }
+        if (!parsed.answer) { msgs.push({ role: "user", content: "TOOL RESULTS\n" + resultText + "\nNow reply with the ANSWER: line only." }); continue; }
+      }
+      // A detailed answer from passages: every sentence is checked against
+      // the passage it cites; the AI gets one turn to fix what is wrong.
+      if (sources && detail && !parsed.exprText && !parsed.need && window.Lantern.libraryGround) {
+        var g = window.Lantern.libraryGround(shown, sources, said), gp = g.problems.slice();
+        // (1.24.6) ...unless Lantern found its sentences in the passages: then
+        // Lantern cites them itself (below), and there is nothing to send back
+        if (!g.declined && g.sentences.length && !g.cited && !rec.carried && !g.loose.length) gp.push("the answer cites none of the passages: put [n] at the end of each sentence that uses passage n");
+        if (gp.length && !questioned) {
+          questioned = true;
+          note("Lantern checked each sentence against the passages: " + gp.join("; ") + ". Asking the AI again\u2026");
+          msgs.push({ role: "user", content: "Lantern checked each sentence against the passages: " + gp.join("; ") +
+            ".\nReply with the whole answer again: [n] only after a sentence that passage n supports, your own reasoning without [n], and QUOTE lines copied exactly." });
+          continue;
+        }
+        rec.backed = g.backed; rec.quotesOk = g.quotes.length ? g.quotes.every(function (x) { return x.ok; }) : null;
+        // (1.24.5) A sentence a passage says, which the AI did not cite:
+        // Lantern cites it itself, counts it as backed, and says so. On its
+        // run of 1.24.4 the 2B gave the Fits lesson's own eight sentences
+        // under "From my own knowledge:" with no [n], and Lantern, which had
+        // found every one of them in the passage, counted none.
+        rec.ownSentences = g.own.length;
+        if (g.loose.length) {
+          rec.citedByLantern = g.loose.length; rec.backed += g.loose.length;
+          note("Lantern found " + g.loose.length + " of the AI\u2019s sentences in the passages, though the AI did not cite them" +
+            (OWNK && OWNK.mark.test(shown) ? " and called its answer its own knowledge" : "") + ": " + (g.loose.length === 1 ? "that one is" : "those are") + " what the passages say.");
+        }
+        // an answer from the AI's own knowledge with nothing from the passages:
+        // its own note says so, without a list of every line (1.13.0)
+        var ownOnly = OWNK && OWNK.mark.test(shown) && !g.backed && !g.wrong.length && !g.loose.length;
+        if (window.Lantern.libraryGroundView && g.sentences.length && !ownOnly) show(function () { return window.Lantern.libraryGroundView(g); });
+        if (window.Lantern.assistSourcesView) show(function () { return window.Lantern.assistSourcesView({ text: shown, parsed: parsed, sources: sources }); });
+        if (gp.length) { rec.stillDoubt = gp; note("\u26a0 Lantern still questions this answer: " + gp.join("; ") + ". Check it before you use it.", "danger"); }
+        break;
+      }
+      if (parsed.answer && sources && !parsed.exprText) {
+        var cdoubts = [];
+        (window.Lantern.assistChecks || []).forEach(function (c) {
+          var r = null; try { r = c(said, "", { steps: [], value: null }, { text: shown, parsed: parsed, sources: sources }); } catch (e) { r = null; }
+          if (r) cdoubts.push(String(r));
+        });
+        if (cdoubts.length && !questioned) {
+          questioned = true;
+          note("Lantern questioned this: " + cdoubts.join("; ") + ". Asking the AI again\u2026");
+          msgs.push({ role: "user", content: "Lantern questioned that: " + cdoubts.join("; ") +
+            ".\nReply again: ANSWER with [n] after each fact, and a QUOTE [n] line copied exactly from passage n." +
+            "\nIf the passages do not answer it, reply exactly: ANSWER: Not in my library." });
+          continue;
+        }
+        stillDoubt = cdoubts.length ? cdoubts : null;
+      }
+      if (parsed.answer) {
+        // the corrected answer still types Lantern's results its own way:
+        // Lantern puts its results in and says so (bench run 11, 1.13.3)
+        var RCK = window.Lantern.aiResultChecks, ansIn = parsed.answer;
+        if (stillDoubt && parsed.exprText && lastSteps && RCK && RCK.repair) {
+          var rp = RCK.repair(parsed.answer, lastSteps, said, parsed.exprText);
+          if (rp) {
+            ansIn = rp.text; rec.repaired = rp.changes.map(function (c) { return c.from + " -> " + c.to; });
+            note("Lantern put its own results into the AI\u2019s sentence, which typed them differently: " +
+              rp.changes.map(function (c) { return "\u201c" + c.from + "\u201d \u2192 \u201c" + c.to + "\u201d"; }).join(", ") + ".");
+            var pfix = {}, left = [];
+            for (var pk in parsed) pfix[pk] = parsed[pk];
+            pfix.answer = ansIn;
+            (window.Lantern.assistChecks || []).forEach(function (c) {
+              var r = null; try { r = c(said, parsed.exprText, { steps: lastSteps, value: lastValue }, { text: shown, parsed: pfix, sources: null }); } catch (e) { r = null; }
+              if (r) left.push(String(r));
+            });
+            stillDoubt = left.length ? left : null;
+          }
+        }
+        var fa = A.finalAnswer ? A.finalAnswer(ansIn, lastValue, lastSteps) : { text: ansIn, mismatch: false };
+        rec.answerText = fa.text;
+        if (sources || puzzled) fa.unchecked = false;
+        // (1.24.44) numbers Lantern itself showed the AI for this question (what is open in a tile: AI_DOORS) are not the
+        // AI's alone: Lantern.chatVouch = [fn(question, answer) -> true when every number in the answer is one Lantern showed]
+        if (fa.unchecked) (window.Lantern.chatVouch || []).forEach(function (fn) { try { if (fn(said, fa.text)) fa.unchecked = false; } catch (e) { /* that one only */ } });
+        if (ui.answer) ui.answer(fa.text);
+        if (fa.mismatch) note("\u26a0 The AI\u2019s sentence does not match Lantern\u2019s computed result above. Trust the computed number.", "danger");
+        if (fa.unchecked && !(OWNK && OWNK.mark.test(shown))) note("\u26a0 Lantern computed nothing for this answer: its numbers come from the AI alone.");
+        if (fa.otherUnit) note("\u26a0 The sentence matches Lantern\u2019s result only in a different unit. Check the unit of the computed number.");
+        if (sources && window.Lantern.assistSourcesView) show(function () { return window.Lantern.assistSourcesView({ text: shown, parsed: parsed, sources: sources }); });
+        if (stillDoubt) { rec.stillDoubt = stillDoubt; note("\u26a0 Lantern still questions this answer: " + stillDoubt.join("; ") + ". Check it before you use it.", "danger"); }
+      }
+      break;
+    }
+    // (1.24.34, the first review) the reply's other blocks held across a correction that came back in prose: shown now
+    if (restHeld && restHeld.length) { restHeld.forEach(function (m3) { (rec.moreMade = rec.moreMade || []).push(m3); show(function () { return window.Lantern.aiAct.view(m3); }); }); restHeld = null; }
+    if (ownWords && !sources && !rec.made && !parsed.exprText)
+      note(rec.catalog ? "\u25e6 Answered from Lantern\u2019s own catalog (above), read from its modules \u2014 tap an entry to open it." :
+        "\u25e6 Answered from the AI\u2019s own reasoning \u2014 not from the library or the formula engine. Weigh it yourself.");
+    rec.answer = parsed ? parsed.answer : null;
+    // the AI's own knowledge, said so or not, is labelled as such (1.12.9)
+    var OWNE = window.Lantern.chatOwn;
+    rec.own = !!(OWNE && OWNE.mark.test(rec.final));
+    rec.declined = !rec.own && (/not in (my library|the document)/i.test(rec.answer || "") || /^\s*not in (my library|the document)\.?\s*$/im.test(rec.final));
+    // (1.24.5) ... but not when every sentence of it is in the passages (above)
+    if (rec.own && rec.citedByLantern && !rec.ownSentences) rec.own = false;
+    // (1.24.44) not said of an answer Lantern gave by its own rule (Lantern.aiGuards: the AI was not asked), nor of one
+    // about a thing Lantern put in front of the AI: Lantern.chatShown = [fn(question, rec) -> true] (AI_DOORS: a film, a
+    // sheet or a PDF open in its tile; what is said under such an answer is the door's own)
+    var shownIt = guarded || (window.Lantern.chatShown || []).some(function (fn) { try { return !!fn(q, rec); } catch (e) { return false; } });
+    var ownNote = OWNE && !shownIt ? OWNE.note({ text: rec.final, own: rec.own, sources: sources, computed: lastValue != null || !!(parsed && parsed.exprText) || puzzled,
+      made: !!rec.made, ownWords: ownWords, declined: rec.declined }) : "";
+    if (ownNote) note(ownNote, "la-own");
+    rec.sources = sources;
+    // Views other modules add under the reply (Lantern.chatReplyViews =
+    // [{id, view(rec, question) -> element|null}]): code written in a reply
+    // without a MAKE CODE block gets checked, with Open in Code Lab (1.13.0).
+    (window.Lantern.chatReplyViews || []).forEach(function (rv) {
+      show(function () { try { return rv && rv.view ? rv.view(rec, q) : null; } catch (e) { return null; } });
+    });
+    return rec;
+  };
+  // converse(turns, opts {call, noPuzzle, max_tokens}) -> Promise<{turns:
+  // [record], text}>: a whole
+  // conversation with no page (Lantern Bench's "chat" questions).
+  if (ASSIST_CHAT_ready) C.converse = async function (turns, opts) {
+    var hist = [], out = [];
+    for (var i = 0; i < turns.length; i++) out.push(await C.turn(hist, turns[i], {}, { headless: true, call: opts && opts.call,
+      noPuzzle: !!(opts && opts.noPuzzle), max_tokens: opts && opts.max_tokens }));
+    P.st.puzzleOff = false;
+    return { turns: out, text: out.length ? out[out.length - 1].final : "" };
+  };
+  // forgetPictures() -- the person took their picture away (CHAT_PICTURES):
+  // it is not sent with later questions.
+  C.forgetPictures = function () { P.ui.msgs.keepPicture = null; };
+  async function send() {
+    var q = P.ui.qIn.value.replace(/^\s+|\s+$/g, "");
+    if (!q || P.ui.busy) return;
+    var input = P.ui.qIn, hist = P.ui.msgs, start = hist.length, turn = hist.turnStart;
+    var current = P.st.currentQ, prev = P.st.prevQ, seen = (hist.seen || []).length, asked = (hist.asked || []).length;
+    P.ui.qIn.value = "";
+    P.view.bubble("user", q);
+    P.ui.busy = true;
+    var ui = {
+      note: function (text, cls) { P.ui.log.appendChild(el("p", { "class": cls || "muted", text: text })); P.ui.log.scrollTop = P.ui.log.scrollHeight; },
+      reply: function (text) { P.view.md(text); },
+      tool: function (run) { P.view.bubble("tool", C.toolText(run), true); },
+      answer: function (text) { P.view.answer(text); },
+      node: function (fn) { var n = fn(); if (n) { P.ui.log.appendChild(n); P.ui.log.scrollTop = P.ui.log.scrollHeight; } },
+      proposal: function (p) { P.view.proposal(p, F.stage(p.name, p.text, "proposed in chat")); },
+      status: function (t) { P.ui.statusEl.textContent = t; }
+    };
+    try { await C.turn(hist, q, ui); }
+    catch (e) {
+      var problem = (e && e.message) || e || "No reply";
+      P.view.bubble("ai", "The model request failed. " + problem + (Lantern.ai && (Lantern.ai.resolve() === "device" || /still loading/.test(problem)) ? "" :
+        " \u2014 check the endpoint fields above and that the server allows browser origins (see the ? guide)."));
+      // An unanswered text question must not go along again on the next
+      // Send. Leave a partial conversation or an attached picture intact.
+      if (hist === P.ui.msgs && (hist.length === start ||
+          (hist.length === start + 1 && hist[start].role === "user" && typeof hist[start].content === "string"))) {
+        hist.length = start;
+        hist.turnStart = turn;
+        if (hist.seen) hist.seen.length = seen;
+        if (hist.asked) { hist.asked.length = asked; hist.askedText.length = asked; }
+        P.st.currentQ = current; P.st.prevQ = prev;
+        if (input === P.ui.qIn) {
+          if (!input.value) input.value = q;
+          try {
+            if (L.chatLocal && L.chatLocal.view) ui.node(function () { return L.chatLocal.view(q); });
+          } catch (ignored) { /* local evidence is optional */ }
+        }
+      }
+    }
+    P.ui.busy = false;
+    P.ui.statusEl.textContent = "";
+  }
+  // (1.24.44) the question before this one in the conversation, "" when it is the first (a door's follow-up: AI_DOORS)
+  C.prevQuestion = function () { return P.st.prevQ; };
+  C.callChat = async function (endpoint, model, messages, opts) {
+    endpoint = endpoint || Lantern.store.get("assist.endpoint", "http://127.0.0.1:11434/v1/chat/completions");
+    model = model || Lantern.store.get("assist.model", "qwen2.5:3b-instruct");
+    if (window.Lantern.aiRoute)
+      return window.Lantern.aiRoute([{ role: "system", content: C.buildSystem(P.st.currentQ) }].concat(messages), { temperature: 0, max_tokens: (opts && opts.max_tokens) || 1536, grammar: opts && opts.grammar });
+    var body = JSON.stringify({ model: model || "", stream: false, temperature: 0,
+      messages: [{ role: "system", content: C.buildSystem(P.st.currentQ) }].concat(messages) });
+    var res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: body });
+    if (!res.ok) throw new Error("Server said " + res.status + " " + res.statusText);
+    var data = await res.json();
+    if (data.choices && data.choices[0] && data.choices[0].message) return data.choices[0].message.content || "";
+    if (data.message && data.message.content) return data.message.content;
+    throw new Error("Unrecognised server reply shape");
+  };
+  if (P.view) Lantern.register("chat", {
+    name: "Chat", glyph: "\u00bb", color: "#0d9488",
+    desc: "Talk to your AI, on your terms",
+    mount: function (ws) {
+      var wrap = el("div", { "class": "wrap", style: "max-width:760px;display:flex;flex-direction:column;min-height:70vh" });
+      var ep = el("input", { value: Lantern.store.get("assist.endpoint", "http://127.0.0.1:11434/v1/chat/completions"), style: "flex:2;min-width:200px", "aria-label": "Server endpoint" });
+      var md = el("input", { value: Lantern.store.get("assist.model", "qwen2.5:3b-instruct"), style: "flex:1;min-width:110px", "aria-label": "Model name" });
+      function saveCfg() { Lantern.store.set("assist.endpoint", ep.value); Lantern.store.set("assist.model", md.value); }
+      ep.onchange = saveCfg; md.onchange = saveCfg;
+      var AI = Lantern.ai;
+      if (AI) wrap.appendChild(el("p", { "class": "muted", style: "margin:4px 0", html: "Using <b>" + Lantern.esc(AI.describe()) + "<\u002Fb> \u2014 <a href=\"#ai\">change<\u002Fa>" }));
+      if (!AI || (AI.resolve() === "server" && !AI.server.sameOrigin)) wrap.appendChild(el("div", { "class": "row", style: "flex-wrap:wrap" }, [ep, md]));
+      P.ui.log = el("div", { style: "flex:1;overflow-y:auto;display:flex;flex-direction:column;padding:6px 0", "aria-label": "Conversation" });
+      wrap.appendChild(P.ui.log);
+      P.view.bubble("ai", "Ask about a lesson, check a calculation, or draft a table or song. You can also paste a screenshot." + (L.chatLocal ? " For a quick search, type a topic like inner tube and choose Find offline." : ""));
+      P.ui.statusEl = el("div", { "class": "muted", style: "min-height:18px" });
+      wrap.appendChild(P.ui.statusEl);
+      if (L.chatLocal) wrap.appendChild(el("p", { "class": "muted", style: "margin:4px 0 8px", id: "chat-local-hint",
+        text: "Find offline searches built-in sources or checks a sum like =6*7 without sending anything. Send or Enter asks your AI." }));
+      P.ui.qIn = el("input", { placeholder: "Ask\u2026", style: "flex:1 1 205px;min-width:120px;max-width:100%;margin:3px 4px 3px 0", "aria-label": "Message" });
+      if (L.chatLocal) P.ui.qIn.setAttribute("aria-describedby", "chat-local-hint");
+      P.ui.qIn.addEventListener("keydown", function (e) { if (e.key === "Enter") send(); });
+      var inRow = el("div", { "class": "row", style: "gap:0" }, [P.ui.qIn, el("button", { "class": "primary", text: "Send", onclick: send })]);
+      // buttons other modules add beside Send (Lantern.chatTools), such as
+      // Text Reader's "Read a page"
+      var capi = { input: P.ui.qIn, send: function (text) { if (text != null) P.ui.qIn.value = text; send(); },
+        note: function (text, cls) { P.ui.log.appendChild(el("p", { "class": cls || "muted", text: text })); P.ui.log.scrollTop = P.ui.log.scrollHeight; },
+        node: function (n) { if (n) { P.ui.log.appendChild(n); P.ui.log.scrollTop = P.ui.log.scrollHeight; } },
+        status: function (t) { P.ui.statusEl.textContent = t || ""; }, busy: function () { return P.ui.busy; } };
+      (window.Lantern.chatTools || []).forEach(function (t) {
+        if (!t.label) return;   // (1.24.44) a tool with no label has no button: only its init, run each time Chat opens (AI_DOOR_ACT)
+        try { inRow.insertBefore(el("button", { style: "margin:3px 4px 3px 0", title: t.title || t.label, "aria-label": t.title || t.label, text: t.label, onclick: function () { t.run(capi); } }), inRow.firstChild); } catch (e) { }
+      });
+      (window.Lantern.chatTools || []).forEach(function (t) { if (t.init) { try { t.init(capi); } catch (e) { } } });
+      wrap.appendChild(inRow);
+      ws.appendChild(wrap);
+    }
+  });
+})();
+// ===========================================================================
+// MODULE: ASSIST_CHAT - END

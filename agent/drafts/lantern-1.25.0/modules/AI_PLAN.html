@@ -1,0 +1,173 @@
+// MODULE: AI_PLAN - START
+// Depends: AI_ACTIONS (Lantern.aiActions hook), PLANNER (Lantern.plannerDocs)
+//          -- feature-detected
+// Exports: Lantern.aiPlan = {plan(block, today), when, said(question, today)} (for tests); adds the PLAN
+//          action
+// ===========================================================================
+// MAKE PLAN: the AI writes what to do when, and Lantern puts it in the
+// Planner. The AI says when in words -- today, tomorrow, in 3 weeks, next
+// Monday, or a date -- and how often; Lantern does the calendar arithmetic
+// (small models get dates wrong), so the dates are right by construction:
+//     MAKE PLAN: Compressor upkeep
+//     today | Drain the condensate from the tank | every day
+//     in 1 month | Check the drive belt tension | every month
+//     2026-12-01 | Change the oil (every 500 hours)
+//     END
+// The Planner repeats daily, weekly, monthly or yearly; a job every 2 weeks
+// or every 500 hours is written as its own dated lines. Lantern checks each
+// date reads, none is in the past, and every line says what to do.
+(function () {
+  var L = window.Lantern;
+  if (!L) return;
+  var ACTS = window.Lantern.aiActions = window.Lantern.aiActions || [];
+  var DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"], MAX = 60;
+  var MON = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+  function pad(n) { return n < 10 ? "0" + n : String(n); }
+  function iso(d) {
+    var y = d.getFullYear();
+    return y >= 1000 && y <= 9999 ? y + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) : null;
+  }
+  function calendarDay(y, mo, day) {
+    var d = new Date(y, mo, day, 12);
+    return d.getFullYear() === y && d.getMonth() === mo && d.getDate() === day ? iso(d) : null;
+  }
+  function parseIso(s) { var p = s.split("-"); return new Date(+p[0], +p[1] - 1, +p[2], 12, 0, 0); }
+  // when(text, today) -> ISO date or null
+  function when(t, today) {
+    today = today || (L.today ? L.today() : iso(new Date()));
+    var s = String(t).toLowerCase().replace(/^\s+|\s+$/g, "").replace(/^(on|from|starting|start)\s+/, ""), d = parseIso(today), m;
+    if (iso(d) !== today) return null;
+    if (/^(today|now|tonight)$/.test(s)) return today;
+    if (s === "tomorrow") { d.setDate(d.getDate() + 1); return iso(d); }
+    if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s))) return calendarDay(+m[1], +m[2] - 1, +m[3]);
+    if ((m = /^in\s+(an?|one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+(day|week|month|year)s?$/.exec(s))) {
+      var n = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 }[m[1]] || +m[1];
+      if (m[2] === "day") d.setDate(d.getDate() + n);
+      else if (m[2] === "week") d.setDate(d.getDate() + 7 * n);
+      else {
+        // Use the same month-end rule for "one year" and "12 months".
+        var day = d.getDate();
+        d.setDate(1); d.setMonth(d.getMonth() + n * (m[2] === "year" ? 12 : 1));
+        d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+      }
+      return iso(d);
+    }
+    if ((m = /^(next\s+|this\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)$/.exec(s))) {
+      var k = DAYS.indexOf(m[2]), add = (k - d.getDay() + 7) % 7;
+      if (add === 0) add = /^this/.test(m[1] || "") ? 0 : 7;
+      d.setDate(d.getDate() + add);
+      return iso(d);
+    }
+    // "1 December", "December 1", "Dec 1 2026"
+    if ((m = /^(\d{1,2})\s+([a-z]{3,9})\.?(?:,?\s+(\d{4}))?$/.exec(s)) || (m = /^([a-z]{3,9})\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?$/.exec(s))) {
+      var first = /^\d/.test(m[1]), dd = first ? +m[1] : +m[2], word = first ? m[2] : m[1];
+      if (word === "sept") word = "sep";
+      var mo = MON.map(function (name) { return word.length === 3 ? name.slice(0, 3) : name; }).indexOf(word);
+      if (mo < 0) return null;
+      if (m[3]) return calendarDay(+m[3], mo, dd);
+      // An undated 29 February can be eight years away across a century.
+      for (var i = 0; i <= 8; i++) {
+        var candidate = calendarDay(d.getFullYear() + i, mo, dd);
+        if (candidate && candidate >= today) return candidate;
+      }
+    }
+    return null;
+  }
+  function repeatOf(t) {
+    var s = String(t || "").toLowerCase().replace(/^\s+|\s+$/g, "");
+    if (!s || /^(once|none|no|-|one time|one-off)$/.test(s)) return "none";
+    if (/^(daily|every\s*day|each day)$/.test(s)) return "daily";
+    if (/^(weekly|every\s*week|each week)$/.test(s)) return "weekly";
+    if (/^(monthly|every\s*month|each month)$/.test(s)) return "monthly";
+    if (/^(yearly|annually|every\s*year|each year)$/.test(s)) return "yearly";
+    return null;
+  }
+  // plan(block, today) -> {events: [{date, text, repeat}], problems}
+  function plan(block, today) {
+    var out = [], problems = [];
+    today = today || (L.today ? L.today() : iso(new Date()));
+    block.lines.forEach(function (raw) {
+      var line = raw.replace(/^\s+|\s+$/g, "").replace(/^(?:[-*\u2022]|\d{1,2}[.\x29])\s+/, "");
+      if (!line || /^\x60\x60\x60/.test(line) || /^\|?\s*:?-{2,}/.test(line) || /^when\s*\|/i.test(line)) return;
+      var p = line.split("|").map(function (x) { return x.replace(/\*\*/g, "").replace(/^\s+|\s+$/g, ""); });
+      if (p.length < 2) { problems.push("\u201c" + line.slice(0, 50) + "\u201d: write when | what to do | how often"); return; }
+      var date = when(p[0], today), rep = repeatOf(p[2]);
+      if (!date) { problems.push("\u201c" + p[0] + "\u201d is not a date Lantern can read: write today, tomorrow, in 3 weeks, next Monday, 1 December or 2026-12-01"); return; }
+      if (date < today) { problems.push(p[0] + " is in the past"); return; }
+      if (!p[1]) { problems.push("the line for " + p[0] + " does not say what to do"); return; }
+      if (rep === null) { problems.push("\u201c" + p[2] + "\u201d: the Planner repeats every day, week, month or year; write other intervals as separate dated lines"); return; }
+      out.push({ date: date, text: p[1], repeat: rep, said: p[0] });
+    });
+    if (!out.length && !problems.length) problems.push("the plan is empty: one line each, when | what to do | how often");
+    if (out.length > MAX) problems.push("keep it to " + MAX + " lines or fewer");
+    if (!block.closed) problems.push("the plan was cut off before END");
+    out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    return { events: out.slice(0, MAX), problems: problems.slice(0, 8) };
+  }
+  var REP = { none: "", daily: "every day", weekly: "every week", monthly: "every month", yearly: "every year" };
+  // said(question, today) -> [{said, date}]: the start dates the question
+  // itself gives ("starting today", "one week from today", "in 3 days",
+  // "three months from today", "next Monday"). Bench run 14: asked to start
+  // the belt check one week from today, the 4B wrote "in 1 month" -- the
+  // line in Lantern's own example -- and the plan was made with the wrong
+  // date. A date the question gives that no line starts on goes back once.
+  var NW = "(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|\\d+)\\s+(?:day|week|month|year)s?";
+  var SAID = new RegExp("\\b(?:in\\s+" + NW + "(?:\\s+from\\s+(?:today|now))?|" + NW + "\\s+from\\s+(?:today|now)|tomorrow|today|(?:next|this)\\s+(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday))\\b", "gi");
+  function said(q, today) {
+    var out = [], m, t = String(q || "");
+    SAID.lastIndex = 0;
+    while ((m = SAID.exec(t))) {
+      var p = m[0].toLowerCase().replace(/\s+from\s+(today|now)$/, ""), w = /^(today|tomorrow|next|this|in)\b/.test(p) ? p : "in " + p.replace(/^a\b/, "1").replace(/^an\b/, "1");
+      var date = when(w.replace(/^in\s+an?\s/, "in 1 "), today);
+      if (date && !out.some(function (x) { return x.date === date; })) out.push({ said: m[0], date: date });
+    }
+    return out;
+  }
+  function build(block, ctx) {
+    var d = plan(block), added = null, today = L.today ? L.today() : iso(new Date());
+    if (ctx && ctx.question && d.events.length) said(ctx.question, today).forEach(function (x) {
+      if (d.events.some(function (e) { return e.date === x.date; })) return;
+      d.problems.push("the question says \u201c" + x.said + "\u201d (" + x.date + "), but no line starts then: write that line\u2019s when as Lantern reads it, e.g. " +
+        (/from\s+(today|now)$/i.test(x.said) ? "in " + x.said.replace(/\s+from\s+(today|now)$/i, "") : x.said));
+    });
+    return {
+      problems: d.problems, plan: d.events.length ? { events: d.events, count: d.events.length } : null,
+      summary: d.events.length + " entr" + (d.events.length === 1 ? "y" : "ies") + " from " + (d.events[0] ? d.events[0].date : "") + ", dates worked out by Lantern",
+      openLabel: "Add to Planner",
+      preview: function () {
+        var el = L.el, tb = el("table", { style: "border-collapse:collapse;margin-top:6px;font-size:14px" });
+        d.events.forEach(function (e) {
+          tb.appendChild(el("tr", {}, [el("td", { style: "border:1px solid var(--line);padding:3px 8px;white-space:nowrap", text: e.date }),
+            el("td", { style: "border:1px solid var(--line);padding:3px 8px", text: e.text }),
+            el("td", { style: "border:1px solid var(--line);padding:3px 8px;white-space:nowrap", "class": "muted", text: REP[e.repeat] })]));
+        });
+        return el("div", { style: "overflow-x:auto" }, [tb]);
+      },
+      png: null,
+      open: function () {
+        if (!L.plannerDocs || !d.events.length) return;
+        // added once: a second tap only opens the Planner again
+        if (!added) { added = d.events.map(function (e) { return L.plannerDocs.add(e.date, e.text, e.repeat); }); }
+        L.plannerDocs.open(d.events[0].date);
+      }
+    };
+  }
+  window.Lantern.aiPlan = { plan: plan, when: when, said: said };
+  if (!ACTS.some(function (a) { return a.id === "plan"; })) ACTS.push({
+    id: "plan", kind: "PLAN", kinds: ["PLAN", "SCHEDULE", "CALENDAR", "PLANNER"], title: "a plan", opens: "Planner",
+    match: function (q) { return /\b(schedule|planner|calendar|remind(er)?s?|maintenance plan|plan (for|of|my|the|a)|make a plan|timetable|rota|every (day|week|month|year))\b/i.test(q); },
+    prompt: [
+      "MAKE PLAN: <title>   -- dated entries for the Planner; one line each: when | what to do | how often",
+      "when: today, tomorrow, in 3 days, in 2 weeks, in 1 month, next Monday, 1 December or 2026-12-01 (Lantern works out the dates).",
+      "how often: once, every day, every week, every month or every year (other intervals: separate dated lines).",
+      "END",
+      "For example:",
+      "MAKE PLAN: Compressor upkeep",
+      "today | Drain the condensate from the tank | every day",
+      "in 1 month | Check the drive belt tension | every month",
+      "END"],
+    build: function (block, ctx) { return build(block, ctx); }
+  });
+})();
+// ===========================================================================
+// MODULE: AI_PLAN - END

@@ -1,0 +1,120 @@
+// MODULE: LESSON_REVIEW - START
+// Depends: CORE, STORAGE, MATH_LESSONS, CARDS, LESSON_STUDY
+// Exports: (none) -- Saved lessons inside the Flashcards library
+// Boundary: Revisit saved lessons, prepare recall cards and export a reading set.
+// One list across subjects. A practice deck is a copy. Cards retain their
+// own review dates even if their source bookmarks are edited or removed.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.el || !L.lessonStudy || !L.mathLessons || !L.cardLibraryTools) return;
+  var el = L.el, study = L.lessonStudy, ml = L.mathLessons;
+  function words(html) {
+    var holder = el("template", { html: html });
+    function plain(node) {
+      if (node.nodeType === 3) return node.nodeValue;
+      var tag = (node.nodeName || "").toLowerCase(), s = "", i, n = 0;
+      if (/^(style|script|button|input|select|textarea)$/.test(tag)) return "";
+      if (tag === "svg" || tag === "img") return "\n[See the illustration in Lantern.]\n";
+      if (tag === "br" || tag === "hr") return "\n";
+      for (i = 0; i < node.childNodes.length; i++) {
+        var child = node.childNodes[i];
+        if (child.nodeName === "LI") s += tag === "ol" ? (++n) + ". " : "- ";
+        s += plain(child);
+      }
+      if (tag === "sup") return "^(" + s + ")";
+      if (tag === "sub") return "_(" + s + ")";
+      if (tag === "td" || tag === "th") return s + "\t";
+      if (/^(p|h[1-6]|li|div|tr|pre|section|table|ul|ol|blockquote)$/.test(tag)) return s + "\n";
+      return s;
+    }
+    return plain(holder.content || holder).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g,"\n\n").trim();
+  }
+  function pack(rows) {
+    var parts = ["Lantern " + L.version + "  /  " + L.today() + "  /  " + rows.length + (rows.length === 1 ? " lesson" : " lessons"),
+      "Text copy. Check the original lessons for pictures and interactive examples."];
+    rows.forEach(function (r, i) {
+      var d = ml.get(r.key);
+      if (!d) return;
+      parts.push((i + 1) + ". " + d.title, words(d.html));
+      if (d.sources) parts.push(d.sources);
+    });
+    L.download("Lantern-lessons-" + L.today() + ".txt", parts.join("\n\n") + "\n", "text/plain;charset=utf-8");
+  }
+  function pairs(rows) {
+    var out = [], seen = Object.create(null);
+    rows.forEach(function (r) {
+      if (!r.question || !r.answer) return;
+      var key = JSON.stringify([r.question, r.answer]);
+      if (!seen[key]) { seen[key] = true; out.push([r.question,r.answer]); }
+    });
+    return out;
+  }
+  study.refresh = function () {
+    var box = document.querySelector("main .ls-review");
+    if (box && box.redraw) box.redraw();
+  };
+  L.cardLibraryTools.push(function (host) {
+    var list = [], limit = 12;
+    var summary = el("summary", {});
+    var search = el("input", { type: "search", placeholder: "Find by title, note or question", "aria-label": "Find saved lessons" });
+    var status = el("div", { "class": "ls-hint", role: "status" });
+    var controls = el("div", { "class": "row" }), items = el("div", {});
+    var intro = el("p", { "class": "ls-hint" });
+    var box = el("details", { "class": "ls-review" }, [summary, intro, search, status, controls, items]);
+    function paint() {
+      var q = search.value.trim().toLowerCase();
+      var hits = list.filter(function (r) { return [r.title,r.note,r.question].join(" ").toLowerCase().indexOf(q) >= 0; });
+      var cards = pairs(hits);
+      summary.textContent = "Saved lessons (" + list.length + ")";
+      search.hidden = !list.length;
+      intro.textContent = list.length ? "Use the matching lessons for a new deck or a reading pack. The text file leaves out your notes and practice cards." :
+        "Open a lesson in any subject. Choose Study, then Save lesson. Add a question and answer to practise it here.";
+      status.textContent = list.length ? hits.length + (hits.length === 1 ? " matching lesson, " : " matching lessons, ") +
+        cards.length + (cards.length === 1 ? " practice card" : " practice cards") : "";
+      if (list.length && (!L.store.persistent || (L.store.ok && !L.store.ok("study.lessons")))) status.textContent += ". Keep a backup before closing.";
+      controls.textContent = ""; items.textContent = "";
+      if (!hits.length) return;
+      if (cards.length && L.cardDocs && L.cardDocs.create && L.cardDocs.open) {
+        controls.appendChild(el("button", { "class": "primary ls-deck", text: "Make deck (" + cards.length + ")", onclick: function () {
+          var id = L.cardDocs.create("Lesson practice " + L.today(), cards);
+          if (id) L.cardDocs.open(id);
+        } }));
+      }
+      if (L.download) controls.appendChild(el("button", { "class": "ls-export", text: "Save reading pack (.txt)", onclick: function () { pack(hits); } }));
+      hits.slice(0, limit).forEach(function (r) {
+        var open = el("button", { "class": "ls-read", text: r.title, onclick: function () { ml.open(r.key); } });
+        var remove = el("button", { "class": "ls-remove", text: "Remove", "aria-label": "Remove " + r.title + " from saved lessons", onclick: function () {
+          if (!window.confirm("Remove this saved lesson, your note and your practice question? The lesson and any decks you made will stay.")) return;
+          var ok = study.remove(r.key);
+          if (!ok) status.textContent = "The change could not be saved permanently. Use Backup before closing.";
+          if (list.length) search.focus(); else summary.focus();
+        } });
+        var row = el("div", { "class": "ls-entry" }, [el("div", { "class": "ls-links" }, [open, remove])]);
+        if (r.note) row.appendChild(el("p", { text: r.note }));
+        if (r.question) row.appendChild(el("p", { "class": "ls-hint", text: "Practice · " + r.question }));
+        items.appendChild(row);
+      });
+      if (hits.length > limit) items.appendChild(el("button", { text: "Show more", onclick: function () {
+        var next = limit; limit += 12; paint(); items.querySelectorAll(".ls-read")[next].focus();
+      } }));
+    }
+    function reset() { limit = 12; paint(); }
+    box.redraw = function () { list = study.list(); reset(); };
+    box.redraw();
+    search.addEventListener("input", reset);
+    box.open = !!study.openRequested;
+    study.openRequested = false;
+    host.appendChild(box);
+  });
+  document.head.appendChild(el("style", { text: [
+    ".ls-review{max-width:616px;margin:12px auto;padding:0 12px;background:#fff;border:1px solid var(--line);border-radius:10px}",
+    ".ls-review[open]{padding-bottom:12px}.ls-review summary{padding:12px 0;cursor:pointer;font-weight:bold}",
+    ".ls-review .ls-hint{margin:6px 0;color:#455162;font-size:14px}",
+    ".ls-review input{width:100%;min-width:0;margin:6px 0}.ls-review button{margin:3px 4px 3px 0;font-size:15px}",
+    ".ls-review .ls-entry{margin-top:8px;border-top:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}",
+    ".ls-entry p{white-space:pre-wrap}.ls-links{display:flex;align-items:center}.ls-links .ls-read{text-align:left;flex:1;min-width:0;color:#981645;font-weight:600;padding-left:0;border:none}",
+    ".ls-links .ls-remove{font-size:14px}.ls-review summary:focus{outline:2px solid var(--accent)}",
+    "@media(max-width:650px){.ls-review{margin:12px}}"
+  ].join("\n") }));
+})();
+// MODULE: LESSON_REVIEW - END

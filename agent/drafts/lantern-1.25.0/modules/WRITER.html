@@ -1,0 +1,465 @@
+// MODULE: WRITER - START
+// Depends: CORE, STORAGE, SHELL, OFFICE_LIBRARY
+// Exports: Lantern.writerDocs (list, get, create, open); registers "writer"
+//          app; renders the Lantern.writerTools,
+//          Lantern.writerLibTools and Lantern.writerTemplates hooks; runs
+//          Lantern.writerEditHooks when a document opens and filters saved
+//          or exported HTML through Lantern.writerSerialize)
+// ===========================================================================
+// document.execCommand is deprecated in spec but universally implemented,
+// including the old browsers on the hardware this suite targets. That is a
+// deliberate trade: maximum reach over spec purity.
+(function () {
+  var col = Lantern.store.collection("writer.docs");
+  var ws, page, doc = null, saveTimer = null, countEl = null, changed = false;
+  // A save that is waiting (typing pauses 600 ms first) happens now when the
+  // page is closed, reloaded or hidden: the last words used to be lost.
+  function flush() { if (saveTimer && doc) { clearTimeout(saveTimer); saveTimer = null; save(); } }
+  window.addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") flush(); });
+  // writerClean(html) -> HTML with only document structure kept: paragraphs,
+  // headings, lists, tables, bold/italic/underline, links (http, mailto, #)
+  // and pictures held in the file (data:). Used for pasting and importing:
+  // a pasted web page brought its colours (white text), sizes and fixed
+  // positions; an imported .html could run script through onerror and
+  // javascript: links (1.16.0).
+  var KEEP = { P: 1, BR: 1, H1: 1, H2: 1, H3: 1, H4: 1, UL: 1, OL: 1, LI: 1, B: 1, STRONG: 1, I: 1, EM: 1, U: 1, S: 1, STRIKE: 1,
+    SUB: 1, SUP: 1, A: 1, TABLE: 1, THEAD: 1, TBODY: 1, TR: 1, TD: 1, TH: 1, BLOCKQUOTE: 1, PRE: 1, CODE: 1, HR: 1, IMG: 1 };
+  var DROP = { SCRIPT: 1, STYLE: 1, IFRAME: 1, OBJECT: 1, EMBED: 1, LINK: 1, META: 1, TITLE: 1, BASE: 1, SVG: 1, MATH: 1, FORM: 1,
+    INPUT: 1, BUTTON: 1, TEXTAREA: 1, SELECT: 1, NOSCRIPT: 1, TEMPLATE: 1, HEAD: 1, CANVAS: 1, VIDEO: 1, AUDIO: 1 };
+  var BLOCKY = /^(?:P|DIV|H[1-6]|UL|OL|LI|TABLE|BLOCKQUOTE|PRE|HR|SECTION|ARTICLE|HEADER|FOOTER|NAV|ASIDE|MAIN|FIGURE)$/;
+  // olLook(from, to): a numbered list's own style (a, A, i, I, 1) and the number it starts at. A style given as CSS
+  // (Google Docs puts it on each item, many sites on the list) is its type where it is not the one its level shows
+  // anyway; a start is read as a browser reads it (" 4", "+3", "1e3" is 1)
+  var LST = { decimal: "1", "lower-alpha": "a", "lower-latin": "a", "upper-alpha": "A", "upper-latin": "A", "lower-roman": "i", "upper-roman": "I" };
+  function olLook(n, el) {
+    var ty = n.getAttribute("type") || "", li = null, c, css, st = Lantern.lists ? Lantern.lists.start(n.getAttribute("start")) : null;
+    for (c = n.firstChild; c && !li; c = c.nextSibling) if (c.nodeType === 1 && c.tagName === "LI") li = c;
+    // a style given as CSS is what a browser shows, over a type="..." (the second review)
+    css = LST[String((n.style && n.style.listStyleType) || (li && li.style && li.style.listStyleType) || "").toLowerCase()];
+    if (css) ty = css;
+    if (!/^[1aAiI]$/.test(ty)) ty = "";
+    // the style its level shows anyway is left to the level, so it moves with it (Writer's own Save .html writes it)
+    if (ty && Lantern.lists && ty === ["1", "a", "i"][Lantern.lists.level(n) % 3]) ty = "";
+    if (ty) el.setAttribute("type", ty);
+    if (st != null) el.setAttribute("start", String(st));
+  }
+  function writerClean(html) {
+    var src = new DOMParser().parseFromString(String(html || ""), "text/html").body, out = document.createElement("div");
+    (function walk(from, to) {
+      for (var n = from.firstChild; n; n = n.nextSibling) {
+        if (n.nodeType === 3) { to.appendChild(document.createTextNode(n.nodeValue)); continue; }
+        if (n.nodeType !== 1 || DROP[n.tagName]) continue;
+        var tag = n.tagName, el = null;
+        if (KEEP[tag]) {
+          if (tag === "IMG") {
+            var s = n.getAttribute("src") || "";
+            if (/^data:image\x2F/i.test(s)) { el = document.createElement("img"); el.setAttribute("src", s); if (n.getAttribute("alt")) el.setAttribute("alt", n.getAttribute("alt")); to.appendChild(el); }
+            continue;
+          }
+          el = document.createElement(tag.toLowerCase());
+          if (tag === "A") { var h = n.getAttribute("href") || ""; if (/^(?:https?:|mailto:|#)/i.test(h.replace(/\s+/g, ""))) el.setAttribute("href", h); }
+          if ((tag === "TD" || tag === "TH") && /^\d{1,2}$/.test(n.getAttribute("colspan") || "")) el.setAttribute("colspan", n.getAttribute("colspan"));
+          // a numbered list keeps its own style (a, A, i, I, 1) and the number it starts at
+          if (tag === "OL") olLook(n, el);
+          to.appendChild(el); walk(n, el);
+        } else if (tag === "DIV" || tag === "SECTION" || tag === "ARTICLE") {
+          // a div of text is a paragraph; a div of blocks is unwrapped
+          var hasBlock = false;
+          for (var c = n.firstChild; c; c = c.nextSibling) if (c.nodeType === 1 && BLOCKY.test(c.tagName)) { hasBlock = true; break; }
+          if (hasBlock) walk(n, to); else { el = document.createElement("p"); to.appendChild(el); walk(n, el); }
+        } else walk(n, to);   // span, font, mark ...: their words, not their styling
+      }
+    })(src, out);
+    return out.innerHTML;
+  }
+  Lantern.writerClean = writerClean;
+  // writerText(html, numbered) -> plain text, one line per paragraph, heading
+  // or list item (Save .txt ran every paragraph into one line). numbered (Save
+  // .txt): each item with its number as the page shows it ("1.", "a.", "i.";
+  // a bullet "-"), a list in a list indented four spaces a level; without it
+  // (the counts in Stats) every item is "- " as before.
+  function listMarks(html) {
+    var body = new DOMParser().parseFromString("<!DOCTYPE html><body>" + html, "text/html").body, LL = Lantern.lists, doc = body.ownerDocument;
+    var BLK = /^(?:OL|UL|MENU|LI|P|DIV|H[1-6]|TABLE|THEAD|TBODY|TR|TD|TH|BLOCKQUOTE|BODY|PRE|HR)$/, LIST = /^(?:OL|UL|MENU)$/;
+    function blk(n) { return !n || n.nodeType === 1 && BLK.test(n.tagName); }
+    // white space as a browser shows it: a run is one space, and none at a block's ends (an imported page's source
+    // kept its line breaks and tabs); not in <pre> or a tab Writer keeps (white-space:pre)
+    (function ws(el) {
+      for (var c = el.firstChild, nx; c; c = nx) {
+        nx = c.nextSibling;
+        if (c.nodeType === 3) {
+          var v = c.nodeValue.replace(/[ \t\r\n\f]+/g, " ");
+          if (BLK.test(el.tagName)) { if (blk(c.previousSibling)) v = v.replace(/^ /, ""); if (blk(nx)) v = v.replace(/ $/, ""); }
+          if (v) c.nodeValue = v; else el.removeChild(c);
+        } else if (c.nodeType === 1 && c.tagName !== "PRE" && !/white-space:\s*pre/i.test(c.getAttribute("style") || "")) ws(c);
+      }
+    })(body);
+    // an item's paragraphs are its lines
+    Array.prototype.forEach.call(body.querySelectorAll("li"), function (li) {
+      var seen = false;
+      Array.prototype.slice.call(li.childNodes).forEach(function (k) {
+        if (k.nodeType === 1 && /^(?:P|DIV|H[1-6]|BLOCKQUOTE)$/.test(k.tagName)) {
+          if (seen) li.insertBefore(doc.createElement("br"), k);
+          while (k.firstChild) li.insertBefore(k.firstChild, k);
+          li.removeChild(k); seen = true;
+        } else if (k.nodeType === 3 || !LIST.test(k.tagName)) seen = true;
+      });
+    });
+    var cont = [];
+    Array.prototype.forEach.call(body.querySelectorAll("li"), function (li) {
+      var list = li.parentNode, t = list && LIST.test(list.tagName) ? LL.type(list) : "disc", n = 0, c, v;
+      if (/^[1aAiI]$/.test(t)) {
+        v = LL.start(list.getAttribute("start")); n = v == null ? 0 : v - 1;
+        for (c = list.firstChild; c; c = c.nextSibling) if (c.nodeType === 1 && c.tagName === "LI") { v = LL.start(c.getAttribute("value")); n = v == null ? n + 1 : v; if (c === li) break; }
+      }
+      for (c = li; c && c !== body && c.nodeName !== "TD" && c.nodeName !== "TH"; c = c.parentNode) { /* in a cell? */ }
+      var pad = new Array((c && c !== body ? 0 : 4 * (list && LIST.test(list.tagName) ? LL.level(list) : 0)) + 1).join(" "), mk = /^[1aAiI]$/.test(t) ? LL.mark(t, n, LL.own(list)) : "-";
+      li.insertBefore(doc.createTextNode(pad + mk + " "), li.firstChild);
+      cont.push([li, pad + new Array(mk.length + 2).join(" ")]);
+    });
+    // a list in a table cell is a line of the cell: its items one after another
+    Array.prototype.slice.call(body.querySelectorAll("td ol, td ul, th ol, th ul")).reverse().forEach(function (l) {
+      var sp = doc.createElement("span");
+      Array.prototype.slice.call(l.childNodes).forEach(function (k) {
+        if (k.nodeType !== 1 || k.tagName !== "LI") return;
+        if (sp.firstChild) sp.appendChild(doc.createTextNode(" "));
+        while (k.firstChild) sp.appendChild(k.firstChild);
+      });
+      if (l.previousSibling) l.parentNode.insertBefore(doc.createTextNode(" "), l);
+      l.parentNode.replaceChild(sp, l);
+    });
+    // an item's next lines line up with its words; a list inside an item starts on a line of its own: one that ends
+    // the item goes after it, one with words after it gets a line break before it and the words after it line up
+    cont.forEach(function (x) {
+      var li = x[0], sp = x[1], c, at;
+      if (!li.parentNode || !LIST.test(li.parentNode.tagName)) return;
+      for (c = li.firstChild; c; c = c.nextSibling) if (c.nodeType === 1 && c.tagName === "BR" && c.nextSibling) li.insertBefore(doc.createTextNode(sp), c.nextSibling);
+      var tail = [];
+      c = li.lastChild; at = li.nextSibling;
+      while (c && (c.nodeType === 3 && !/\S/.test(c.nodeValue) || c.nodeType === 1 && LIST.test(c.tagName))) { if (c.nodeType === 1) tail.unshift(c); c = c.previousSibling; }
+      tail.forEach(function (sub) { li.parentNode.insertBefore(sub, at); });
+      for (c = li.firstChild; c; c = c.nextSibling) if (c.nodeType === 1 && c.tagName === "TABLE" && c.previousSibling) li.insertBefore(doc.createElement("br"), c);
+      for (c = li.firstChild; c; c = c.nextSibling) if (c.nodeType === 1 && LIST.test(c.tagName)) {
+        li.insertBefore(doc.createElement("br"), c);
+        if (c.nextSibling) li.insertBefore(doc.createTextNode(sp), c.nextSibling);
+      }
+    });
+    return body.innerHTML;
+  }
+  function writerText(html, numbered) {
+    var src = String(html || "");
+    if (numbered && Lantern.lists && window.DOMParser) src = listMarks(src);
+    var t = src.replace(/<br\s*\x2F?>/gi, "\n").replace(/<li[^>]*>/gi, numbered && src !== String(html || "") ? "" : "- ")
+      .replace(/<\x2F(?:p|div|h[1-6]|li|tr|blockquote|pre)>/gi, "\n").replace(/<\x2Ft[dh]>/gi, "\t")
+      .replace(/<[^>]+>/g, "");
+    var ta = document.createElement("textarea"); ta.innerHTML = t;
+    // (a first line's own indent is kept: a list that begins a level in)
+    return ta.value.replace(/\u00a0/g, " ").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").replace(numbered ? /^(?:[ \t]*\n)+|\s+$/g : /^\s+|\s+$/g, "") + "\n";
+  }
+  Lantern.writerText = writerText;
+  // exec(name, val): execCommand without a value when there is none
+  // (insertHorizontalRule with null made <hr id="null">)
+  function exec(name, val) { if (val == null) document.execCommand(name, false); else document.execCommand(name, false, val); }
+  // toParagraphs(): "Normal text" one block at a time. formatBlock over a
+  // selection of headings and paragraphs moved every heading to the top of
+  // the document (1.16.0); each block on its own keeps the order, and each
+  // step can still be undone.
+  function toParagraphs() {
+    var s = window.getSelection && window.getSelection();
+    if (!s || !s.rangeCount) return;
+    var r = s.getRangeAt(0), blocks = [], i;
+    for (i = 0; i < page.children.length; i++) {
+      var b = page.children[i];
+      if (/^(?:H[1-6]|BLOCKQUOTE|PRE|DIV)$/.test(b.tagName) && b.className !== "lp-gap" && (r.intersectsNode ? r.intersectsNode(b) : true)) blocks.push(b);
+    }
+    for (i = 0; i < blocks.length; i++) {
+      var rr = document.createRange();
+      rr.selectNodeContents(blocks[i]);
+      s.removeAllRanges(); s.addRange(rr);
+      exec("formatBlock", "p");
+    }
+    if (blocks.length) { s.removeAllRanges(); s.addRange(r); }
+  }
+
+  function libView() {
+    doc = null;
+    ws.innerHTML = "";
+    var tbKids = [
+      Lantern.el("button", { "class": "primary", text: "+ New document", onclick: function () {
+        var d = col.put({ id: Lantern.uid(), title: "", html: "<p></p>", words: 0 });
+        editView(d.id);
+      } })
+    ];
+    // Hook: content modules can offer starting templates (see WRITER_TEMPLATES).
+    var tpls = window.Lantern.writerTemplates || [];
+    if (tpls.length) {
+      var opts = "";
+      for (var ti = 0; ti < tpls.length; ti++)
+        opts += "<option value='" + ti + "'>" + Lantern.esc(tpls[ti].name) + "</option>";
+      var tsel = Lantern.el("select", { "aria-label": "Choose a template", html: opts });
+      tbKids.push(tsel);
+      tbKids.push(Lantern.el("button", { text: "+ From template", onclick: function () {
+        var t = tpls[parseInt(tsel.value, 10)];
+        var d = col.put({ id: Lantern.uid(), title: t.title, html: t.html, words: 0 });
+        editView(d.id);
+      } }));
+    }
+    // Hook: extension modules add library actions (see WRITER_IMPORT).
+    var lt = window.Lantern.writerLibTools || [];
+    for (var li = 0; li < lt.length; li++) (function (t) {
+      tbKids.push(Lantern.el("button", { text: t.label, title: t.title || t.label, onclick: function () {
+        t.run({
+          col: col, refresh: libView, open: editView,
+          newDoc: function (title, html) {
+            var d = col.put({ id: Lantern.uid(), title: title || "", html: html || "<p></p>", words: 0 });
+            editView(d.id);
+            return d;
+          }
+        });
+      } }));
+    })(lt[li]);
+    ws.appendChild(Lantern.el("div", { "class": "toolbar" }, tbKids));
+    var library = window.Lantern.officeLibrary, shown = false;
+    if (library && library.render) {
+      try { shown = library.render({ app: "writer", col: col, ws: ws, open: editView, refresh: libView }); } catch (e) {}
+    }
+    if (!shown) {
+      var items = col.all().map(function (d) {
+        return Lantern.el("div", { "class": "item" }, [
+          Lantern.el("div", { "class": "grow", onclick: function () { editView(d.id); } }, [
+            Lantern.el("div", { "class": "t", text: d.title || "Untitled" }),
+            Lantern.el("div", { "class": "s", text: new Date(d.updated).toLocaleString() + " \u00b7 " + (d.words || 0) + " words" })
+          ]),
+          Lantern.el("button", { text: "Delete", onclick: function () {
+            if (Lantern.confirmDel('"' + (d.title || "Untitled") + '"')) { col.del(d.id); libView(); }
+          } })
+        ]);
+      });
+      ws.appendChild(Lantern.el("div", { "class": "list" },
+        items.length ? items : [Lantern.el("p", { "class": "muted", text: "No documents yet. Tap + New document to start writing." })]));
+    }
+  }
+
+  function cmd(name, val) {
+    return function () { page.focus(); exec(name, val); scheduleSave(); };
+  }
+  function words() {
+    // innerText keeps a break between paragraphs (textContent runs
+    // "world</p><p>Second" together as one word); fall back where absent.
+    var raw = page.innerText != null ? page.innerText : page.textContent;
+    var t = raw.replace(/\s+/g, " ").trim();
+    return t ? t.split(" ").length : 0;
+  }
+  function scheduleSave() {
+    changed = true;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, 600);
+  }
+  // cleanHtml() -- document HTML with Lantern.writerSerialize filters
+  // applied, so UI-only helper nodes (e.g. WRITER_PAGES gutters) are never
+  // stored or exported.
+  function cleanHtml() {
+    var html = page.innerHTML;
+    var fx = window.Lantern.writerSerialize || [];
+    for (var i = 0; i < fx.length; i++) {
+      try { html = fx[i](html) || html; } catch (e) {}
+    }
+    return html;
+  }
+  // save(): only a document that changed is written (just opening one used
+  // to give it a new date and move it to the top of the list); when the
+  // browser's storage is full it says NOT saved, not "saved"
+  function save() {
+    if (!doc) return;
+    clearTimeout(saveTimer); saveTimer = null;
+    if (!changed) return;
+    doc.html = cleanHtml();
+    doc.words = words();
+    col.put(doc);
+    changed = false;
+    var ok = Lantern.store.persistent && (!Lantern.store.ok || Lantern.store.ok("writer.docs"));
+    if (countEl) {
+      countEl.textContent = doc.words + " words \u00b7 " + (ok ? "saved" : Lantern.store.persistent ? "Not saved. Storage is full. Save .html now." : "Only in this tab. Save .html before closing.");
+      countEl.style.color = ok ? "" : "var(--bad,#b91c1c)";
+    }
+  }
+
+  // toolApi() -- the object handed to Lantern.writerTools extensions.
+  function toolApi() {
+    return {
+      page: page,
+      doc: doc,
+      exec: function (name, val) { page.focus(); exec(name, val); scheduleSave(); },
+      save: function () { changed = true; save(); },
+      text: function () { return writerText(cleanHtml()); },
+      toParagraphs: function () { page.focus(); toParagraphs(); scheduleSave(); },
+      scheduleSave: scheduleSave,
+      words: words,
+      panel: function (el) { ws.insertBefore(el, page); return el; }
+    };
+  }
+
+  // exportHtml(): the title once (a document that starts with it as its
+  // heading had it twice), and tables with their lines
+  function exportHtml() {
+    var inner = typedLists(cleanHtml()), first = /^\s*<h1[^>]*>([\s\S]*?)<\x2Fh1>/i.exec(inner);
+    var sameTitle = first && first[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() === String(doc.title || "").trim();
+    var body = (sameTitle || !doc.title ? "" : "<h1>" + Lantern.esc(doc.title) + "</h1>") + inner;
+    var html = "<!DOCTYPE html><html><head><meta charset='utf-8'><title>" +
+      Lantern.esc(doc.title || "Untitled") + "</title><style>table{border-collapse:collapse}td,th{border:1px solid #999;padding:4px 8px}" + (Lantern.lists ? "\n" + Lantern.lists.css("body") : "") + "</style></head><body style='max-width:720px;margin:24px auto;" +
+      "font-family:Georgia,serif;line-height:1.6;padding:0 16px'>" + body + "</body></html>";
+    Lantern.download((doc.title || "document") + ".html", html, "text/html");
+  }
+  // a list in a list with no style of its own is given its level's (type="a"), so a program that reads no CSS
+  // (LibreOffice, Word) shows 1. a. i. too; the page's CSS goes in the file as well
+  function typedLists(html) {
+    if (!Lantern.lists || !window.DOMParser || !/<(?:ol|ul)[\s>]/i.test(html)) return html;
+    var body = new DOMParser().parseFromString("<!DOCTYPE html><body>" + html, "text/html").body;
+    Array.prototype.forEach.call(body.querySelectorAll("ol, ul"), function (l) {
+      if (Lantern.lists.level(l) > 0 && !Lantern.lists.own(l)) {
+        var t = Lantern.lists.type(l);
+        l.setAttribute("type", t);
+        // past z a level's letters go aa, bb in the file as on the page (a browser takes the style over the type)
+        if (t === "a") l.setAttribute("style", "list-style-type:lower-alpha;list-style-type:lp-word-alpha");
+      }
+    });
+    return body.innerHTML;
+  }
+  function exportTxt() {
+    Lantern.download((doc.title || "document") + ".txt", writerText(cleanHtml(), true));
+  }
+
+  function editView(id) {
+    // A same-app open bypasses unmount. Keep the last keystrokes on their original document.
+    flush();
+    doc = col.get(id);
+    if (!doc) return libView();
+    ws.innerHTML = "";
+    var titleIn = Lantern.el("input", {
+      value: doc.title || "", placeholder: "Document title",
+      style: "flex:1;min-width:140px;font-weight:600;",
+      oninput: function () { doc.title = titleIn.value; scheduleSave(); }
+    });
+    var edKids = [
+      Lantern.el("button", { "class": "ghost", text: "\u2190 Documents", onclick: function () { save(); ws.style.overflowX = ""; libView(); } }),
+      titleIn,
+      Lantern.el("button", { text: "B", style: "font-weight:700", title: "Bold", onclick: cmd("bold") }),
+      Lantern.el("button", { text: "I", style: "font-style:italic", title: "Italic", onclick: cmd("italic") }),
+      Lantern.el("button", { text: "U", style: "text-decoration:underline", title: "Underline", onclick: cmd("underline") }),
+      Lantern.el("button", { text: "H1", title: "Heading", onclick: cmd("formatBlock", "h1") }),
+      Lantern.el("button", { text: "H2", title: "Subheading", onclick: cmd("formatBlock", "h2") }),
+      Lantern.el("button", { text: "\u00b6", title: "Normal text", onclick: function () { page.focus(); toParagraphs(); scheduleSave(); } }),
+      Lantern.el("button", { text: "\u2022 List", onclick: cmd("insertUnorderedList") }),
+      Lantern.el("button", { text: "1. List", onclick: cmd("insertOrderedList") })
+    ];
+    // Hook: extension modules add editor tools (see WRITER_FORMAT, WRITER_FIND,
+    // WRITER_STATS, WRITER_OUTLINE, WRITER_HISTORY).
+    var xt = window.Lantern.writerTools || [];
+    for (var xi = 0; xi < xt.length; xi++) (function (t) {
+      edKids.push(Lantern.el("button", { text: t.label, title: t.title || t.label,
+        style: t.style || "", onclick: function () { t.run(toolApi()); } }));
+    })(xt[xi]);
+    edKids.push(Lantern.el("span", { "class": "sp" }));
+    edKids.push(Lantern.el("button", { text: "Print / PDF", onclick: function () { save(); window.print(); } }));
+    edKids.push(Lantern.el("button", { text: "Save .html", onclick: function () { save(); exportHtml(); } }));
+    edKids.push(Lantern.el("button", { text: "Save .txt", onclick: function () { save(); exportTxt(); } }));
+    var tb = Lantern.el("div", { "class": "toolbar" }, edKids);
+    page = Lantern.el("div", {
+      "class": "page print-area", contenteditable: "true",
+      "aria-label": "Document text", html: doc.html && doc.html !== "<p></p>" ? doc.html : "<p><br></p>",
+      oninput: scheduleSave
+    });
+    changed = false;
+    // new lines are paragraphs (typing in a new document made bare text and divs)
+    try { document.execCommand("defaultParagraphSeparator", false, "p"); } catch (e) { /* old browser */ }
+    // a paste keeps the words and the structure, not the source's styling
+    // Tab (it left the page, and the words typed next went nowhere): at the start or the end of a list item's words,
+    // or over a selection, it makes the items sub-items, as Word and Google Docs do at the start of one (a person
+    // typing a list presses it after the words too); in the middle of the words it types a tab. Shift+Tab in a list
+    // item takes it back a level, not past the first (there it does nothing). In a table cell Tab goes to the next
+    // cell (Shift+Tab the one before); anywhere else it types a tab. Esc lets the next Tab leave the page.
+    page.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") { page.blur(); return; }
+      if (e.key !== "Tab" || e.ctrlKey || e.altKey || e.metaKey) return;
+      var sel = window.getSelection && window.getSelection();
+      if (!sel || !sel.rangeCount) return;
+      var r = sel.getRangeAt(0), n = r.startContainer, li = null, cell = null, lv = 0;
+      for (var x = n; x && x !== page; x = x.parentNode) {
+        if (!li && !cell && x.nodeName === "LI") li = x;
+        if (!li && !cell && (x.nodeName === "TD" || x.nodeName === "TH")) cell = x;
+        if (li && /^(?:OL|UL|MENU)$/.test(x.nodeName)) lv++;
+      }
+      if (!x) return;
+      e.preventDefault();
+      if (li) {
+        var before = document.createRange(), after = document.createRange(), sub = null;
+        for (var k2 = li.firstChild; k2 && !sub; k2 = k2.nextSibling) if (k2.nodeType === 1 && /^(?:OL|UL|MENU)$/.test(k2.nodeName)) sub = k2;
+        before.setStart(li, 0); before.setEnd(r.startContainer, r.startOffset);
+        after.setStart(r.endContainer, r.endOffset);
+        if (sub) after.setEndBefore(sub); else after.setEnd(li, li.childNodes.length);
+        if (e.shiftKey || !r.collapsed || !/\S/.test(before.toString()) || !/\S/.test(after.toString())) {
+          if (!e.shiftKey) exec("indent");
+          else if (lv > 1) exec("outdent");
+          scheduleSave();
+          return;
+        }
+      }
+      if (cell) {
+        var tb = cell; while (tb && tb.nodeName !== "TABLE") tb = tb.parentNode;
+        var cells = Array.prototype.slice.call((tb || cell.parentNode).querySelectorAll("td, th")), k = cells.indexOf(cell) + (e.shiftKey ? -1 : 1);
+        if (k >= 0 && k < cells.length) { var to = document.createRange(); to.selectNodeContents(cells[k]); to.collapse(false); sel.removeAllRanges(); sel.addRange(to); }
+        return;
+      }
+      // (a browser keeps a typed tab in <span style="white-space:pre">, as Writer keeps a Word file's)
+      if (!e.shiftKey) { exec("insertText", "\t"); scheduleSave(); }
+    });
+    page.addEventListener("paste", function (e) {
+      var cd = e.clipboardData, h = cd && cd.getData && cd.getData("text/html");
+      if (!h) return;
+      e.preventDefault();
+      exec("insertHTML", writerClean(h));
+      scheduleSave();
+    });
+    countEl = Lantern.el("div", { "class": "muted", style: "text-align:center;padding:4px 0 16px",
+      text: (doc.words || 0) + " words" });
+    ws.appendChild(tb);
+    ws.appendChild(page);
+    ws.appendChild(countEl);
+    page.focus();
+    // Hook: persistent editor features that live for the whole edit session
+    // (see WRITER_PAGES). Each hook is isolated so one failing cannot break
+    // the editor or the other hooks.
+    var eh = window.Lantern.writerEditHooks || [];
+    for (var hi = 0; hi < eh.length; hi++) {
+      try { eh[hi](toolApi()); } catch (e) {}
+    }
+  }
+
+  // Public API for other apps (e.g. COMPOSE): documents in and out of Writer
+  // without touching its storage. open(id) shows a document, switching to
+  // Writer if needed (the request is consumed by the next mount).
+  Lantern.writerDocs = {
+    list: function () { return col.all().map(function (d) { return { id: d.id, title: d.title || "", updated: d.updated }; }); },
+    get: function (id) { var d = col.get(id); return d ? { id: d.id, title: d.title || "", html: d.html || "" } : null; },
+    create: function (title, html) { return col.put({ id: Lantern.uid(), title: title || "", html: html || "<p></p>", words: 0 }).id; },
+    open: function (id) {
+      if (ws && document.contains(ws) && document.body.getAttribute("data-app") === "writer") { editView(id); return; }
+      Lantern.writerOpenRequest = id;
+      location.hash = "writer";
+    }
+  };
+  Lantern.register("writer", {
+    name: "Writer", glyph: "\u270e", color: "#2563eb",
+    desc: "Letters, reports, homework",
+    mount: function (el) {
+      ws = el;
+      var want = Lantern.writerOpenRequest;
+      Lantern.writerOpenRequest = null;
+      if (want && col.get(want)) editView(want); else libView();
+    },
+    unmount: function () { if (doc) save(); if (ws) ws.style.overflowX = ""; }
+  });
+})();
+// ===========================================================================
+// MODULE: WRITER - END

@@ -1,0 +1,380 @@
+// MODULE: SHEET_FN_CORE - START
+// Depends: FORMULA (Lantern.formula.register) -- feature-detected
+// Exports: Lantern.sheetFn (err, lz, isRange, grid, flat, nums, N, T,
+//          truthy, crit, wild, eqv, serial, ymd, dayOf, fmtGeneral) for the
+//          other SHEET_FN modules; formula functions: SUMIF SUMIFS COUNTIF
+//          COUNTIFS AVERAGEIF AVERAGEIFS MINIFS MAXIFS SUMPRODUCT SUMSQ
+//          PRODUCT COUNTA COUNTBLANK MEDIAN MODE STDEV VAR LARGE SMALL RANK
+//          PERCENTILE QUARTILE ROUNDUP ROUNDDOWN INT TRUNC CEILING MROUND
+//          SIGN QUOTIENT GCD LCM RAND RANDBETWEEN LOG10 COMBIN PERMUT DEGREES
+//          RADIANS ATAN2 EVEN ODD POWER... (the .S/.P/.INC/.EQ/.MATH names too)
+// ===========================================================================
+// (1.24.24, Adam: "Anything that is available on commercial software should
+// be available on Lantern as much as possible plus more while being easier
+// to use") Sheets knew about thirty of Excel's functions; a person, or a
+// model writing a formula by habit, met "Unknown function" for SUMIF,
+// VLOOKUP, PMT. These are Excel's, worked as Excel works them: a range's
+// text and blanks skipped where Excel skips them, criteria as Excel reads
+// them (">5", "<>done", "ap*"), the same errors (#N/A not found, #DIV/0!
+// nothing to average, #NUM! out of range).
+(function () {
+  var L = window.Lantern;
+  if (!(L && L.formula && L.formula.register && L.formula.textNum && L.formula.dayOf && L.formula.general)) return;
+  var reg = L.formula.register;
+  function err(code, msg) { var e = new Error(msg || code); e.code = code; return e; }
+  // lz(x): an argument worked out one by one (IFS, CHOOSE...): its error now counts
+  function lz(x) { if (x && x.lazyErr) throw x.lazyErr; return x; }
+  function isRange(x) { return Object.prototype.toString.call(x) === "[object Array]"; }
+  // grid(x): the rows of a range's values (numbers, text, null for a blank); one value is one cell
+  function grid(x) { x = lz(x); if (isRange(x)) return x.cells || [x.slice()]; return [[x]]; }
+  function flat(x) { var g = grid(x), out = [], i; for (i = 0; i < g.length; i++) out.push.apply(out, g[i]); return out; }
+  // ---- dates: the day's number as a spreadsheet counts it (1970-01-01 = 25569)
+  var DAY = 86400000, EPOCH = 25569;
+  var MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  // Excel counts a 29 February 1900 that never was (Lotus 1-2-3's), so its days before 1 March 1900 are one less
+  function serial(y, m, d) {
+    if (y >= 0 && y < 1900) y += 1900;
+    if (y < 1900 || y > 9999) throw err("#NUM!", "a year out of range");
+    var s = Date.UTC(y, m - 1, d) / DAY + EPOCH;
+    if (s < 1) throw err("#NUM!", "a date before 1900");
+    return s < 61 ? s - 1 : s;
+  }
+  function ymd(s) {
+    s = Math.floor(s);
+    if (s === 0) return { y: 1900, m: 1, d: 0, w: 6 };   // Excel's day 0, an empty cell as a date
+    if (s === 60) return { y: 1900, m: 2, d: 29, w: 3 };
+    var t = new Date(Math.round(((s < 60 ? s + 1 : s) - EPOCH) * DAY));
+    return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate(), w: t.getUTCDay() };
+  }
+  // dayOf(text): the day and time a text names (2026-11-17, 17 Nov 2026, 11/17/2026, 14:30), else null; numText(text):
+  // the number a text reads as in Excel ($1,200, 50%, (100), a date, a time, TRUE), else null -- FORMULA's own
+  var dayOf = L.formula.dayOf, numText = L.formula.textNum;
+  var ERRV = /^#(?:ERR|CYCLE|DIV\x2F0!|VALUE!|NAME\?|NUM!|REF!|N\x2FA)$/;
+  // isErr(v): a cell holding an error, as a range given to COUNT or VLOOKUP keeps it
+  function isErr(v) { return typeof v === "string" && ERRV.test(v); }
+  function round15(x) { return Number(x.toPrecision(15)); }
+  function N(x) {
+    x = lz(x);
+    if (x == null) return 0;
+    if (x === "") throw err("#VALUE!", "an empty text (\x22\x22) where a number belongs");
+    if (typeof x === "number") { if (!isFinite(x)) throw err("#NUM!"); return x; }
+    if (isRange(x)) { if (x.cells && x.cells.length === 1 && x.cells[0].length === 1) return N(x.cells[0][0]); throw err("#VALUE!", "a range where one value belongs"); }
+    if (isErr(x)) throw err(x, x);
+    var v = numText(x);
+    if (v !== null) return v;
+    throw err("#VALUE!", "\u201c" + x + "\u201d is not a number");
+  }
+  // a number as text, as a cell shows it unformatted: 15 digits; 1E+21 and 1E-10 for the very large and small
+  var fmtGeneral = L.formula.general;
+  function T(x) {
+    x = lz(x);
+    if (isRange(x)) x = x.cells && x.cells.length === 1 && x.cells[0].length === 1 ? x.cells[0][0] : flat(x)[0];
+    return x == null ? "" : typeof x === "number" ? fmtGeneral(x) : String(x);
+  }
+  function truthy(x) {
+    x = lz(x);
+    if (isRange(x)) x = flat(x)[0];
+    if (x == null) return false;
+    if (x === "") throw err("#VALUE!", "an empty text (\x22\x22) where TRUE or FALSE belongs");
+    if (typeof x === "number") return x !== 0;
+    if (/^\s*true\s*$/i.test(x)) return true;
+    if (/^\s*false\s*$/i.test(x)) return false;
+    return N(x) !== 0;
+  }
+  // the numbers of the arguments, as SUM takes them: a range's numbers (its text and blanks left out), a value given itself
+  function nums(args) {
+    var out = [], i, j;
+    for (i = 0; i < args.length; i++) {
+      var a = lz(args[i]);
+      if (isRange(a)) { if (a.lifted && a.err) throw err(a.err, a.err); for (j = 0; j < a.length; j++) if (typeof a[j] === "number" && isFinite(a[j])) out.push(a[j]); }
+      else if (a != null && a !== "") out.push(N(a));
+    }
+    return out;
+  }
+  // ---- criteria, as COUNTIF reads them: 5, ">5", "<>done", "ap*", "", "<>" (not blank), ">2026-01-01"
+  function wild(t) {
+    var re = "", i, c;
+    for (i = 0; i < t.length; i++) {
+      c = t.charAt(i);
+      if (c === "~" && i + 1 < t.length) { re += t.charAt(++i).replace(/[.*+?^${}()|[\]\\\x2F]/g, "\\$&"); continue; }
+      re += c === "*" ? "[\\s\\S]*" : c === "?" ? "[\\s\\S]" : c.replace(/[.*+?^${}()|[\]\\\x2F]/g, "\\$&");
+    }
+    return new RegExp("^" + re + "$", "i");
+  }
+  function cmp(op, a, b) { return op === "=" ? a === b : op === "<>" ? a !== b : op === "<" ? a < b : op === ">" ? a > b : op === "<=" ? a <= b : a >= b; }
+  function blank(v) { return v == null || v === ""; }
+  function crit(c) {
+    c = lz(c);
+    if (isRange(c)) c = flat(c)[0];
+    if (c == null) c = 0;   // an empty cell as the test is 0, as in Excel
+    if (typeof c === "number") { c = round15(c); return function (v) { var x = typeof v === "number" ? v : blank(v) || isErr(v) ? null : numText(v); return x !== null && round15(x) === c; }; }
+    var s = c == null ? "" : String(c), m = /^(<=|>=|<>|=|<|>)?([\s\S]*)$/.exec(s), op = m[1] || "", rest = m[2];
+    // "<>" is every cell not empty (a formula that gives "" too); "" every empty one
+    if (rest === "") return op === "<>" ? function (v) { return v != null; } : op === "" || op === "=" ? blank : function () { return false; };
+    // an error as the test: "#N/A" counts the #N/A cells, "<>#N/A" every cell but those
+    if (ERRV.test(rest.toUpperCase()) && (op === "" || op === "=" || op === "<>")) { var code = rest.toUpperCase(); return function (v) { return op === "<>" ? v !== code : v === code; }; }
+    var rn = numText(rest);
+    if (rn !== null) { rn = round15(rn); return function (v) {
+      var x = typeof v === "number" ? v : blank(v) || isErr(v) ? null : numText(v);
+      return x === null ? op === "<>" : cmp(op || "=", round15(x), rn);
+    }; }
+    if (op === "" || op === "=" || op === "<>") {
+      var re = wild(rest);
+      // text only: a number or an error is not text ("*" counts the text cells, a formula's "" among them)
+      return function (v) { var hit = typeof v === "string" && !isErr(v) && re.test(v); return op === "<>" ? !hit : hit; };
+    }
+    var low = rest.toLowerCase();
+    return function (v) { return typeof v === "string" && v !== "" && cmp(op, v.toLowerCase(), low); };
+  }
+  // eqv(a, b): the = of a lookup -- numbers by value, text ignoring case
+  function eqv(a, b) {
+    if (blank(a) || blank(b)) return blank(a) && blank(b);
+    if (isErr(a) || isErr(b)) return false;
+    if (typeof a === "number" || typeof b === "number") return typeof a === typeof b && round15(a) === round15(b);
+    return String(a).toLowerCase() === String(b).toLowerCase();
+  }
+  // ---- the criteria functions
+  function pairs(args, start) {
+    if ((args.length - start) % 2 || args.length - start < 2) throw err("#VALUE!", "each range needs its criterion");
+    var ps = [], rows = -1, cols = -1;
+    for (var i = start; i < args.length; i += 2) {
+      var g = grid(args[i]);
+      if (rows < 0) { rows = g.length; cols = g[0].length; }
+      else if (g.length !== rows || g[0].length !== cols) throw err("#VALUE!", "the ranges are not the same size");
+      ps.push({ g: g, f: crit(args[i + 1]) });
+    }
+    return { ps: ps, rows: rows, cols: cols };
+  }
+  function hits(sp) {
+    var out = [], r, c, k;
+    for (r = 0; r < sp.rows; r++) for (c = 0; c < sp.cols; c++) {
+      for (k = 0; k < sp.ps.length; k++) if (!sp.ps[k].f(sp.ps[k].g[r][c])) break;
+      if (k === sp.ps.length) out.push([r, c]);
+    }
+    return out;
+  }
+  function picked(g, at, sameSize) {
+    if (sameSize && g !== null && (g.length !== sameSize[0] || g[0].length !== sameSize[1])) throw err("#VALUE!", "the ranges are not the same size");
+    var out = [];
+    at.forEach(function (p) { var v = g[p[0]] && g[p[0]][p[1]]; if (isErr(v)) throw err(v, v); if (typeof v === "number") out.push(v); });
+    return out;
+  }
+  function sum(a) {
+    if (L.formula.sumValues) return L.formula.sumValues(a);
+    var s = 0; for (var i = 0; i < a.length; i++) s += a[i]; return s;
+  }
+  // SUMIF(range, test, sum range): a sum range of another size is read from its top-left cell in the range's
+  // shape, as in Excel (SUMIF(A1:A3,"x",B1) adds B1:B3)
+  function ifOne(args, kind, ctx) {
+    var g = grid(args[0]), sp = { ps: [{ g: g, f: crit(args[1]) }], rows: g.length, cols: g[0].length }, sg = g;
+    if (args.length > 2 && args[2] !== undefined) {
+      var s2 = lz(args[2]);
+      sg = grid(s2);
+      if ((sg.length !== g.length || sg[0].length !== g[0].length) && isRange(s2) && typeof s2.r0 === "number" && ctx && ctx.range) {
+        var col = function (c) { return String.fromCharCode(65 + c); };
+        sg = grid(ctx.range(col(s2.c0) + (s2.r0 + 1), col(s2.c0 + g[0].length - 1) + (s2.r0 + g.length)));
+      }
+    }
+    return kind(picked(sg, hits(sp)));
+  }
+  function ifMany(args, kind) {
+    var tg = grid(args[0]), sp = pairs(args, 1);
+    return kind(picked(tg, hits(sp), [sp.rows, sp.cols]));
+  }
+  function avg(v) { if (!v.length) throw err("#DIV/0!", "nothing to average"); return L.formula.sumValues ? L.formula.sumValues(v, v.length) : sum(v) / v.length; }
+  function mn(v) { return v.length ? Math.min.apply(null, v) : 0; }
+  function mx(v) { return v.length ? Math.max.apply(null, v) : 0; }
+  var F = {
+    SUMIF: function (a, ctx) { return ifOne(a, sum, ctx); },
+    SUMIFS: function (a) { return ifMany(a, sum); },
+    COUNTIF: function (a) { var g = grid(a[0]); return hits({ ps: [{ g: g, f: crit(a[1]) }], rows: g.length, cols: g[0].length }).length; },
+    COUNTIFS: function (a) { return hits(pairs(a, 0)).length; },
+    AVERAGEIF: function (a, ctx) { return ifOne(a, avg, ctx); },
+    AVERAGEIFS: function (a) { return ifMany(a, avg); },
+    MINIFS: function (a) { return ifMany(a, mn); },
+    MAXIFS: function (a) { return ifMany(a, mx); },
+    // (1.24.28) a list of yes and no counts as 0s, as in Excel: SUMPRODUCT(A2:A9="x") is 0, and --(A2:A9="x") or
+    // (A2:A9="x")*1 is how Excel counts them
+    SUMPRODUCT: function (a) {
+      var gs = a.map(function (x) { var g = grid(x); return x && x.logical ? g.map(function (r) { return r.map(function () { return 0; }); }) : g; }), rows = gs[0].length, cols = gs[0][0].length, s = 0, lost = 0, r, c, k;
+      gs.forEach(function (g) { if (g.length !== rows || g[0].length !== cols) throw err("#VALUE!", "the ranges are not the same size"); });
+      for (r = 0; r < rows; r++) for (c = 0; c < cols; c++) {
+        var p = 1;
+        for (k = 0; k < gs.length; k++) { var v = gs[k][r][c]; if (isErr(v)) throw err(v, v); p *= typeof v === "number" ? v : 0; }
+        // Compensate in place, without copying a large array of products.
+        var next = s + p;
+        lost += Math.abs(s) >= Math.abs(p) ? (s - next) + p : (p - next) + s;
+        s = next;
+      }
+      return s + lost;
+    },
+    SUMSQ: function (a) { return sum(nums(a).map(function (x) { return x * x; })); },
+    PRODUCT: function (a) { var v = nums(a), p = 1; for (var i = 0; i < v.length; i++) p *= v[i]; return v.length ? p : 0; },
+    // COUNTA: every cell not empty -- text, numbers, errors, and a formula that gives ""
+    COUNTA: function (a) { var n = 0; a.forEach(function (x) { if (x && x.lazyErr) { n++; return; } if (isRange(x)) flat(x).forEach(function (v) { if (v != null) n++; }); else if (x !== undefined && x !== null) n++; }); return n; },
+    COUNTBLANK: function (a) { var n = 0; flat(a[0]).forEach(function (v) { if (blank(v)) n++; }); return n; },
+    MEDIAN: function (a) {
+      var v = nums(a).sort(function (x, y) { return x - y; }), h = v.length >> 1;
+      if (!v.length) throw err("#NUM!", "MEDIAN of nothing");
+      return v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2;
+    },
+    // the number that comes most often; of two as often, the one that came first
+    MODE: function (a) {
+      var v = nums(a), seen = {}, top = 1, i;
+      for (i = 0; i < v.length; i++) { seen[v[i]] = (seen[v[i]] || 0) + 1; if (seen[v[i]] > top) top = seen[v[i]]; }
+      if (top < 2) throw err("#N/A", "no number comes twice");
+      for (i = 0; i < v.length; i++) if (seen[v[i]] === top) return v[i];
+    },
+    STDEV: function (a) { return Math.sqrt(vari(nums(a), 1)); },
+    STDEVP: function (a) { return Math.sqrt(vari(nums(a), 0)); },
+    VAR: function (a) { return vari(nums(a), 1); },
+    VARP: function (a) { return vari(nums(a), 0); },
+    LARGE: function (a) { return kth(a, -1); },
+    SMALL: function (a) { return kth(a, 1); },
+    RANK: function (a) {
+      var x = N(a[0]), v = nums([a[1]]), asc = a.length > 2 && N(a[2]) !== 0;
+      if (v.indexOf(x) < 0) throw err("#N/A", "the number is not in the list");
+      return 1 + v.filter(function (y) { return asc ? y < x : y > x; }).length;
+    },
+    PERCENTILE: function (a) { return pct(nums([a[0]]), N(a[1])); },
+    QUARTILE: function (a) { var q = Math.floor(N(a[1])); if (q < 0 || q > 4) throw err("#NUM!", "QUARTILE takes 0 to 4"); return pct(nums([a[0]]), q / 4); },
+    ROUNDUP: function (a) { return roundTo(N(a[0]), a.length > 1 ? N(a[1]) : 0, Math.ceil); },
+    ROUNDDOWN: function (a) { return roundTo(N(a[0]), a.length > 1 ? N(a[1]) : 0, Math.floor); },
+    TRUNC: function (a) { return roundTo(N(a[0]), a.length > 1 ? N(a[1]) : 0, Math.floor); },
+    INT: function (a) { return Math.floor(N(a[0])); },
+    CEILING: function (a) { return multiple(N(a[0]), a.length > 1 ? N(a[1]) : 1, Math.ceil); },
+    "CEILING.MATH": function (a) { var x = N(a[0]), s = Math.abs(a.length > 1 ? N(a[1]) : 1); return multiple(x, x < 0 && a.length > 2 && N(a[2]) ? -s : s, Math.ceil); },
+    "FLOOR.MATH": function (a) { var x = N(a[0]), s = Math.abs(a.length > 1 ? N(a[1]) : 1); return multiple(x, x < 0 && a.length > 2 && N(a[2]) ? -s : s, Math.floor); },
+    MROUND: function (a) {
+      var x = N(a[0]), m = N(a[1]);
+      if (m === 0) return 0;
+      if (x * m < 0) throw err("#NUM!", "MROUND: the number and the multiple have different signs");
+      return Number(((x < 0 ? -1 : 1) * Math.round(Number(Math.abs(x / m).toPrecision(15))) * Math.abs(m)).toPrecision(15));
+    },
+    SIGN: function (a) { var x = N(a[0]); return x > 0 ? 1 : x < 0 ? -1 : 0; },
+    QUOTIENT: function (a) { var d = N(a[1]); if (d === 0) throw err("#DIV/0!", "Divide by zero"); var x = N(a[0]), q = L.formula.ratio ? L.formula.ratio(x, d) : x / d; return q < 0 ? Math.ceil(q) : Math.floor(q); },
+    GCD: function (a) { return nums(a).map(whole).reduce(gcd, 0); },
+    LCM: function (a) { return nums(a).map(whole).reduce(function (x, y) { return x === 0 || y === 0 ? 0 : x / gcd(x, y) * y; }, 1); },
+    RAND: function () { return Math.random(); },
+    RANDBETWEEN: function (a) { var lo = Math.ceil(N(a[0])), hi = Math.floor(N(a[1])); if (hi < lo) throw err("#NUM!", "RANDBETWEEN: the top is below the bottom"); return lo + Math.floor(Math.random() * (hi - lo + 1)); },
+    LOG10: function (a) { var x = N(a[0]); if (x <= 0) throw err("#NUM!", "LOG10 of a number that is not above 0"); return round15(Math.log(x) / Math.LN10); },
+    COMBIN: function (a) { return choose(whole(N(a[0])), whole(N(a[1])), true); },
+    PERMUT: function (a) { return choose(whole(N(a[0])), whole(N(a[1])), false); },
+    DEGREES: function (a) { return N(a[0]) * 180 / Math.PI; },
+    RADIANS: function (a) { return N(a[0]) * Math.PI / 180; },
+    // Excel's order: ATAN2(x, y)
+    ATAN2: function (a, ctx) { var x = N(a[0]), y = N(a[1]); if (x === 0 && y === 0) throw err("#DIV/0!", "ATAN2 of 0,0"); var t = Math.atan2(y, x); return ctx && ctx.deg ? t * 180 / Math.PI : t; },
+    EVEN: function (a) { var x = N(a[0]), s = x < 0 ? -1 : 1, v = Math.ceil(Math.abs(x)); return s * (v % 2 ? v + 1 : v); },
+    ODD: function (a) { var x = N(a[0]), s = x < 0 ? -1 : 1, v = Math.ceil(Math.abs(x)); return s * (v % 2 ? v : v + 1); },
+    SQRTPI: function (a) { var x = N(a[0]); if (x < 0) throw err("#NUM!", "SQRTPI of a negative number"); return Math.sqrt(x * Math.PI); },
+    // (1.24.25) POWER(x, y): x to the power y, as in Excel (Lantern's power in watts is POWERW)
+    POWER: function (a) {
+      var x = N(a[0]), y = N(a[1]);
+      if (x === 0 && y === 0) throw err("#NUM!", "POWER(0,0) has no value");
+      if (x === 0 && y < 0) throw err("#DIV/0!", "Divide by zero");
+      var v = Math.pow(x, y);
+      if (!isFinite(v) || isNaN(v)) throw err("#NUM!", x < 0 ? "a negative number to a fraction of a power" : "too large");
+      return v;
+    }
+  };
+  function whole(x) { if (x < 0) throw err("#NUM!", "a negative number"); return Math.floor(x); }
+  function gcd(x, y) { while (y) { var t = x % y; x = y; y = t; } return x; }
+  function choose(n, k, comb) {
+    if (k > n) throw err("#NUM!", "more chosen than there are");
+    // Choosing all but one is the same count as choosing one.
+    if (comb) k = Math.min(k, n - k);
+    var r = 1;
+    for (var i = 0; i < k; i++) {
+      var p = r * (n - i);
+      r = comb ? (isFinite(p) ? p / (i + 1) : r / (i + 1) * (n - i)) : p;
+      if (!isFinite(r)) throw err("#NUM!", "Too many arrangements to count");
+    }
+    return Math.round(r);
+  }
+  function vari(v, ddof) {
+    if (v.length - ddof < 1) throw err("#DIV/0!", "too few numbers");
+    var m = avg(v), s = 0, residual = 0;
+    // Correct for a mean between representable numbers.
+    for (var i = 0; i < v.length; i++) { var diff = v[i] - m; s += diff * diff; residual += diff; }
+    return Math.max(0, s - residual / v.length * residual) / (v.length - ddof);
+  }
+  // LARGE(k) is SMALL(n + 1 - k), k with a fraction cut down: LARGE(r,1.5) of two numbers is the smaller, as in Excel
+  function kth(a, dir) {
+    var v = nums([a[0]]).sort(function (x, y) { return x - y; }), k = N(a[1]);
+    if (dir < 0) k = v.length + 1 - k;
+    k = Math.floor(k);
+    if (k < 1 || k > v.length) throw err("#NUM!", "there is no number " + k + " in the list");
+    return v[k - 1];
+  }
+  function pct(v, k) {
+    if (!v.length || k < 0 || k > 1) throw err("#NUM!", "a percentile is 0 to 1");
+    v.sort(function (x, y) { return x - y; });
+    var at = (v.length - 1) * k, i = Math.floor(at);
+    return i + 1 < v.length ? v[i] + (at - i) * (v[i + 1] - v[i]) : v[i];
+  }
+  // ROUNDUP / ROUNDDOWN: away from zero / toward it, worked at 15 digits (as ROUND)
+  function roundTo(x, d, f) {
+    if (L.formula.roundPlaces) return L.formula.roundPlaces(x, d, f);
+    d = d < 0 ? Math.ceil(d) : Math.floor(d);
+    var p = Math.pow(10, Math.abs(d)), y = Number((d < 0 ? Math.abs(x) / p : Math.abs(x) * p).toPrecision(15));
+    return (x < 0 ? -1 : 1) * Number((d < 0 ? f(y) * p : f(y) / p).toPrecision(15));
+  }
+  function multiple(x, s, f) {
+    if (s === 0) return 0;
+    if (x > 0 && s < 0) throw err("#NUM!", "a negative multiple of a positive number");
+    var q = L.formula.ratio ? L.formula.ratio(x, s) : Number((x / s).toPrecision(15));
+    var out = f(q) * s;
+    return s === 1 || s === -1 || Math.abs(out) >= 1e14 ? out : Number(out.toPrecision(15));
+  }
+  // SUBTOTAL(how, range...): 1 AVERAGE, 2 COUNT, 3 COUNTA, 4 MAX, 5 MIN, 6 PRODUCT, 7 STDEV, 8 STDEVP, 9 SUM,
+  // 10 VAR, 11 VARP; (1.24.29) 101 to 111 the same with the sheet's hidden rows left out, as in Excel
+  F.SUBTOTAL = function (a, ctx) {
+    // the cells in its ranges that are themselves SUBTOTALs are left out, as in Excel (a grand total over subtotals)
+    var k = Math.floor(N(a[0])), rest = a.slice(1).map(function (x) {
+      var hid = k > 100 && isRange(x) && x.hidRows && x.hidRows.length && x.cells;
+      if (!isRange(x) || ((!x.subtotals || !x.subtotals.length) && !hid)) return x;
+      var cells = x.cells.map(function (r) { return r.slice(); }), y = [];
+      (x.subtotals || []).forEach(function (q) { cells[q[0]][q[1]] = null; });
+      if (hid) x.hidRows.forEach(function (ri) { cells[ri] = cells[ri].map(function () { return null; }); });
+      cells.forEach(function (r) { r.forEach(function (c) { if (typeof c === "number") y.push(c); }); });
+      y.cells = cells; return y;
+    }), v = nums(rest);
+    var how = { 1: avg, 2: function (x) { return x.length; }, 4: mx, 5: mn, 9: sum,
+      3: function () { return F.COUNTA(rest); }, 6: function () { return F.PRODUCT(rest); },
+      7: function () { return F.STDEV(rest); }, 8: function () { return F.STDEVP(rest); },
+      10: function () { return F.VAR(rest); }, 11: function () { return F.VARP(rest); } }[k > 100 ? k - 100 : k];
+    if (!how) throw err("#VALUE!", "SUBTOTAL takes 1 to 11 (or 101 to 111) first");
+    return how(v);
+  };
+  // the names Excel gives some of them since 2010
+  F["STDEV.S"] = F.STDEV; F["STDEV.P"] = F.STDEVP; F["VAR.S"] = F.VAR; F["VAR.P"] = F.VARP; F["MODE.SNGL"] = F.MODE;
+  F["RANK.EQ"] = F.RANK; F["PERCENTILE.INC"] = F.PERCENTILE; F["QUARTILE.INC"] = F.QUARTILE; F["CEILING.PRECISE"] = F["CEILING.MATH"]; F["FLOOR.PRECISE"] = F["FLOOR.MATH"];
+  // registerAll(F, "NAME min max, ..."): each function refuses a wrong number of values, as Excel refuses the
+  // formula -- COUNTIF({5,6,5},"=5") read as COUNTIF(5,6,5,"=5") is not counted wrong; it says what COUNTIF takes
+  function registerAll(fns, spec, errsafe) {
+    var ar = {}, safe = {};
+    String(errsafe || "").split(/\s+/).forEach(function (n) { if (n) safe[n] = 1; });
+    spec.split(/\s*,\s*/).forEach(function (t) { var m = /^(\S+) (\d+) (\d+|\*)$/.exec(t); if (m) ar[m[1]] = [+m[2], m[3] === "*" ? Infinity : +m[3]]; });
+    Object.keys(fns).forEach(function (k) {
+      var fn = fns[k], r = ar[k];
+      L.formula.register(k, !r ? fn : function (a, ctx) {
+        if (a.length < r[0] || a.length > r[1]) {
+          var h = (L.formulaHelp || []).filter(function (x) { return x.n === k; })[0];
+          throw err("#VALUE!", k + (h && h.s ? h.s : "") + " takes " + (r[0] === r[1] ? r[0] + " value" + (r[0] === 1 ? "" : "s") : r[1] === Infinity ? r[0] + " or more values" : r[0] + " to " + r[1] + " values") + ", not " + a.length);
+        }
+        return fn(a, ctx);
+      }, { blank: true, errors: !!safe[k] });
+    });
+  }
+  registerAll(F, "SUMIF 2 3, SUMIFS 3 *, COUNTIF 2 2, COUNTIFS 2 *, AVERAGEIF 2 3, AVERAGEIFS 3 *, MINIFS 3 *, MAXIFS 3 *, SUMPRODUCT 1 *, " +
+    "SUMSQ 1 *, PRODUCT 1 *, COUNTA 1 *, COUNTBLANK 1 1, MEDIAN 1 *, MODE 1 *, MODE.SNGL 1 *, STDEV 1 *, STDEVP 1 *, STDEV.S 1 *, STDEV.P 1 *, " +
+    "VAR 1 *, VARP 1 *, VAR.S 1 *, VAR.P 1 *, LARGE 2 2, SMALL 2 2, RANK 2 3, RANK.EQ 2 3, PERCENTILE 2 2, PERCENTILE.INC 2 2, QUARTILE 2 2, " +
+    "QUARTILE.INC 2 2, ROUNDUP 1 2, ROUNDDOWN 1 2, TRUNC 1 2, INT 1 1, CEILING 1 2, CEILING.MATH 1 3, CEILING.PRECISE 1 3, FLOOR.MATH 1 3, " +
+    "FLOOR.PRECISE 1 3, MROUND 2 2, SIGN 1 1, QUOTIENT 2 2, GCD 1 *, LCM 1 *, RAND 0 0, RANDBETWEEN 2 2, LOG10 1 1, COMBIN 2 2, PERMUT 2 2, " +
+    "DEGREES 1 1, RADIANS 1 1, ATAN2 2 2, EVEN 1 1, ODD 1 1, SQRTPI 1 1, POWER 2 2, SUBTOTAL 2 *",
+    "SUMIF SUMIFS COUNTIF COUNTIFS AVERAGEIF AVERAGEIFS MINIFS MAXIFS COUNTA COUNTBLANK");
+  L.sheetFn = { registerAll: registerAll, isErr: isErr, round15: round15, err: err, lz: lz, isRange: isRange, grid: grid, flat: flat, nums: nums, N: N, T: T, truthy: truthy,
+    crit: crit, wild: wild, eqv: eqv, blank: blank, serial: serial, ymd: ymd, dayOf: dayOf, numText: numText, fmtGeneral: fmtGeneral, F: F };
+})();
+// ===========================================================================
+// MODULE: SHEET_FN_CORE - END

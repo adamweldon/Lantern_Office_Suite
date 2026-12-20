@@ -1,0 +1,398 @@
+// MODULE: PDF_VIEW - START
+// Depends: CORE, SHELL (Lantern.register, Lantern.el, Lantern.download);
+//          PDF_PAGES, PDF_DRAW, PDF_TEXT (Lantern.pdf.open, pageDraw,
+//          pageText); PDF_NAV (links) -- feature-detected
+// Exports: Lantern.pdfView = {api}; hooks: Lantern.pdfTools = [{label,
+//          title, run(api)}] (tools on the PDF tile's toolbar), Lantern.
+//          pdfPanels = [{id, label, paint(api, box)}] (side panels),
+//          Lantern.pdfPageLayers = [function (api, i, layer, page)]
+//          (drawn over each page); registers the "pdf" app
+// ===========================================================================
+// The PDF tile (1.24.40): a PDF as Acrobat shows it, on this device, with no
+// internet. The pages drawn as they look (forms, comments and layers too),
+// one after another, at any size; go to a page; find words, each place
+// marked on its page; links that work; print; read a page aloud. A locked
+// PDF asks for its password here, in the page, not in a pop-up box. Other
+// modules add what a person can do with the PDF through the hooks above:
+// the side panels (pages, bookmarks, layers, the PDF's own details), the
+// measuring tool, and the tools that change a PDF (1.24.40). api = {pdf,
+// bytes, name, zoom, page(), go(i), redraw(i?), status(text), reopen(bytes,
+// name), save(bytes, name), toCss(i, x, y), toPdf(i, x, y), pageBox(i),
+// textOf(i), pageEl(i), overlay(i) (its marks drawn again, not the page)}.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.el || !L.register || !L.pdf || !L.pdf.open || !L.pdf.pageDraw) return;
+  var P = L.pdf, el = L.el;
+  var TOOLS = window.Lantern.pdfTools = window.Lantern.pdfTools || [];
+  var PANELS = window.Lantern.pdfPanels = window.Lantern.pdfPanels || [];
+  var LAYERS = window.Lantern.pdfPageLayers = window.Lantern.pdfPageLayers || [];
+  var CSS = ".pv-bar{display:flex;flex-wrap:wrap;align-items:center;margin:3px -3px}.pv-bar>*{margin:3px}" +
+    ".pv-main{display:flex;gap:10px;align-items:flex-start}.pv-side{width:230px;flex:none;max-height:78vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--soft)}" +
+    ".pv-pages{flex:1;min-width:0;max-height:78vh;overflow:auto;background:#8a8f98;border-radius:10px;padding:12px 0}" +
+    ".pv-page{position:relative;margin:0 auto 12px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.35)}.pv-page canvas{display:block;width:100%;height:100%}" +
+    ".pv-over{position:absolute;left:0;top:0;right:0;bottom:0}.pv-link{position:absolute;cursor:pointer}.pv-link:hover{outline:2px solid rgba(37,99,235,.55)}" +
+    ".pv-hit{position:absolute;background:rgba(255,200,0,.42);outline:1px solid rgba(200,120,0,.8)}.pv-hit.cur{background:rgba(255,120,0,.55)}" +
+    ".pv-num{position:absolute;right:6px;bottom:4px;font-size:12px;color:#555;background:rgba(255,255,255,.8);padding:0 4px;border-radius:4px}" +
+    "@media (max-width:760px){.pv-main{flex-direction:column;align-items:stretch}.pv-side{width:auto;max-height:30vh}.pv-pages{width:100%;box-sizing:border-box}}" +
+    "@media print{body.pv-printing>*{display:none!important}body.pv-printing>.pv-print{display:block!important}.pv-print img{display:block;width:100%;page-break-after:always;break-after:page}}";
+  function style() { if (document.getElementById("pv-style")) return; var st = document.createElement("style"); st.id = "pv-style"; st.textContent = CSS; document.head.appendChild(st); }
+  var S = { pdf: null, bytes: null, name: "", zoom: 1, cur: 0, boxes: [], drawn: {}, texts: {}, hits: [], hit: -1, root: null, undo: [], redo: [], dirty: false, opening: 0, asked: {}, wishes: [] };
+  // what the PDF's maker asked (no changes, no comments, no printing ...): Lantern says so and does what the person
+  // asked (Adam, 2026-11-26: "say so and do what the person wants"). It is said once for this PDF, on a line of its own
+  // that stays while the PDF is open; nothing is asked. The PDF itself is never changed: what a tool makes is a new copy.
+  var ASK = { change: "changed", comment: "commented on or signed", fill: "filled in", assemble: "put together otherwise (pages added, taken out, moved or turned)", print: "printed" };
+  function wish(what) {
+    if (S.asked[what]) return;
+    S.asked[what] = true;
+    S.wishes.push("Its maker asked that this PDF not be " + (ASK[what] || ASK.change) + (what === "print" ? "; printed as you asked." : "; done as you asked, in a new copy."));
+    showWishes();
+  }
+  function showWishes() { if (S.root && S.root.wish) { S.root.wish.textContent = S.wishes.join(" "); S.root.wish.style.display = S.wishes.length ? "" : "none"; } }
+  // S.maker: what the maker of the PDF as opened asked (kept through the copies made from it, which carry no lock)
+  function mayChange(what) {
+    var p = S.maker;
+    if (!p) return true;
+    var ok = what === "comment" ? p.comment : what === "fill" ? p.fill || p.comment : what === "assemble" ? p.assemble || p.change : p.change;
+    if (!ok) wish(what);
+    return true;
+  }
+  // a page's size on screen, turned as the page is turned
+  function pageBox(i) { var pg = S.pdf.pages[i], t = pg.rotate === 90 || pg.rotate === 270; return { w: (t ? pg.h : pg.w) * S.zoom, h: (t ? pg.w : pg.h) * S.zoom }; }
+  // PDF points (origin bottom left of the page box) <-> CSS pixels in the page's box on screen
+  function toCss(i, x, y) {
+    var pg = S.pdf.pages[i], b = pg.box, u = x - b[0], v = b[3] - y, W = pg.w, H = pg.h, z = S.zoom, r = pg.rotate;
+    if (r === 90) return [(H - v) * z, u * z];
+    if (r === 180) return [(W - u) * z, (H - v) * z];
+    if (r === 270) return [v * z, (W - u) * z];
+    return [u * z, v * z];
+  }
+  function toPdf(i, cx, cy) {
+    var pg = S.pdf.pages[i], b = pg.box, W = pg.w, H = pg.h, z = S.zoom, r = pg.rotate, u, v;
+    cx /= z; cy /= z;
+    if (r === 90) { u = cy; v = H - cx; } else if (r === 180) { u = W - cx; v = H - cy; } else if (r === 270) { u = W - cy; v = cx; } else { u = cx; v = cy; }
+    return [u + b[0], b[3] - v];
+  }
+  function status(t) { if (S.root && S.root.stat) S.root.stat.textContent = t || ""; }
+  async function textOf(i) {
+    var cache = S.texts;
+    if (!cache[i]) {
+      try { cache[i] = await P.pageText(S.pdf, i); }
+      catch (e) { cache[i] = { text: "", boxes: [] }; }
+    }
+    return cache[i];
+  }
+  function title() { return S.pdf ? S.name + (S.dirty ? " *" : "") : "PDF"; }
+  window.addEventListener("beforeunload", function (e) {
+    if (S.dirty) { e.preventDefault(); e.returnValue = ""; }
+  });
+  var api = {
+    get pdf() { return S.pdf; }, get bytes() { return S.bytes; }, get name() { return S.name; }, get zoom() { return S.zoom; },
+    page: function () { return S.cur; }, go: go, redraw: redraw, status: status, toCss: toCss, toPdf: toPdf, pageBox: pageBox, textOf: textOf,
+    // reopen(bytes, name, {undo}): show a changed PDF; with undo, the one before can be had back
+    reopen: function (bytes, name, o) { return openBytes(bytes, name || S.name, null, o && o.undo ? "edit" : "update"); },
+    save: function (bytes, name) {
+      if (!L.download) { status("File downloads are unavailable."); return; }
+      L.download(name || S.name, new Blob([bytes], { type: "application/pdf" }), "application/pdf");
+      if (bytes === S.bytes) {
+        S.dirty = false;
+        if (S.root) S.root.querySelector("h2").textContent = title();
+        status("Check Downloads for " + (name || S.name));
+      }
+    },
+    pageEl: function (i) { return S.boxes[i] && S.boxes[i].box; }, mayChange: mayChange,
+    overlay: function (i) { if (S.drawn[i]) paintOver(i); }
+  };
+  L.pdfView = { api: api };
+  // --- opening ---------------------------------------------------------------
+  function step(action) {
+    var a = S[action], entry = a[a.length - 1];
+    if (entry) return openBytes(entry.bytes, entry.name, null, action);
+  }
+  async function openBytes(bytes, name, pw, action, ticket) {
+    var job = ticket || ++S.opening, previous, request = S.root.querySelector(".pv-pw");
+    if (request) request.remove();
+    status("opening\u2026");
+    try {
+      var pdf = await P.open(bytes, pw ? { password: pw } : {});
+      if (job !== S.opening) return false;
+      if (!pdf.count || !pdf.pages || pdf.pages.length !== pdf.count) throw new Error("No readable PDF pages.");
+      if (!action && S.dirty && !window.confirm("Discard unsaved changes to " + S.name + "? Cancel to save the current PDF first.")) {
+        status("Kept the current PDF."); return false;
+      }
+      // Commit history only after parsing. Keep the old stacks intact until paint succeeds.
+      previous = Object.assign({}, S);
+      var here = { bytes: S.bytes, name: S.name, cur: S.cur, dirty: S.dirty };
+      if (!action) {
+        S.undo = []; S.redo = []; S.dirty = false; S.cur = 0; S.fit = true;
+        S.asked = {}; S.wishes = []; S.maker = pdf.security && !pdf.security.owner ? pdf.security.permissions : null;
+      } else if (action === "undo" || action === "redo") {
+        var back = action === "undo" ? "redo" : "undo", entries = S[action], next = entries[entries.length - 1];
+        S[action] = entries.slice(0, -1); S[back] = S[back].concat(here);
+        S.cur = next.cur; S.dirty = next.dirty;
+      } else {
+        if (action === "edit" && S.bytes) S.undo = S.undo.concat(here).slice(-12);
+        S.redo = []; S.dirty = true;
+      }
+      S.pdf = pdf; S.bytes = bytes; S.name = name || "document.pdf"; S.cur = Math.min(S.cur, pdf.count - 1); S.drawn = {}; S.texts = {}; S.hits = []; S.hit = -1;
+      if (S.fit) S.zoom = fitWidth();
+      paint();
+      // (fitted again to the page area as now laid out: before a PDF was open there was none to measure, on a phone)
+      var z2 = fitWidth();
+      if (S.fit && S.root.pages && S.root.pages.clientWidth && Math.abs(z2 - S.zoom) > 0.01) { S.zoom = z2; layout(); if (S.root.zl) S.root.zl.textContent = Math.round(S.zoom * 100) + "%"; }
+      if (S.cur) go(S.cur);
+      var sec = pdf.security, no = [];
+      if (sec) { if (!sec.permissions.print) no.push("printed"); if (!sec.permissions.copy) no.push("copied"); if (!sec.permissions.change) no.push("changed"); }
+      status(pdf.count + " page" + (pdf.count === 1 ? "" : "s") + "." + (sec ? " Locked" + (sec.userPassword || sec.owner ? " with a password" : " against changes") + (no.length ? "; its maker asked that it not be " + no.join(", ").replace(/, ([a-z]+)$/, " or $1") + "." : ".") : ""));
+      return true;
+    } catch (e) {
+      if (job !== S.opening) return false;
+      if (previous) { Object.assign(S, previous); paint(); if (S.pdf) go(S.cur); }
+      if (e.needPassword) return askPassword(bytes, name, e.wrongPassword, action);
+      status("Could not open it: " + (e.message || e));
+      return false;
+    }
+  }
+  function askPassword(bytes, name, wrong, action) {
+    var inp = el("input", { type: "password", "aria-label": "Password", autocomplete: "off", style: "max-width:220px" });
+    var go1 = el("button", { "class": "primary", text: "Open", onclick: function () { if (inp.value) openBytes(bytes, name, inp.value, action); } });
+    inp.onkeydown = function (e) { if (e.key === "Enter") go1.click(); };   // (1.24.44, the doors\u2019 second review) go1.onclick() threw: el() adds the button\u2019s handler as a listener, so Enter did nothing
+    var box = el("div", { "class": "pv-pw", style: "border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0;background:var(--soft)" }, [
+      el("p", { text: (wrong ? "That password does not open it. " : "") + "This PDF is locked with a password. Type the person's or the owner's password to open it." }),
+      el("div", { "class": "row" }, [inp, go1, el("button", { text: "Cancel", onclick: function () { box.remove(); status(""); } })])]);
+    var old = S.root.querySelector(".pv-pw");
+    if (old) old.remove();
+    S.root.insertBefore(box, S.root.stat);
+    status("");
+    setTimeout(function () { inp.focus(); }, 30);
+  }
+  async function openFile(f) {
+    var job = ++S.opening;
+    try {
+      var b = new Uint8Array(await f.arrayBuffer());
+      if (job === S.opening) return openBytes(b, f.name, null, null, job);
+    } catch (e) { if (job === S.opening) status("Could not read the file. " + (e.message || e)); }
+  }
+  // --- drawing the pages (only those near the screen) ------------------------------
+  function fitWidth() {
+    var w = S.root && S.root.pages ? S.root.pages.clientWidth - 24 : 760, mx = 0;
+    if (!S.pdf) return 1;
+    S.pdf.pages.forEach(function (pg) { var t = pg.rotate === 90 || pg.rotate === 270; mx = Math.max(mx, t ? pg.h : pg.w); });
+    return Math.max(0.25, Math.min(3, w / (mx || 612)));
+  }
+  function layout() {
+    var host = S.root.pages;
+    host.innerHTML = ""; S.boxes = []; S.drawn = {};
+    S.pdf.pages.forEach(function (pg, i) {
+      var bx = pageBox(i), box = el("div", { "class": "pv-page", style: "width:" + Math.round(bx.w) + "px;height:" + Math.round(bx.h) + "px" });
+      var over = el("div", { "class": "pv-over" });
+      box.appendChild(over); box.appendChild(el("span", { "class": "pv-num", text: String(i + 1) }));
+      box.setAttribute("data-i", String(i));
+      host.appendChild(box);
+      S.boxes.push({ box: box, over: over });
+    });
+    host.onscroll = function () { schedule(); };
+    schedule();
+  }
+  var tm = null;
+  function schedule() { if (tm) clearTimeout(tm); tm = setTimeout(visible, 60); }
+  function visible() {
+    var host = S.root.pages, top = host.scrollTop, bot = top + host.clientHeight, best = 0, bestV = -1;
+    S.boxes.forEach(function (b, i) {
+      var y0 = b.box.offsetTop - host.offsetTop, y1 = y0 + b.box.offsetHeight, v = Math.min(bot, y1) - Math.max(top, y0);
+      if (v > bestV) { bestV = v; best = i; }
+      if (y1 > top - host.clientHeight && y0 < bot + host.clientHeight) draw(i);
+    });
+    if (best !== S.cur) { S.cur = best; if (S.root.pnum) S.root.pnum.value = String(best + 1); }
+  }
+  async function draw(i) {
+    if (S.drawn[i]) return;
+    S.drawn[i] = true;
+    var b = S.boxes[i], dpr = Math.min(2, window.devicePixelRatio || 1), cv;
+    try { cv = await P.pageDraw(S.pdf, i, { scale: S.zoom * dpr, maxSide: 5000 }); } catch (e) { cv = null; }
+    if (!cv || S.boxes[i] !== b) return;
+    var old = b.box.querySelector("canvas");
+    if (old) old.remove();
+    b.box.insertBefore(cv, b.over);
+    paintOver(i);
+  }
+  async function paintOver(i) {
+    var b = S.boxes[i];
+    if (!b) return;
+    b.over.innerHTML = "";
+    if (P.links) {
+      try {
+        (await P.links(S.pdf, i)).forEach(function (lk) {
+          var a = toCss(i, lk.rect[0], lk.rect[3]), z = toCss(i, lk.rect[2], lk.rect[1]);
+          var d = el("div", { "class": "pv-link", title: lk.uri ? lk.uri : lk.page >= 0 ? "Go to page " + (lk.page + 1) : "",
+            style: "left:" + Math.min(a[0], z[0]) + "px;top:" + Math.min(a[1], z[1]) + "px;width:" + Math.abs(z[0] - a[0]) + "px;height:" + Math.abs(z[1] - a[1]) + "px" });
+          d.onclick = function () { if (lk.page >= 0) go(lk.page); else if (lk.uri && /^(https?|mailto):/i.test(lk.uri)) window.open(lk.uri, "_blank", "noopener"); };
+          b.over.appendChild(d);
+        });
+      } catch (e) { }
+    }
+    S.hits.forEach(function (h, k) {
+      if (h.page !== i) return;
+      var a = toCss(i, h.x0, h.y1), z = toCss(i, h.x1, h.y0);
+      b.over.appendChild(el("div", { "class": "pv-hit" + (k === S.hit ? " cur" : ""), style: "left:" + Math.min(a[0], z[0]) + "px;top:" + Math.min(a[1], z[1]) + "px;width:" + Math.max(4, Math.abs(z[0] - a[0])) + "px;height:" + Math.max(4, Math.abs(z[1] - a[1])) + "px" }));
+    });
+    LAYERS.forEach(function (f) { try { f(api, i, b.over, b.box); } catch (e) { } });
+  }
+  function redraw(i) {
+    if (i == null) { S.drawn = {}; S.boxes.forEach(function (b) { var c = b.box.querySelector("canvas"); if (c) c.remove(); }); schedule(); return; }
+    S.drawn[i] = false; draw(i);
+  }
+  function go(i) {
+    i = Math.max(0, Math.min(S.pdf.count - 1, i));
+    var b = S.boxes[i], host = S.root.pages;
+    if (b) host.scrollTop = b.box.offsetTop - host.offsetTop - 6;
+    S.cur = i; if (S.root.pnum) S.root.pnum.value = String(i + 1);
+    schedule();
+  }
+  function setZoom(z, fit) { var keep = S.cur; S.fit = !!fit; S.zoom = Math.max(0.2, Math.min(5, z)); layout(); go(keep); if (S.root.zl) S.root.zl.textContent = Math.round(S.zoom * 100) + "%"; }
+  // pages fitted to the width are fitted again when the window changes (a phone turned), not when someone zoomed
+  var refit = null;
+  window.addEventListener("resize", function () {
+    if (!S.pdf || !S.root || !S.root.pages || !S.fit || !S.root.pages.isConnected) return;
+    clearTimeout(refit);
+    refit = setTimeout(function () { var z = fitWidth(); if (Math.abs(z - S.zoom) > 0.01) setZoom(z, true); }, 250);
+  });
+  // --- find ------------------------------------------------------------------------
+  async function find(q) {
+    q = String(q || "").trim().toLowerCase();
+    var hits = S.hits = []; S.hit = -1;
+    if (!q) { for (var k0 in S.drawn) paintOver(+k0); status(""); return; }
+    for (var i = 0; i < S.pdf.count; i++) {
+      status("finding\u2026 page " + (i + 1));
+      var t = await textOf(i);
+      if (S.hits !== hits) return;
+      // where each place is: from where each run of letters was drawn, however it is turned (PDF_REDACT's redactMarks, when
+      // there), else spread along its line
+      if (P.redactMarks) {
+        P.redactMarks(t.boxes || [], q, true).forEach(function (rs) {
+          var h = { page: i, x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+          rs.forEach(function (r) { h.x0 = Math.min(h.x0, r[0]); h.y0 = Math.min(h.y0, r[1]); h.x1 = Math.max(h.x1, r[2]); h.y1 = Math.max(h.y1, r[3]); });
+          if (rs.length) S.hits.push(h);
+        });
+        continue;
+      }
+      (t.boxes || []).forEach(function (ln) {
+        var low = ln.text.toLowerCase(), at = low.indexOf(q);
+        while (at >= 0) {
+          var n = Math.max(1, ln.text.length), x0 = ln.x0 + (ln.x1 - ln.x0) * at / n, x1 = ln.x0 + (ln.x1 - ln.x0) * (at + q.length) / n;
+          S.hits.push({ page: i, x0: x0, x1: x1, y0: ln.y - 0.25 * ln.size, y1: ln.y + 0.85 * ln.size });
+          at = low.indexOf(q, at + q.length);
+        }
+      });
+    }
+    status(S.hits.length ? S.hits.length + " place" + (S.hits.length === 1 ? "" : "s") + " found." : "Not found." + (S.pdf.count ? " (Pages that are only pictures have no words until Text Reader reads them.)" : ""));
+    if (S.hits.length) next(1); else for (var k in S.drawn) paintOver(+k);
+  }
+  function next(d) {
+    if (!S.hits.length) return;
+    S.hit = (S.hit + d + S.hits.length) % S.hits.length;
+    var h = S.hits[S.hit];
+    go(h.page);
+    for (var k in S.drawn) paintOver(+k);
+    status("Place " + (S.hit + 1) + " of " + S.hits.length + " (page " + (h.page + 1) + ").");
+  }
+  // --- print and read aloud ------------------------------------------------------
+  async function print() {
+    if (S.maker && !S.maker.print) wish("print");
+    var box = el("div", { "class": "pv-print", style: "display:none" });
+    for (var i = 0; i < S.pdf.count; i++) {
+      status("getting page " + (i + 1) + " of " + S.pdf.count + " ready to print\u2026");
+      var cv = await P.pageDraw(S.pdf, i, { scale: 2, maxSide: 3000, print: true });
+      box.appendChild(el("img", { src: cv.toDataURL("image/jpeg", 0.92), alt: "Page " + (i + 1) }));
+    }
+    document.body.appendChild(box); document.body.classList.add("pv-printing");
+    status("");
+    setTimeout(function () { window.print(); setTimeout(function () { document.body.classList.remove("pv-printing"); box.remove(); }, 500); }, 100);
+  }
+  var speaking = false;
+  async function speak() {
+    if (!window.speechSynthesis) { status("This browser cannot read aloud."); return; }
+    if (speaking) { window.speechSynthesis.cancel(); speaking = false; if (S.root.say) S.root.say.textContent = "Read aloud"; return; }
+    var t = (await textOf(S.cur)).text.replace(/\s+/g, " ").trim();
+    if (!t) { status("This page has no words to read (a picture of a page: Text Reader can read it first)."); return; }
+    var u = new window.SpeechSynthesisUtterance(t);
+    u.onend = function () { speaking = false; if (S.root.say) S.root.say.textContent = "Read aloud"; };
+    speaking = true; if (S.root.say) S.root.say.textContent = "Stop reading";
+    window.speechSynthesis.speak(u);
+  }
+  // --- the tile ----------------------------------------------------------------------
+  function paint() {
+    var r = S.root;
+    r.innerHTML = "";
+    r.appendChild(el("h2", { text: title() }));
+    var inp = el("input", { type: "file", accept: "application/pdf,.pdf", style: "display:none" });
+    inp.onchange = function () { if (inp.files && inp.files[0]) openFile(inp.files[0]); inp.value = ""; };
+    var openB = el("button", { "class": S.pdf ? "" : "primary", text: "Open a PDF", onclick: function () { inp.click(); } });
+    if (!S.pdf) {
+      r.appendChild(el("p", { "class": "muted", text: "Read, find, measure, print and change PDFs on this device, with no internet: manuals, drawings, forms. A locked PDF opens as it does in any viewer; one with a password asks for it." }));
+      var drop = el("div", { style: "border:2px dashed var(--line);border-radius:10px;padding:16px;text-align:center" }, [inp, openB, el("div", { "class": "muted", style: "margin-top:6px", text: "or drop a PDF here" })]);
+      drop.addEventListener("dragover", function (e) { e.preventDefault(); });
+      drop.addEventListener("drop", function (e) { e.preventDefault(); if (e.dataTransfer.files[0]) openFile(e.dataTransfer.files[0]); });
+      r.appendChild(drop);
+      r.stat = el("div", { "class": "muted", style: "min-height:20px;margin-top:6px", "aria-live": "polite" });
+      r.appendChild(r.stat);
+      return;
+    }
+    var pnum = el("input", { type: "number", min: "1", max: String(S.pdf.count), value: String(S.cur + 1), "aria-label": "Page", style: "width:64px" });
+    pnum.onchange = function () { go((+pnum.value || 1) - 1); };
+    r.pnum = pnum;
+    var q = el("input", { type: "search", placeholder: "Find words", "aria-label": "Find words", style: "width:150px" });
+    q.onkeydown = function (e) { if (e.key === "Enter") { if (S.hits.length && q.value.trim().toLowerCase() === S.lastQ) next(e.shiftKey ? -1 : 1); else { S.lastQ = q.value.trim().toLowerCase(); find(q.value); } } };
+    r.zl = el("span", { "class": "muted", text: Math.round(S.zoom * 100) + "%" });
+    r.say = el("button", { text: "Read aloud", onclick: speak });
+    var bar = el("div", { "class": "pv-bar" }, [inp, openB,
+      el("button", { text: "\u25c0", title: "Previous page", "aria-label": "Previous page", onclick: function () { go(S.cur - 1); } }), pnum,
+      el("span", { "class": "muted", text: "of " + S.pdf.count }),
+      el("button", { text: "\u25b6", title: "Next page", "aria-label": "Next page", onclick: function () { go(S.cur + 1); } }),
+      el("button", { text: "\u2212", title: "Smaller", "aria-label": "Zoom out", onclick: function () { setZoom(S.zoom / 1.25); } }), r.zl,
+      el("button", { text: "+", title: "Larger", "aria-label": "Zoom in", onclick: function () { setZoom(S.zoom * 1.25); } }),
+      el("button", { text: "Fit width", onclick: function () { setZoom(fitWidth(), true); } }),
+      q, el("button", { text: "Find", onclick: function () { S.lastQ = q.value.trim().toLowerCase(); find(q.value); } }),
+      el("button", { text: "Save", title: "Keep this PDF (with the changes made here) as a file", onclick: function () { api.save(S.bytes, S.name); } })].concat(S.undo.length ? [el("button", { text: "Undo", title: "Back to the PDF before the last change", onclick: function () { step("undo"); } })] : [])
+      .concat(S.redo.length ? [el("button", { text: "Redo", title: "Restore the change you just undid", onclick: function () { step("redo"); } })] : []).concat([
+      el("button", { text: "Print", onclick: print }), r.say]).concat(L.apps && L.apps.reader && L.textReader ? [el("button", { text: "Read in Text Reader", title: "Pages that are pictures read as text, to copy, correct or ask Chat about",
+        onclick: function () { L.textReader.pending = [new File([S.bytes], S.name, { type: "application/pdf" })]; location.hash = "reader"; } })] : []));
+    r.appendChild(bar);
+    if (TOOLS.length) r.appendChild(el("div", { "class": "pv-bar" }, [el("span", { "class": "muted", text: "Tools:" })].concat(TOOLS.map(function (t) {
+      return el("button", { text: t.label, title: t.title || "", onclick: function () { try { t.run(api); } catch (e) { status(String(e.message || e)); } } });
+    }))));
+    r.stat = el("div", { "class": "muted", style: "min-height:20px", "aria-live": "polite" });
+    r.appendChild(r.stat);
+    r.wish = el("div", { "class": "muted pv-wish", style: "font-size:12px;margin-bottom:4px" });
+    r.appendChild(r.wish); showWishes();
+    var side = el("div", { "class": "pv-side" }), pages = el("div", { "class": "pv-pages", tabindex: "0" });
+    r.pages = pages;
+    r.appendChild(el("div", { "class": "pv-main" }, PANELS.length ? [side, pages] : [pages]));
+    if (PANELS.length) paintSide(side);
+    layout();
+  }
+  function paintSide(side) {
+    var tabs = el("div", { "class": "row", style: "flex-wrap:wrap;gap:4px;margin-bottom:6px" }), body = el("div");
+    var cur = (L.store && L.store.get("pdf.panel", PANELS[0].id)) || PANELS[0].id;
+    function show(id) {
+      cur = id; if (L.store) L.store.set("pdf.panel", id);
+      Array.prototype.forEach.call(tabs.children, function (b) { b.className = b.getAttribute("data-id") === id ? "primary" : ""; });
+      body.innerHTML = "";
+      var p = PANELS.filter(function (x) { return x.id === id; })[0] || PANELS[0];
+      try { p.paint(api, body); } catch (e) { body.textContent = String(e.message || e); }
+    }
+    PANELS.forEach(function (p) { var b = el("button", { text: p.label, onclick: function () { show(p.id); } }); b.setAttribute("data-id", p.id); tabs.appendChild(b); });
+    side.appendChild(tabs); side.appendChild(body);
+    show(PANELS.some(function (p) { return p.id === cur; }) ? cur : PANELS[0].id);
+  }
+  function mount(ws) {
+    style();
+    S.root = el("div", { "class": "wrap", style: "max-width:1200px" });
+    ws.appendChild(S.root);
+    paint();
+    if (S.pdf) { if (S.fit) S.zoom = fitWidth(); layout(); if (S.cur) go(S.cur); }
+    if (L.pdfView.pending) { var pf = L.pdfView.pending; L.pdfView.pending = null; if (pf.bytes && typeof pf.bytes !== "function") openBytes(pf.bytes, pf.name); else openFile(pf); }
+  }
+  L.register("pdf", { name: "PDF", glyph: "PDF", color: "#b42318", desc: "Read, find, measure, print and change PDFs", mount: mount });
+})();
+// ===========================================================================
+// MODULE: PDF_VIEW - END

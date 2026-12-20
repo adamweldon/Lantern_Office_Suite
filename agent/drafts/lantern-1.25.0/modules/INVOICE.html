@@ -1,0 +1,172 @@
+// MODULE: INVOICE - START
+// Depends: CORE, STORAGE, SHELL
+// Exports: (registers "invoice" app)
+// ===========================================================================
+// Professional invoices/receipts for micro-businesses. A printed, numbered
+// invoice is often what separates "informal" from "bankable" work.
+(function () {
+  var col = Lantern.store.collection("invoice.docs");
+  var ws, preview;
+
+  function settings() { return Lantern.store.get("invoice.settings", { biz: "", details: "" }); }
+
+  // Each visible line is rounded once to cents, including credits. The
+  // invoice, library and printout all sum those same integer amounts.
+  function cents(it) {
+    var n = Number(it.q) * Number(it.p);
+    return (n < 0 ? -1 : 1) * Math.round(Number((Math.abs(n) * 100).toPrecision(15)));
+  }
+  function money(c) { return isFinite(c) && Math.abs(c) < 1e15 ? String(c / 100) : "Check amount"; }
+  function total(inv) {
+    var t = 0;
+    for (var i = 0; i < inv.items.length; i++) {
+      var line = cents(inv.items[i]);
+      t += line;
+      if (Math.abs(line) >= 1e15 || Math.abs(t) >= 1e15) return NaN;
+    }
+    return t;
+  }
+  function closePreview() {
+    if (preview && preview.parentNode) preview.parentNode.removeChild(preview);
+    preview = null;
+  }
+
+  function libView() {
+    ws.innerHTML = "";
+    var s = settings();
+    var bizIn = Lantern.el("input", { value: s.biz, placeholder: "Your business name", style: "flex:1;min-width:150px", "aria-label": "Business name" });
+    var detIn = Lantern.el("input", { value: s.details, placeholder: "Phone / address (shows on invoices)", style: "flex:2;min-width:170px", "aria-label": "Business details" });
+    function saveS() { Lantern.store.set("invoice.settings", { biz: bizIn.value, details: detIn.value }); }
+    bizIn.addEventListener("change", saveS);
+    detIn.addEventListener("change", saveS);
+    ws.appendChild(Lantern.el("div", { "class": "toolbar" }, [
+      bizIn, detIn,
+      Lantern.el("button", { "class": "primary", text: "+ New invoice", onclick: function () {
+        var num = Lantern.store.get("invoice.nextnum", 1);
+        Lantern.store.set("invoice.nextnum", num + 1);
+        var d = col.put({ id: Lantern.uid(), num: num, date: Lantern.today(),
+          customer: "", cdetails: "", items: [{ d: "", q: 1, p: 0 }] });
+        editView(d.id);
+      } })
+    ]));
+    var items = col.all().map(function (d) {
+      return Lantern.el("div", { "class": "item" }, [
+        Lantern.el("div", { "class": "grow", onclick: function () { editView(d.id); } }, [
+          Lantern.el("div", { "class": "t", text: "#" + d.num + " \u2014 " + (d.customer || "no customer") }),
+          Lantern.el("div", { "class": "s", text: d.date + " \u00b7 total " + money(total(d)) })
+        ]),
+        Lantern.el("button", { text: "Delete", onclick: function () {
+          if (Lantern.confirmDel("invoice #" + d.num)) { col.del(d.id); libView(); }
+        } })
+      ]);
+    });
+    ws.appendChild(Lantern.el("div", { "class": "list" },
+      items.length ? items : [Lantern.el("p", { "class": "muted", text: "No invoices yet. Fill your business name above, then tap + New invoice." })]));
+  }
+
+  function editView(id) {
+    var inv = col.get(id);
+    if (!inv) return libView();
+    ws.innerHTML = "";
+    function save() { col.put(inv); }
+
+    var custIn = Lantern.el("input", { value: inv.customer, placeholder: "Customer name", style: "flex:1;min-width:140px", "aria-label": "Customer name",
+      oninput: function () { inv.customer = custIn.value; save(); } });
+    var cdetIn = Lantern.el("input", { value: inv.cdetails, placeholder: "Customer details (optional)", style: "flex:1;min-width:140px", "aria-label": "Customer details",
+      oninput: function () { inv.cdetails = cdetIn.value; save(); } });
+    var dateIn = Lantern.el("input", { type: "date", value: inv.date, "aria-label": "Invoice date",
+      onchange: function () { inv.date = dateIn.value; save(); } });
+
+    ws.appendChild(Lantern.el("div", { "class": "toolbar" }, [
+      Lantern.el("button", { "class": "ghost", text: "\u2190 Invoices", onclick: libView }),
+      Lantern.el("b", { text: "#" + inv.num }), dateIn, custIn, cdetIn,
+      Lantern.el("span", { "class": "sp" }),
+      Lantern.el("button", { "class": "primary", text: "Print / PDF", onclick: printInv })
+    ]));
+
+    var body = Lantern.el("div", { "class": "wrap" });
+    ws.appendChild(body);
+
+    function paintItems() {
+      body.innerHTML = "";
+      var rows = inv.items.map(function (it, i) {
+        var dIn = Lantern.el("input", { value: it.d, placeholder: "Item or service", style: "width:100%;min-width:126px;min-height:34px", "aria-label": "Item description",
+          oninput: function () { it.d = dIn.value; save(); } });
+        var qIn = Lantern.el("input", { type: "number", step: "any", value: it.q, style: "width:74px;min-height:34px", "aria-label": "Quantity",
+          oninput: function () { it.q = qIn.value; save(); paintTotal(); lineTd.textContent = money(cents(it)); } });
+        var pIn = Lantern.el("input", { type: "number", step: "any", value: it.p, style: "width:100px;min-height:34px", "aria-label": "Unit price",
+          oninput: function () { it.p = pIn.value; save(); paintTotal(); lineTd.textContent = money(cents(it)); } });
+        var lineTd = Lantern.el("td", { "class": "num", text: money(cents(it)) });
+        return Lantern.el("tr", {}, [
+          Lantern.el("td", {}, [dIn]), Lantern.el("td", {}, [qIn]),
+          Lantern.el("td", {}, [pIn]), lineTd,
+          Lantern.el("td", {}, [Lantern.el("button", { text: "\u00d7", title: "Remove line", onclick: function () {
+            inv.items.splice(i, 1); if (!inv.items.length) inv.items.push({ d: "", q: 1, p: 0 });
+            save(); paintItems();
+          } })])
+        ]);
+      });
+      var scroll = Lantern.el("div", { style: "overflow:auto", tabindex: "0", role: "region", "aria-label": "Invoice lines" });
+      body.appendChild(scroll);
+      scroll.appendChild(Lantern.el("table", { "class": "data" }, [
+        Lantern.el("thead", {}, [Lantern.el("tr", {}, [
+          Lantern.el("th", { text: "Description" }), Lantern.el("th", { text: "Qty" }),
+          Lantern.el("th", { text: "Unit price" }), Lantern.el("th", { text: "Line total" }), Lantern.el("th", { text: "" })
+        ])]),
+        Lantern.el("tbody", {}, rows)
+      ]));
+      body.appendChild(Lantern.el("div", { "class": "row", style: "margin-top:8px" }, [
+        Lantern.el("button", { text: "+ Add line", onclick: function () { inv.items.push({ d: "", q: 1, p: 0 }); save(); paintItems(); } }),
+        totalEl
+      ]));
+      paintTotal();
+    }
+    var totalEl = Lantern.el("div", { "class": "totals", style: "margin:0 0 0 auto" });
+    function paintTotal() { totalEl.textContent = "TOTAL: " + money(total(inv)); }
+
+    function printInv() {
+      var s = settings();
+      if (!isFinite(total(inv))) return alert("Check the quantities and prices before printing. An amount is invalid or too large.");
+      var rowsHtml = "";
+      for (var i = 0; i < inv.items.length; i++) {
+        var it = inv.items[i];
+        if (!it.d && !Number(it.p)) continue;
+        rowsHtml += "<tr><td>" + Lantern.esc(it.d) + "</td><td class='num'>" + Lantern.esc(it.q) +
+          "</td><td class='num'>" + Lantern.esc(it.p) + "</td><td class='num'>" + money(cents(it)) + "</td></tr>";
+      }
+      preview = Lantern.el("div", { "class": "guide-overlay inv-preview", role: "dialog", "aria-label": "Invoice preview" }, [
+        Lantern.el("style", { text: "@media print{body[data-app=invoice]>:not(.inv-preview),.inv-preview .guide-head{display:none!important}" +
+          ".inv-preview,.inv-preview .guide-panel,.inv-preview .print-area{display:block;position:static;max-height:none;max-width:none;overflow:visible;padding:0;box-shadow:none}" +
+          ".inv-preview tr{break-inside:avoid}}" }),
+        Lantern.el("div", { "class": "guide-panel" }, [
+          Lantern.el("div", { "class": "guide-head" }, [
+            Lantern.el("h2", { text: "Invoice #" + inv.num }),
+            Lantern.el("button", { text: "Print now", "class": "primary", onclick: function () { window.print(); } }),
+            Lantern.el("button", { text: "Close", onclick: closePreview })
+          ]),
+          Lantern.el("div", { "class": "guide-body print-area", html:
+            "<div class='invhead'><div><h2>" + Lantern.esc(s.biz || "Invoice") + "</h2>" +
+            "<p class='muted'>" + Lantern.esc(s.details) + "</p></div>" +
+            "<div><p><b>Invoice #" + Lantern.esc(inv.num) + "</b></p><p>" + Lantern.esc(inv.date) + "</p></div></div>" +
+            "<p><b>Billed to:</b> " + Lantern.esc(inv.customer) + "<br>" + Lantern.esc(inv.cdetails) + "</p>" +
+            "<table class='data'><thead><tr><th>Description</th><th>Qty</th><th>Unit price</th><th>Total</th></tr></thead>" +
+            "<tbody>" + rowsHtml + "</tbody></table>" +
+            "<p style='text-align:right;font-size:18px'><b>TOTAL: " + money(total(inv)) + "</b></p>" +
+            "<p class='muted'>Thank you for your business.</p>"
+          })
+        ])
+      ]);
+      document.body.appendChild(preview);
+    }
+    paintItems();
+  }
+
+  Lantern.register("invoice", {
+    name: "Invoice", glyph: "\u2261", color: "#92400e",
+    desc: "Numbered invoices & receipts",
+    mount: function (el) { ws = el; libView(); },
+    unmount: closePreview
+  });
+})();
+// ===========================================================================
+// MODULE: INVOICE - END

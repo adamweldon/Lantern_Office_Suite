@@ -1,0 +1,110 @@
+// MODULE: CHAT_LOCAL - START
+// Depends: CORE, SUITE_INDEX, SUITE_SEARCH, SUITE_PASSAGES, SUITE_CATALOG, ASSIST_CHAT, GUIDE, AI_ENGINE, FORMULA
+// Exports: Lantern.chatLocal (lookup, view)
+// Boundary: Find evidence and open original sources without a model.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.el || !L.suite || !L.suite.search) return;
+  var S = L.suite, el = L.el;
+  // Only the supplied words and the suite catalog. No conversation, attached
+  // pages, pictures or user documents enter this lookup or its result.
+  function CHAT_LOCAL_lookup(input) {
+    var q = String(input || "").trim(), hits, items = [], passages = {};
+    function result(kind, message) { return { kind: kind, message: message, items: items }; }
+    if (!q || q.length > 320 || /^(hi( there)?|hey|hello|let me know|thanks?|thank you|please help)[.!?]*$/i.test(q))
+      return result("hint", "Enter a short topic like inner tube, or try =(12+9)*2.");
+    var rule = L.ai && L.ai.guard && L.ai.guard(q);
+    if (rule) return result("rule", rule.reply.replace(/^ANSWER:\s*/, ""));
+    if (q.charAt(0) === "=") {
+      var expr = q.slice(1);
+      if (L.formula && /^[0-9.\s+*\x2f()-]+$/.test(expr) && !/\.(?!\d)|\d{13}/.test(expr)) {
+        try {
+          var v = L.formula.evaluate(expr);
+          if (typeof v === "number" && isFinite(v) && Math.abs(v) < 1e12)
+            return result("calculation", "Calculator result  " + L.fmtNum(v));
+        } catch (e) { /* incomplete or undefined */ }
+      }
+      return result("hint", "I couldn't calculate that. Try small numbers with +, -, *, / and parentheses, like =(12+9)*2.");
+    }
+    if (/^(?:what is |calculate )?[0-9.\s+*\x2f()-]+\??$/i.test(q) && /\d/.test(q))
+      return result("hint", "For arithmetic, start with = and use numbers and operators only. Try =6*7.");
+    if (/\b(lantern|tiles|apps|modules)\b/i.test(q) && S.catalog && S.catalog(q).overview) {
+      items = S.entries().filter(function (e) { return e.kind === "tile"; });
+      return result("catalog", S.summary());
+    }
+    q = q.replace(/\btire(s?)\b/ig, "tyre$1").replace(/\bspreadsheets?\b/ig, "Sheets")
+      .replace(/\b(raise|replace|practi[cs]e)\b/ig, " ");
+    // Demand coverage, so e.g. "dig a well" doesn't retrieve "Deciding
+    // well". Prefer whole phrases and the guide of the named app.
+    hits = S.search(q, { max: 40, kinds: { lesson: 1, guide: 1, deck: 1, tile: 1, template: 1, task: 1, recipe: 1 } })
+      .filter(function (h) {
+        if (!h.e.open) return false;
+        if (h.exact) return true;
+        if (!h.rare || h.wcover < 0.7 || (h.s < 6 && h.strong < 1)) return false;
+        // Two unrelated paragraphs in a long manual are weak evidence.
+        if (!h.strong) return h.d.units.some(function (u) {
+          return h.qs.every(function (w) { return S.vocab.weak[w] || u.tf[w]; });
+        });
+        return !/^(task|recipe|template)$/.test(h.e.kind) ||
+          h.qs.some(function (w) { return h.d.title[w] && !S.vocab.weak[w]; });
+      });
+    var lower = " " + q.toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ";
+    var directed = hits.filter(function (h) { return h.e.appName && lower.indexOf(" in " + h.e.appName.toLowerCase() + " ") >= 0; });
+    if (directed.length) hits = directed;
+    hits.forEach(function (h) {
+      var e = h.e, u = e.text[h.unit], phrase = h.qs.filter(function (w) { return !S.vocab.weak[w]; });
+      h.rank = h.s * h.wcover;
+      if (q.toLowerCase() === e.title.toLowerCase()) h.rank += 100;
+      if (phrase.length > 1 && u && (" " + S.terms(u.t, true).join(" ") + " ").indexOf(" " + phrase.join(" ") + " ") >= 0) h.rank += 10;
+      if (e.appName && lower.indexOf(" " + e.appName.toLowerCase() + " ") >= 0) h.rank += 12;
+    });
+    hits.sort(function (a, b) { return b.rank - a.rank; });
+    if (!hits.length) return result("empty", "No close match in Lantern. Try a different topic or a shorter phrase.");
+    // Use the suite's passage selection to keep lists together. Never
+    // splice instructions or present a matching paragraph as an answer.
+    if (S.passages) S.passages(q, "", { max: 12 }).forEach(function (p) { passages[p.kind + ":" + p.key] = p; });
+    hits.slice(0, 3).forEach(function (h) {
+      if (h.rank < Math.min(15, hits[0].rank * 0.45)) return;
+      var e = h.e, p = passages[e.uid], card = e.kind === "deck" && e.text[h.unit];
+      items.push({ kind: e.kind, key: e.id, app: e.app, appName: e.appName, title: p ? p.title : e.title,
+        text: p ? p.text : card ? card.t : "", open: e.open });
+    });
+    return result("matches", "Open a source to read it in context.");
+  }
+  function CHAT_LOCAL_view(input) {
+    var data = CHAT_LOCAL_lookup(input), q = String(input || "").trim();
+    var box = el("section", { "class": "chat-local", "aria-label": "Offline results", tabindex: "-1",
+      style: "margin:6px 0;padding:12px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;background:#fff;overflow-wrap:anywhere" },
+      [el("strong", { text: "Inside Lantern" + (q && q.length <= 320 ? " \u00b7 " + q : "") }),
+       el("div", { role: "status", style: "margin:4px 0;white-space:pre-wrap", text: data.message })]);
+    var list = box;
+    if (data.kind === "catalog") {
+      list = el("details", {}, [el("summary", { style: "cursor:pointer", text: "Browse all tiles" })]);
+      box.appendChild(list);
+    }
+    data.items.forEach(function (item, i) {
+      var direct = /^(lesson|guide|tile)$/.test(item.kind), row = el("div", { style: "margin-top:8px" });
+      var label = direct ? item.title : item.title + " \u00b7 Open " + item.appName;
+      row.appendChild(el("button", { style: "max-width:100%;text-align:left;white-space:normal", text: "[" + (i + 1) + "] " + label, onclick: item.open }));
+      if (item.text) row.appendChild(el("details", {}, [
+        el("summary", { style: "padding:6px 0;cursor:pointer", text: "Preview " + item.kind + " excerpt [" + (i + 1) + "]" }),
+        el("div", { style: "white-space:pre-wrap", text: item.text })
+      ]));
+      list.appendChild(row);
+    });
+    return box;
+  }
+  window.Lantern.chatLocal = { lookup: CHAT_LOCAL_lookup, view: CHAT_LOCAL_view };
+  (L.chatTools = L.chatTools || []).push({ id: "local", label: "Find offline",
+    run: function (api) {
+      var n;
+      try { n = CHAT_LOCAL_view(api.input.value); }
+      catch (e) { api.note("I couldn't read Lantern's catalog. Open a tile from Home to browse its lessons."); return; }
+      api.node(n);
+      if (n.focus) n.focus();
+    }
+  });
+  if (L.guide && L.guide.append) L.guide.append("chat", [["Find offline",
+    "<p>Type a topic and choose <b>Find offline</b> to search Lantern's built-in lessons, guides and tools. Open a numbered source to see the original. For simple arithmetic try <b>=(12+9)*2</b>. This search ignores attachments and chat history and makes no model request. Send or Enter asks your selected AI.</p>"]]);
+})();
+// MODULE: CHAT_LOCAL - END

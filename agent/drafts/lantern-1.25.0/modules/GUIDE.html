@@ -1,0 +1,126 @@
+// MODULE: GUIDE - START
+// Depends: CORE, STYLES
+// Exports: Lantern.guide (add, append, has, open, list, get, bind, lessonLinks)
+// ===========================================================================
+// Per-app help/tutorial system. Content modules call Lantern.guide.add(id,
+// title, sections) where sections is an array of [heading, html] pairs.
+// The SHELL shows a "?" button whenever the current app has a guide.
+// Section html is authored constant text (never user input), so innerHTML
+// is safe here. User data must still go through Lantern.esc elsewhere.
+Lantern.guide = (function () {
+  var docs = {};
+  var pending = {}; // sections appended before their guide was registered
+
+  // The listener belongs to this dialog. Closing a nested lesson preserves
+  // the previous dialog and the exact position from which the reader came.
+  function bind(ov, close, first) {
+    var last = document.activeElement;
+    ov.setAttribute("aria-modal", "true");
+    ov.addEventListener("keydown", function (e) {
+      var stack=document.querySelectorAll(".guide-overlay");
+      if (e.defaultPrevented || stack[stack.length-1]!==ov) return;
+      if (e.key==="Escape" || e.keyCode===27) {
+        e.stopPropagation(); e.preventDefault(); close(); return;
+      }
+      if (e.key!=="Tab") return;
+      lessonLinks(ov);
+      var controls=Array.prototype.filter.call(ov.querySelectorAll(
+        'button, input, textarea, select, a[href], [tabindex]'),function(x){
+          return x.tabIndex>=0 && !x.disabled && x.getClientRects().length;
+        });
+      if (!controls.length) return;
+      var at=controls.indexOf(document.activeElement), end=controls.length-1;
+      if (at<0 || (e.shiftKey?at===0:at===end)) {
+        e.preventDefault();controls[e.shiftKey?end:0].focus();
+      }
+    });
+    ov.lanternClose=close;
+    ov.restoreReaderFocus=function(){
+      if (last && last.focus && document.body.contains(last)) last.focus();
+    };
+    document.body.appendChild(ov);
+    lessonLinks(ov);
+    if(first)first.focus();
+  }
+  function lessonLinks(scope) {
+    var list=scope.querySelectorAll('[data-lesson]:not(button):not(a):not([tabindex])');
+    for(var i=0;i<list.length;i++){
+      if(list[i].isContentEditable)continue;
+      list[i].setAttribute("tabindex","0");list[i].setAttribute("role","button");
+    }
+  }
+  function open(id) {
+    var d = docs[id];
+    if (!d) return;
+    var el = Lantern.el;
+
+    function close() {
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      if(overlay.restoreReaderFocus)overlay.restoreReaderFocus();
+    }
+    var query=String(arguments[1]||"").trim(), heads=[], parts=[];
+    var search=el("input",{type:"search","aria-label":"Find a help section",placeholder:"Find a help section",
+      style:"min-width:0;width:100%;flex:1;font-size:16px"});
+    var status=el("span",{role:"status",style:"font-size:13px;margin-left:9px"});
+    var find=el("div",{style:"display:flex;align-items:center;padding:9px 13px;border-bottom:1px solid #dde5e2"},[search,status]);
+    function norm(t){return Lantern.findTools?Lantern.findTools.fold(t):String(t).toLowerCase().trim();}
+    function filter(){
+      var q=norm(search.value), words=q.split(/\s+/), count=0;
+      parts.forEach(function(p,i){
+        var ok=!q || words.every(function(w){return p.all.indexOf(w)>=0;});
+        p.node.hidden=heads[i].hidden=!ok;
+        if(ok) count++;
+      });
+      status.textContent=count+" / "+parts.length;
+      empty.hidden=!!count;body.scrollTop=0;return count;
+    }
+    var empty=el("p",{text:"No matching sections. Try a single word."});
+    var body = el("div", { "class": "guide-body",tabindex:"0" });
+    body.appendChild(empty);
+    d.sections.forEach(function(pair){
+      var node=el("div",{html:pair[1]}), heading=el("h3",{text:pair[0]});
+      heads.push(heading);parts.push({node:node,all:norm(pair[0]+" "+node.textContent)});
+      body.appendChild(heading);body.appendChild(node);
+    });
+    search.value=query;
+    if(!filter()){search.value="";filter();}
+    search.addEventListener("input",filter);
+    var overlay = el("div", {
+      "class": "guide-overlay", role: "dialog", "aria-label": d.title,
+      onclick: function (e) { if (e.target === overlay) close(); }
+    }, [
+      el("div", { "class": "guide-panel" }, [
+        el("div", { "class": "guide-head" }, [
+          el("h2", { text: d.title }),
+          el("button", { text: "Close", onclick: close, "aria-label": "Close help" })
+        ]),
+        find, body
+      ])
+    ]);
+    bind(overlay,close,overlay.querySelector(".guide-head button"));
+  }
+
+  return {
+    add: function (id, title, sections) {
+      docs[id] = { title: title, sections: sections.concat(pending[id] || []) };
+      delete pending[id];
+    },
+    // append(id, sections): extend an app's guide from another module,
+    // regardless of which module happens to run first.
+    append: function (id, sections) {
+      if (docs[id]) docs[id].sections = docs[id].sections.concat(sections);
+      else pending[id] = (pending[id] || []).concat(sections);
+    },
+    has: function (id) { return !!docs[id]; },
+    open: open, bind: bind, lessonLinks:lessonLinks,
+    // list() -> [id] and get(id) -> {id, title, sections: [[heading, html]]}
+    // -- read-only copies, so the AI can read the help guides (SUITE_INDEX).
+    list: function () { var out = []; for (var k in docs) out.push(k); return out; },
+    get: function (id) {
+      var d = docs[id];
+      return d ? { id: id, title: d.title, sections: d.sections.map(function (s) { return [s[0], s[1]]; }) } : null;
+    }
+  };
+})();
+// ===========================================================================
+// MODULE: GUIDE - END

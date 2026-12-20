@@ -1,0 +1,176 @@
+// MODULE: PHOTO_DOC - START
+// Depends: PHOTO_MATH
+// Exports: Lantern.photo.doc = {create, fromCanvas, layer, run, begin, end, cancel, touch, touchMask, undo, redo, active,
+//          add, remove, move, duplicate, selMask, setSel, maskData, layerRect, notify, on, BLENDS, snap, markSaved}
+// ===========================================================================
+// A picture being edited: its size, its layers (bottom first), which one is
+// being worked on, the selection, the foreground and background colours,
+// and the History. A layer is pixels ("pixel"), an adjustment ("adjust"),
+// words ("text"), a shape ("shape"), a colour or gradient fill ("fill") or a
+// group ("group": it sits just above its own layers, whose gid is its id);
+// each has a name, a place (x, y), visibility, opacity, a blending mode,
+// a mask (a doc-sized canvas whose alpha is the mask: white shows, black
+// hides), clipping to the layer below, locks, and layer styles (fx).
+// History keeps whole states, cheaply: every change goes through run(), and
+// a layer's pixels are copied the first time a change touches them (copy on
+// write), so the states before keep the old pixels and Undo puts them back.
+// It keeps the last 50 states (Photoshop's default is 50 too).
+(function () {
+  var L = window.Lantern, P = L && L.photo;
+  if (!P || !P.math) return;
+  var M = P.math, uid = 1, KEEP = 50;
+  var BLENDS = ["normal", "dissolve", "darken", "multiply", "color-burn", "linear-burn", "darker-color", "lighten", "screen", "color-dodge", "linear-dodge", "lighter-color",
+    "overlay", "soft-light", "hard-light", "vivid-light", "linear-light", "pin-light", "hard-mix", "difference", "exclusion", "subtract", "divide", "hue", "saturation", "color", "luminosity"];
+  function layer(o) {
+    o = o || {};
+    return { id: uid++, name: o.name || "Layer", kind: o.kind || "pixel", cv: o.cv || null, x: o.x || 0, y: o.y || 0, visible: o.visible !== false, opacity: o.opacity == null ? 1 : o.opacity,
+      fill: o.fill == null ? 1 : o.fill, blend: o.blend || "normal", mask: o.mask || null, clip: !!o.clip, lockAlpha: !!o.lockAlpha, locked: !!o.locked,
+      adj: o.adj || null, text: o.text || null, shape: o.shape || null, fillSpec: o.fillSpec || null, fx: o.fx || null, ver: 1, gid: o.gid, open: o.open !== false };
+  }
+  function create(w, h, opt) {
+    opt = opt || {};
+    var d = { w: Math.round(w), h: Math.round(h), name: opt.name || "Untitled", dpi: opt.dpi || 72, layers: [], active: 0, sel: null, fg: [0, 0, 0], bg: [255, 255, 255],
+      hist: [], redoStack: [], ver: 1, cmd: 0, channels: [], guides: [], listeners: [], saved: true, notes: [] };
+    var cv = M.canvas(d.w, d.h);
+    if (opt.fill) { var g = M.ctx(cv); g.fillStyle = "rgba(" + opt.fill[0] + "," + opt.fill[1] + "," + opt.fill[2] + "," + (opt.fill[3] == null ? 1 : opt.fill[3] / 255) + ")"; g.fillRect(0, 0, d.w, d.h); }
+    d.layers.push(layer({ name: opt.fill ? "Background" : "Layer 1", cv: cv }));
+    d.hist.push({ label: opt.label || "New", state: snap(d), saved: true });
+    return d;
+  }
+  function fromCanvas(cv, name, opt) {
+    var d = create(cv.width, cv.height, { name: name, dpi: opt && opt.dpi, label: "Open" });
+    d.layers[0].cv = cv; d.layers[0].name = "Background";
+    d.hist = [{ label: "Open", state: snap(d), saved: true }];
+    return d;
+  }
+  function cloneLayer(l) {
+    var c = {}; for (var k in l) c[k] = l[k];
+    if (l.mask) { c.mask = {}; for (k in l.mask) c.mask[k] = l.mask[k]; }
+    ["adj", "text", "shape", "fillSpec", "fx"].forEach(function (k2) { if (l[k2]) c[k2] = JSON.parse(JSON.stringify(l[k2])); });
+    return c;
+  }
+  // (a layer hidden only for a preview is not hidden in History)
+  function cloneKept(l) { var c = cloneLayer(l); delete c.previewHidden; delete c.cache; delete c.cacheKey; return c; }
+  function snap(d) {
+    return { w: d.w, h: d.h, dpi: d.dpi, pattern: d.pattern || null, active: d.active, sel: d.sel, path: d.path || null, layers: d.layers.map(cloneKept), channels: d.channels.slice(), guides: d.guides.slice() };
+  }
+  // (a group shut or opened by hand is not a step: Undo and Redo leave it as it is now)
+  function restore(d, s) {
+    var openNow = {}; (d.layers || []).forEach(function (l) { if (l.kind === "group") openNow[l.id] = l.open; });
+    d.w = s.w; d.h = s.h; if (s.dpi) d.dpi = s.dpi; d.pattern = s.pattern || null; d.active = s.active; d.sel = s.sel; d.path = s.path || null; d.layers = s.layers.map(cloneLayer); d.channels = s.channels.slice(); d.guides = s.guides.slice();
+    d.layers.forEach(function (l) { l.ver++; if (l.kind === "group" && openNow[l.id] !== undefined) l.open = openNow[l.id]; });
+  }
+  // the last 50 steps are kept, and always the state the picture was opened in (as Photoshop keeps its opening snapshot): the History
+  // Brush paints from it however many steps follow
+  function trim(d) {
+    while (d.hist.length > KEEP + 1) { d.hist.splice(1, 1); if (d.historySource > 1) d.historySource--; else if (d.historySource === 1) d.historySource = 0; }
+  }
+  // the layer chosen stays chosen through Undo and Redo when it is still there (choosing a layer is not a step of its own)
+  function keepChosen(d, fn) {
+    var l = d.layers[d.active], id = l && l.id, em = d.editMask; fn();
+    if (id == null) return;
+    for (var k = 0; k < d.layers.length; k++) if (d.layers[k].id === id) { d.active = k; d.editMask = em && !!d.layers[k].mask; return; }
+  }
+  // every change: fn() changes d; History gets the state after it, labelled
+  function run(d, label, fn) {
+    d.cmd++;
+    var out;
+    var a0 = d.active;
+    try { out = fn(); } catch (e) { restore(d, d.hist[d.hist.length - 1].state); if (a0 < d.layers.length) d.active = a0; notify(d); throw e; }
+    if (out === false) return out;
+    d.hist.push({ label: label, state: snap(d) });
+    trim(d);
+    d.redoStack = []; d.ver++; d.saved = false;
+    notify(d);
+    return out;
+  }
+  // a change made over time (a brush stroke, a drag): begin() at the press, end(label) at the release, cancel() on Escape
+  function begin(d) { d.cmd++; d.open = true; d.notesAt = d.notes ? d.notes.length : 0; }
+  function end(d, label) {
+    if (!d.open) return;
+    d.open = false;
+    d.hist.push({ label: label, state: snap(d) });
+    trim(d);
+    d.redoStack = []; d.ver++; d.saved = false; notify(d);
+  }
+  // (the layer chosen since that step stays chosen: choosing a layer is not a step of its own)
+  function cancel(d) { if (!d.open) return; var a = d.active, m = d.editMask; d.open = false; if (d.notes && d.notesAt != null) d.notes.length = Math.min(d.notes.length, d.notesAt); restore(d, d.hist[d.hist.length - 1].state); if (a < d.layers.length) { d.active = a; d.editMask = m; } d.ver++; notify(d); }
+  // the layer's canvas, ready to change: a copy the first time in this change (copy on write)
+  function touch(d, l) {
+    if (!l.cv) { l.cv = M.canvas(d.w, d.h); l.x = 0; l.y = 0; }
+    else if (l.cow !== d.cmd) l.cv = M.copy(l.cv);
+    l.cow = d.cmd; l.ver++;
+    return l.cv;
+  }
+  function touchMask(d, l) {
+    if (!l.mask) { var cv = M.canvas(d.w, d.h), g = M.ctx(cv); g.fillStyle = "#000"; g.fillRect(0, 0, d.w, d.h); l.mask = { cv: cv, x: 0, y: 0, on: true, def: 255 }; }
+    else if (l.mask.cow !== d.cmd) { l.mask = { cv: M.copy(l.mask.cv), x: l.mask.x, y: l.mask.y, on: l.mask.on, def: l.mask.def }; }
+    l.mask.cow = d.cmd; l.ver++;
+    return l.mask.cv;
+  }
+  // Mark the step itself. Trimming History or branching cannot keep an old canvas alive.
+  function markSaved(d) {
+    d.hist.concat(d.redoStack).forEach(function (e) { delete e.saved; });
+    d.hist[d.hist.length - 1].saved = d.saved = true;
+  }
+  function undo(d) {
+    if (d.hist.length < 2) return false;
+    d.redoStack.push(d.hist.pop()); d.saved = !!d.hist[d.hist.length - 1].saved;
+    keepChosen(d, function () { restore(d, d.hist[d.hist.length - 1].state); }); d.ver++; notify(d);
+    return true;
+  }
+  function redo(d) {
+    if (!d.redoStack.length) return false;
+    var e = d.redoStack.pop(); d.hist.push(e); d.saved = !!e.saved;
+    restore(d, e.state); d.ver++; notify(d);
+    return true;
+  }
+  // go to History state i (as clicking it in the History panel)
+  function goTo(d, i) {
+    while (d.hist.length - 1 > i) undo(d);
+  }
+  function active(d) { return d.layers[d.active] || null; }
+  // a new layer joins the group of the layer just under it (a group's own place is in the group that holds it)
+  function add(d, l, at) { at = at == null ? d.active + 1 : at; if (l.gid === undefined) { var b = d.layers[at - 1]; l.gid = b ? b.gid : null; } d.layers.splice(at, 0, l); d.active = at; return l; }
+  function remove(d, i) { d.layers.splice(i, 1); if (!d.layers.length) d.layers.push(layer({ cv: M.canvas(d.w, d.h) })); d.active = Math.max(0, Math.min(d.active, d.layers.length - 1)); }
+  function move(d, from, to) { to = Math.max(0, Math.min(d.layers.length - 1, to)); var l = d.layers.splice(from, 1)[0]; d.layers.splice(to, 0, l); d.active = to; }
+  function duplicate(d, i) {
+    var s = d.layers[i], c = cloneLayer(s); c.id = uid++; c.name = s.name + " copy"; c.ver = 1; c.cow = -1;
+    if (s.cv) c.cv = M.copy(s.cv);
+    if (s.mask) c.mask.cv = M.copy(s.mask.cv);
+    d.layers.splice(i + 1, 0, c); d.active = i + 1;
+    return c;
+  }
+  // the selection as one byte a pixel over the document (null: all of it)
+  function selMask(d) {
+    if (!d.sel) return null;
+    var a = M.pixels(d.sel).data, m = new Uint8Array(d.w * d.h);
+    for (var j = 0; j < m.length; j++) m[j] = a[j * 4 + 3];
+    return m;
+  }
+  function setSel(d, m) {
+    if (!m) { d.sel = null; return; }
+    var any = false; for (var j = 0; j < m.length; j++) if (m[j]) { any = true; break; }
+    if (!any) { d.sel = null; return; }
+    var cv = M.canvas(d.w, d.h), g = M.ctx(cv), id = g.createImageData(d.w, d.h);
+    for (j = 0; j < m.length; j++) id.data[j * 4 + 3] = m[j];
+    g.putImageData(id, 0, 0); d.sel = cv;
+  }
+  // a layer mask as one byte a pixel over the document (what shows)
+  function maskData(d, l) {
+    if (!l.mask) return null;
+    var cv = M.canvas(d.w, d.h), g = M.ctx(cv);
+    if (l.mask.def === 255) { g.fillStyle = "#000"; g.fillRect(0, 0, d.w, d.h); g.clearRect(l.mask.x, l.mask.y, l.mask.cv.width, l.mask.cv.height); }
+    g.drawImage(l.mask.cv, l.mask.x, l.mask.y);
+    var a = M.pixels(cv).data, m = new Uint8Array(d.w * d.h);
+    for (var j = 0; j < m.length; j++) m[j] = a[j * 4 + 3];
+    return m;
+  }
+  function layerRect(l) { return l.cv ? { x: l.x, y: l.y, w: l.cv.width, h: l.cv.height } : null; }
+  function on(d, fn) { d.listeners.push(fn); }
+  function notify(d) { d.listeners.forEach(function (f) { try { f(d); } catch (e) { /* a panel's own trouble stays its own */ } }); }
+  P.doc = { create: create, fromCanvas: fromCanvas, layer: layer, run: run, begin: begin, end: end, cancel: cancel, touch: touch, touchMask: touchMask, undo: undo, redo: redo, goTo: goTo, active: active,
+    add: add, remove: remove, move: move, duplicate: duplicate, selMask: selMask, setSel: setSel, maskData: maskData, layerRect: layerRect, on: on, notify: notify,
+    BLENDS: BLENDS, markSaved: markSaved, cloneLayer: cloneLayer, snap: snap, restore: restore };
+})();
+// MODULE: PHOTO_DOC - END

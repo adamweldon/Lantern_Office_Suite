@@ -1,0 +1,93 @@
+// MODULE: COMPOSE_KIT - START
+// Depends: STORAGE, CORE; uses Lantern.writerDocs when present
+// Exports: Lantern.compose (assemble, openInWriter, insertStarter, today,
+//          drafts {all, save, clear}, tasks)
+// ===========================================================================
+// The non-visual half of Compose: turns a task's answers into a finished
+// document (assemble), hands it to Writer or downloads it (openInWriter),
+// inserts sentence starters at the caret, and keeps drafts in Lantern.store
+// so nothing typed is lost when the phone locks. COMPOSE_APP and the
+// practice and merge tabs build on these.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.el || !L.store) return;
+  var C = L.compose = L.compose || {};
+  function tasks() { return window.Lantern.composeTasks || []; }
+  function drafts() { return L.store.get("compose.drafts", {}); }
+  function saveDraft(id, fields) { var d = drafts(); d[id] = { fields: fields, updated: Date.now() }; L.store.set("compose.drafts", d); }
+  function today() {
+    var d = new Date();
+    try { return d.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }); }
+    catch (e) { return d.toDateString(); }
+  }
+
+  // assemble(task, fields) -> {title, html}
+  function assemble(task, f) {
+    function v(k) { return String(f[k] == null ? "" : f[k]).replace(/\s+$/, ""); }
+    function fill(tpl) {
+      var any = false, has = false;
+      var out = tpl.replace(/\{(\w+)\}/g, function (m, k) { has = true; if (v(k).trim()) any = true; return L.esc(v(k)); });
+      return has && !any ? null : out;
+    }
+    var html = "";
+    (task.out || []).forEach(function (row) {
+      var tag = row[0], x = row[1], s;
+      if (/^(h1|h2|p|b)$/.test(tag)) {
+        s = fill(x);
+        if (s != null) html += tag === "b" ? "<p><b>" + s + "</b></p>" : "<" + tag + ">" + s + "</" + tag + ">";
+      } else if (tag === "lines") {
+        if (v(x).trim()) html += "<p>" + v(x).split(/\n/).map(function (t) { return L.esc(t.trim()); }).join("<br>") + "</p>";
+      } else if (tag === "text") {
+        v(x).split(/\n\s*\n/).forEach(function (p) {
+          p = p.trim();
+          if (p) html += "<p>" + L.esc(p).replace(/\n/g, "<br>") + "</p>";
+        });
+      } else if (tag === "list" || tag === "olist") {
+        // Only strip a written list marker. Keep "3.5 kg", "-2" and dates intact.
+        var items = v(x).split(/\n/).map(function (t) { return t.replace(/^\s*(?:\u2022\s*|(?:[-*]|\d+[.\x29])\s+)/, "").trim(); })
+          .filter(function (t) { return t; });
+        var lt = tag === "list" ? "ul" : "ol";
+        if (items.length) html += "<" + lt + ">" + items.map(function (t) { return "<li>" + L.esc(t) + "</li>"; }).join("") + "</" + lt + ">";
+      }
+    });
+    var blank = false, title = (task.docTitle || "").replace(/\{(\w+)\}/g, function (m, k) {
+      var t = v(k).split("\n")[0].trim(); if (!t) blank = true; return t; });
+    return { title: !title || blank ? task.title : title.slice(0, 80), html: html || "<p></p>" };
+  }
+
+  function openInWriter(title, html) {
+    if (window.Lantern.writerDocs && L.writerDocs.create) { L.writerDocs.open(L.writerDocs.create(title, html)); return true; }
+    L.download((title || "document") + ".html", "<!DOCTYPE html><html><head><meta charset='utf-8'><title>" + L.esc(title || "") +
+      "</title></head><body style='max-width:720px;margin:24px auto;font-family:Georgia,serif;line-height:1.6;padding:0 16px'>" +
+      html + "</body></html>", "text/html");
+    return false;
+  }
+
+  function insertStarter(ta, s) {
+    var sel = ta._lcSel || [ta.value.length, ta.value.length];
+    // The caret lands in the first "..." gap; later gaps stay visible as "..."
+    // so the writer can see what is still to fill.
+    var gap = s.indexOf("..."), text = s.replace("...", ""), a = sel[0], b = sel[1];
+    var before = ta.value.slice(0, a), sep = before && !/\s$/.test(before) ? " " : "";
+    ta.value = before + sep + text + ta.value.slice(b);
+    var caret = a + sep.length + (gap >= 0 ? gap : text.length);
+    ta.focus();
+    try { ta.setSelectionRange(caret, caret); } catch (e) {}
+    ta._lcSel = [caret, caret];
+    var ev;
+    try { ev = new Event("input"); } catch (e) { ev = document.createEvent("Event"); ev.initEvent("input", true, true); }
+    ta.dispatchEvent(ev);
+  }
+
+  C.tasks = tasks;
+  C.assemble = assemble;
+  C.openInWriter = openInWriter;
+  C.insertStarter = insertStarter;
+  C.today = today;
+  C.drafts = {
+    all: drafts, save: saveDraft,
+    clear: function (id) { var d = drafts(); delete d[id]; L.store.set("compose.drafts", d); }
+  };
+})();
+// ===========================================================================
+// MODULE: COMPOSE_KIT - END

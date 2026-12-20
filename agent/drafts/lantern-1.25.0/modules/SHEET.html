@@ -1,0 +1,731 @@
+// MODULE: SHEET - START
+// Depends: CORE, STORAGE, SHELL, FORMULA, OFFICE_LIBRARY
+// Exports: Lantern.sheetDocs (list, values, create, compute, open); (registers "sheet" app; runs Lantern.sheetEditHooks when a
+//          sheet opens so grid features like page setup can bind, and Lantern.sheetLibTools [{label, title, run(api)}] in the
+//          list of sheets)
+// ===========================================================================
+// 26 columns x 100 rows (more on request, 1.24.25), plain <table> built once (light DOM for weak CPUs).
+// One shared formula bar edits the selected cell -- no per-cell inputs.
+// Formulas start with "=", e.g. =SUM(B2:B9)*1.05
+(function () {
+  // (1.24.25) a sheet has 100 rows, or as many as it uses or has been given (doc.rows), to MAXROWS
+  var COLS = 26, ROWS = 100, MAXROWS = 2000;
+  // hooks for SHEET_EDIT (1.24.25): a cell selected, a change about to be made (for undo), a number's text, after a repaint
+  var selHooks = [], changeHooks = [], showHooks = [], paintHooks = [], typedHooks = [];
+  function each(list, a, b, c, d) { for (var i = 0; i < list.length; i++) { try { var r = list[i](a, b, c, d); if (r != null) return r; } catch (e) { /* a hook that fails leaves the grid as it is */ } } return null; }
+  var col = Lantern.store.collection("sheet.docs");
+  var ws, doc = null, tds = {}, sel = "A1", fbar, nameEl, gridwrap, shown = {};
+  // dirty: the formula bar holds typing not yet in the cell (1.16.0: it was
+  // thrown away by a click on another cell, "<- Sheets", another app or a
+  // reload -- now it is kept, as in Excel and Calc)
+  var dirty = false, pointed = false;
+  var ERRCODE = /^#(?:ERR|CYCLE|DIV\x2F0!|VALUE!|NAME\?|NUM!|REF!|N\x2FA)$/;
+  // typed(raw) -> the number a typed cell means, or null: 1500, 1,500,
+  // $12.50, -3.5, 10% (0.1), 4.7e-11 -- but not " ", 0x1F or Infinity
+  function typed(raw) {
+    var m = /^\s*([+-]?)\s*([\$\u20ac\u00a3]?)\s*([+-]?)(\d{1,3}(?:,\d{3})+(?:\.\d*)?|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)\s*(%?)\s*$/.exec(String(raw));
+    if (!m || (m[1] && m[3])) return null;
+    var n = parseFloat(m[4].replace(/,/g, ""));
+    if (m[1] === "-" || m[3] === "-") n = -n;
+    if (m[5]) n /= 100;
+    return isFinite(n) ? n : null;
+  }
+  // errCode(e): the error a cell shows, as Excel names them
+  function errCode(e) {
+    var msg = String((e && e.message) || "");
+    if (e && e.code) return e.code;
+    if (/Divide by zero/.test(msg)) return "#DIV/0!";
+    if (/^Unknown (?:function|name)/.test(msg)) return "#NAME?";
+    if (/Not a number|single value|text/i.test(msg)) return "#VALUE!";
+    if (/range|Overflow|not a real|undefined|whole number/i.test(msg)) return "#NUM!";
+    return "#ERR";
+  }
+
+  function colName(i) { return String.fromCharCode(65 + i); }
+  function refOf(c, r) { return colName(c) + (r + 1); }
+  // (1.24.25) AA1 is column 27, as Excel counts: past the sheet's Z, so a range to it ends at Z
+  function parseRef(ref) {
+    var m = /^([A-Z]+)([0-9]+)$/.exec(ref), c = 0;
+    for (var i = 0; i < m[1].length; i++) c = c * 26 + m[1].charCodeAt(i) - 64;
+    return { c: c - 1, r: parseInt(m[2], 10) - 1 };
+  }
+
+  // (1.24.25) logical(raw, cells): a formula whose answer is a yes or no -- a comparison (=A1>2), AND, OR, NOT,
+  // XOR, TRUE, FALSE, an IS function, EXACT -- or a reference to a cell that is one; its 1 or 0 shows as TRUE or
+  // FALSE, as Excel shows it
+  var LOGICAL = /^(AND|OR|NOT|XOR|TRUE|FALSE|EXACT|ISODD|IS(?!O)[A-Z.]+)$/i;
+  function logical(raw, cells, depth) {
+    if (typeof raw !== "string" || raw.charAt(0) !== "=" || (depth || 0) > 6) return false;
+    var body = raw.slice(1), q = false, d = 0, shut = -1, i, ch, m = /^\s*([A-Z][A-Z0-9.]*)\s*(\x28)?/i.exec(body);
+    for (i = 0; i < body.length; i++) {
+      ch = body.charAt(i);
+      if (ch === "\x22") { q = !q; continue; }
+      if (q) continue;
+      if (ch === "\x28") d++;
+      else if (ch === "\x29") { d--; if (d === 0 && shut < 0) shut = i; }
+      else if (d === 0 && (ch === "<" || ch === ">" || ch === "=")) return true;
+    }
+    var r = /^\s*\$?([A-Z])\$?([0-9]{1,4})\s*$/i.exec(body);
+    if (r && cells) { var src = cells[r[1].toUpperCase() + r[2]]; return /^\s*(TRUE|FALSE)\s*$/i.test(src || "") || logical(src, cells, (depth || 0) + 1); }
+    if (m && !m[2]) return /^(TRUE|FALSE)$/i.test(m[1]) && !/\S/.test(body.slice(m[0].length));
+    if (!m || shut < 0 || /\S/.test(body.slice(shut + 1))) return false;
+    if (LOGICAL.test(m[1])) return true;
+    var fn = m[1].toUpperCase(), args = tops(body.slice(m[0].length, shut), ","), pick = [], ai;
+    if (fn === "IF") pick = args.length === 2 ? [1] : [1, 2];
+    else if (fn === "IFERROR" || fn === "IFNA") pick = [0, 1];
+    else if (fn === "IFS") for (ai = 1; ai < args.length; ai += 2) pick.push(ai);
+    else if (fn === "CHOOSE") for (ai = 1; ai < args.length; ai++) pick.push(ai);
+    else if (fn === "SWITCH") { for (ai = 2; ai < args.length; ai += 2) pick.push(ai); if (args.length % 2 === 0) pick.push(args.length - 1); }
+    return pick.length > 0 && pick.every(function (i) { return args[i] && logical("=" + args[i].s, cells, (depth || 0) + 1); });
+  }
+  // (1.24.28, the first Excel review) computeAll(cells, book): book(name) -> the cells of another sheet of the same
+  // workbook, or null; book.self, this sheet's own name; book.order, the sheets' names in the workbook's order (for
+  // Jan:Mar!B2). A formula on one sheet can then use the cells of another, as in Excel (=Jan!B6, =SUM(Rates!B2:B9))
+  // (1.24.29) hid: the sheet's hidden rows and columns ({"5": 1}), which SUBTOTAL 101-111 and AGGREGATE leave out
+  function computeAll(cells, book, hid) {
+    var me = sheetEval(cells, book, { evals: {} }, hid);
+    for (var k in cells) me.val(k);
+    return me.out;
+  }
+  function sheetEval(cells, book, shared, hid) {
+    var out = {}, visiting = {}, lastRow = ROWS, lg = {}, ev = null;
+    function other(name) {
+      var key = String(name).toUpperCase();
+      if (!book) return null;
+      if (book.self != null && key === String(book.self).toUpperCase()) return ev;
+      if (key in shared.evals) return shared.evals[key];
+      shared.evals[key] = null;
+      var oc = book(name);
+      if (!oc) return null;
+      // the other sheet's own formulas see the workbook too
+      var sb = function (n) { return book(n); };
+      sb.self = name; sb.order = book.order;
+      return (shared.evals[key] = sheetEval(oc, sb, shared));
+    }
+    function others(a, b) {
+      var order = book && book.order ? book.order : [], i0 = -1, i1 = -1;
+      order.forEach(function (n, i) { if (String(n).toUpperCase() === String(a).toUpperCase()) i0 = i; if (String(n).toUpperCase() === String(b).toUpperCase()) i1 = i; });
+      if (i0 < 0 || i1 < 0) return null;
+      var list = [];
+      for (var i = Math.min(i0, i1); i <= Math.max(i0, i1); i++) { var o = other(order[i]); if (o) list.push(o); }
+      return list;
+    }
+    function isLogical(k) { if (!(k in lg)) lg[k] = typeof cells[k] === "string" && (/^\s*(TRUE|FALSE)\s*$/i.test(cells[k]) || logical(cells[k], cells)); return lg[k]; }
+    for (var kr in cells) { var pr = /([0-9]+)$/.exec(kr); if (pr && +pr[1] > lastRow) lastRow = +pr[1]; }
+    function val(ref) {
+      if (ref in out) return out[ref];
+      if (visiting[ref]) { out[ref] = "#CYCLE"; return "#CYCLE"; }
+      var raw = cells[ref];
+      if (raw == null || raw === "") { out[ref] = null; return null; }
+      if (typeof raw === "string" && raw.charAt(0) === "=") {
+        visiting[ref] = 1;
+        var v, cx = {
+            resolve: fval,
+            other: function (name) { return other(name); },
+            others: others,
+            excel: true,   // (1.24.28) =-2^2 is 4, as in Excel
+            cell: ref,   // (1.24.24) the cell itself: ROW() and COLUMN() with nothing in the brackets
+            rows: lastRow, cols: COLS,  // (1.24.24) A:A is A1 to the last row, 2:2 A2 to the last column
+            formula: function (k) { return typeof cells[k] === "string" && cells[k].charAt(0) === "="; },   // ISFORMULA
+            // a range is its numbers (what SUM and AVERAGE take), and (1.24.24)
+            // .cells, its rows of values as they are -- text, null for an empty
+            // cell, "" for a formula that gives "" -- with .r0/.c0 its top-left
+            // (VLOOKUP, COUNTIF, ROW) and .subtotals the cells with a SUBTOTAL or AGGREGATE in them
+            range: function (a, b) { return range(a, b, cx.errOk); }
+          };
+        try {
+          v = Lantern.formula.evaluate(raw.slice(1), cx);
+        } catch (e) { v = out[ref] === "#CYCLE" ? "#CYCLE" : errCode(e); }
+        delete visiting[ref];
+        out[ref] = v; return v;
+      }
+      // (1.24.24) a leading apostrophe keeps what follows as text, as in Excel ('00123 is the text 00123)
+      if (typeof raw === "string" && raw.charAt(0) === "\x27") { out[ref] = raw.slice(1); return out[ref]; }
+      var n = typed(raw);
+      out[ref] = n === null ? raw : n; return out[ref];
+    }
+            function range(a, b, errOk) {
+              var A = parseRef(a), B = parseRef(b), arr = [], rows = [], subs = [], hidRows = [];
+              var r0 = Math.min(A.r, B.r), r1 = Math.min(Math.max(A.r, B.r), lastRow - 1), c0 = Math.min(A.c, B.c), c1 = Math.min(Math.max(A.c, B.c), COLS - 1);
+              for (var r = r0; r <= r1; r++) {
+                var row = [];
+                for (var c = c0; c <= c1; c++) {
+                  var k = refOf(c, r), x = fval(k);
+                  // an error (or a loop) in the range is the range's error:
+                  // SUM used to skip it and show a total that looked right.
+                  // (1.24.24) A function that looks at each cell (COUNT,
+                  // VLOOKUP, SUMIF) is given it, the error in its cell
+                  if (typeof x === "string" && ERRCODE.test(x) && !(typeof cells[k] === "string" && cells[k].charAt(0) === "\x27")) {
+                    if (!errOk) { var re = new Error(x); re.code = x; throw re; }
+                    if (!arr.err) arr.err = x;
+                  }
+                  else if (typeof x === "number" && !((x === 0 || x === 1) && isLogical(k))) arr.push(x);
+                  // (round 3 of the reviews) a SUBTOTAL or an AGGREGATE anywhere in the formula (=ROUND(SUBTOTAL(9,B2:B3),0)):
+                  // SUBTOTAL, and AGGREGATE's options 0 to 3, pass over both, as Excel's do
+                  if (typeof cells[k] === "string" && cells[k].charAt(0) === "=" && /\b(SUBTOTAL|AGGREGATE)\s*\x28/i.test(cells[k])) subs.push([rows.length, row.length]);
+                  row.push(x == null ? null : x);
+                }
+                if (hid && hid[String(r + 1)]) hidRows.push(rows.length);
+                rows.push(row);
+              }
+              arr.cells = rows; arr.r0 = r0; arr.c0 = c0; arr.subtotals = subs;
+              if (hidRows.length) arr.hidRows = hidRows;
+              return arr;
+            }
+    // fval(ref): a cell as a formula sees it -- (1.24.24) text typed in it
+    // that Excel reads as a number is that number: a date (2026-11-17,
+    // 17 Nov 2026), a time (17:00), TRUE and FALSE, (100). The cell still
+    // shows what was typed. A formula's own text result stays text.
+    function fval(ref) {
+      var v = val(ref), raw = cells[ref];
+      if (typeof v === "string" && typeof raw === "string" && raw.charAt(0) !== "=" && raw.charAt(0) !== "\x27" && !ERRCODE.test(v) && Lantern.formula.textNum) {
+        var n = Lantern.formula.textNum(v, true);
+        if (n !== null) return n;
+      }
+      return v;
+    }
+    ev = { out: out, val: val, resolve: fval, range: range };
+    if (book && book.self != null) shared.evals[String(book.self).toUpperCase()] = ev;
+    return ev;
+  }
+  // bookOf(d): the other sheets of the workbook a sheet came from (d.book, from an Excel file), for computeAll
+  function bookOf(d) {
+    if (!d || !d.book || d.book.id == null) return null;
+    var sib = col.all().filter(function (o) { return o.book && o.book.id === d.book.id; }).sort(function (a, b) { return (a.book.at || 0) - (b.book.at || 0); });
+    var f = function (name) {
+      var u = String(name).toUpperCase(), hit = null;
+      sib.forEach(function (o) { if (!hit && String(o.book.sheet).toUpperCase() === u) hit = o; });
+      return hit ? (doc && hit.id === doc.id ? doc.cells : hit.cells) || {} : null;
+    };
+    f.self = d.book.sheet;
+    f.order = sib.map(function (o) { return o.book.sheet; });
+    f.docs = sib;
+    return f;
+  }
+
+  // Public API for other apps (e.g. COMPOSE_MERGE): list sheets, read
+  // computed values, create a sheet from {A1: raw} cells.
+  Lantern.sheetDocs = {
+    list: function () { return col.all().map(function (d) { return { id: d.id, title: d.title || "" }; }); },
+    values: function (id) { var d = col.get(id); return d ? computeAll(d.cells || {}, bookOf(d), d.hidden) : null; },
+    // (1.24.29, SHEET_ROWS) a sheet of the workbook kept after its formulas follow rows put in on another
+    save: function (d) { if (d && d.id) col.put(d); },
+    // (1.24.28) more: an Excel file's {fmt, widths, merges, freeze, rows}
+    create: function (title, cells, more) {
+      var d = { id: Lantern.uid(), title: title || "", cells: cells || {} };
+      ["fmt", "widths", "merges", "freeze", "rows", "paper", "book", "arrays", "heights", "hidden"].forEach(function (k) { if (more && more[k] != null && !(typeof more[k] === "object" && !Object.keys(more[k]).length)) d[k] = more[k]; });
+      return col.put(d).id;
+    },
+    // (1.24.28) book: a function (name -> cells of that sheet) or {name: cells}; self, this sheet's own name there
+    compute: function (cells, book, self, hid) {
+      if (book && typeof book === "object") { var m = book, f = function (n) { var u = String(n).toUpperCase(); for (var k in m) if (k.toUpperCase() === u) return m[k]; return null; }; f.order = Object.keys(m); book = f; }
+      if (book && self != null) book.self = self;
+      return computeAll(cells || {}, book || null, hid);
+    },
+    // (1.24.28) the other sheets of a sheet's workbook ({sheet, at, docs} for Save .xlsx), and what a cell's answer
+    // is to the grid: "date", "time" (a date and time), "clock" (a time of day or hours), or null
+    book: function (d) { return bookOf(d); },
+    kind: function (cells, ref) { var was = KC; KC = cells || {}; try { return dateKind(ref); } finally { KC = was; } },
+    logical: function (raw, cells) { return logical(raw, cells || {}); },
+    open: function (id) {
+      if (ws && document.contains(ws) && document.body.getAttribute("data-app") === "sheet") { editView(id); return; }
+      Lantern.sheetOpenRequest = id;
+      location.hash = "sheet";
+    }
+  };
+
+  // (1.24.24) a formula that gives a date shows it as one, 2026-11-17: one
+  // whose outer function gives a date (TODAY, DATE, EDATE, EOMONTH, WORKDAY,
+  // DATEVALUE; NOW with the time), or a date cell with days added or taken
+  // (=A1+30, where A1 holds 2026-11-17 or such a formula) -- but not two dates
+  // taken one from the other, which is a count of days
+  // (1.24.24, the review) read as a sum of terms: a date plus or minus days
+  // is a date (=A1+30, =A1+A2 where A2 holds a number of days, =TODAY()+7);
+  // a date minus a date is days (=TODAY()-A1); a comparison is not a date;
+  // =IF(test,"",A1+30) is a date. TIME() is a time of day.
+  var KC = null;   // (1.24.28) the cells dateKind reads: Lantern.sheetDocs.kind's, or the open sheet's
+  function kc() { return KC || (doc && doc.cells) || {}; }
+  var DATEFN = { TODAY: "date", DATE: "date", EDATE: "date", EOMONTH: "date", WORKDAY: "date", "WORKDAY.INTL": "date",
+    DATEVALUE: "date", NOW: "time", TIME: "clock", TIMEVALUE: "clock" };
+  function shut(src, at) {   // the index of the bracket that closes the one at src[at], or -1
+    for (var i = at, depth = 0, q = null; i < src.length; i++) {
+      var ch = src.charAt(i);
+      if (q) { if (ch === q) q = null; continue; }
+      if (ch === "\x22") q = ch;
+      else if (ch === "\x28") depth++;
+      else if (ch === "\x29" && --depth === 0) return i;
+    }
+    return -1;
+  }
+  // tops(src, ops): src cut at the operators in ops outside brackets and quotes, [{op, s}]
+  function tops(src, ops) {
+    var out = [{ op: "", s: "" }], depth = 0, q = null;
+    for (var i = 0; i < src.length; i++) {
+      var ch = src.charAt(i), last = out[out.length - 1];
+      if (q) { if (ch === q) q = null; last.s += ch; continue; }
+      if (ch === "\x22") q = ch;
+      else if (ch === "\x28") depth++;
+      else if (ch === "\x29") depth--;
+      else if (!depth && ops.indexOf(ch) >= 0) {
+        // + and - only between two values, not as a sign (=-A1, 1E-5, 2*-3)
+        var sign = (ch === "+" || ch === "-") && (!/[^\s*\x2F^\x28<>=&,+-]\s*$/.test(last.s) || /\d[eE]$/.test(last.s));
+        if (!sign) { out.push({ op: ch, s: "" }); continue; }
+      }
+      last.s += ch;
+    }
+    return out;
+  }
+  function exprKind(src, seen) {
+    src = src.replace(/\$/g, "").replace(/^\s+|\s+$/g, "");
+    while (src.charAt(0) === "\x28" && shut(src, 0) === src.length - 1) src = src.slice(1, -1).replace(/^\s+|\s+$/g, "");
+    if (/^\x22[^\x22]*\x22$/.test(src)) return "blank";   // a text branch, =IF(A1="","not due",A1+30), leaves the date
+    if (tops(src, "<>=&").length > 1) return null;
+    var m = /^([A-Z][A-Z0-9.]*)\s*\x28/i.exec(src), fn = m && m[1].toUpperCase();
+    if (m && shut(src, m[0].length - 1) === src.length - 1) {
+      if (DATEFN[fn]) return DATEFN[fn];
+      var args = tops(src.slice(m[0].length, -1), ",");
+      if (fn === "IF" && args.length === 3) {
+        var ks = [exprKind(args[1].s, seen), exprKind(args[2].s, seen)].filter(function (x) { return x !== "blank"; });
+        return ks.length && ks.every(function (x) { return x === ks[0]; }) ? ks[0] : null;
+      }
+      // what a lookup gives is what its column holds: INDEX(B1:B9,..), INDEX(A1:C9,..,3), XLOOKUP(..,..,B1:B9),
+      // VLOOKUP(..,A1:C9,3,..), LOOKUP(..,A1:C9) its last column; and as Excel carries a cell's look into a
+      // formula, SUM, AVERAGE, INT, ROUND, MOD, MAXIFS ... show what their first value is (=SUM(A1,30), =MOD(B2-B1,1))
+      var at = { MAX: 0, MIN: 0, LARGE: 0, SMALL: 0, MEDIAN: 0, INDEX: 0, XLOOKUP: 2, LOOKUP: args.length - 1, VLOOKUP: 1, SUM: 0, AVERAGE: 0,
+        INT: 0, ROUND: 0, ROUNDUP: 0, ROUNDDOWN: 0, TRUNC: 0, MOD: 0, ABS: 0, MAXIFS: 0, MINIFS: 0, MROUND: 0, FLOOR: 0, CEILING: 0 }[fn];
+      var g = at == null || !args[at] ? null : /^\s*([A-Z])([0-9]{1,4})(?::([A-Z])([0-9]{1,4}))?\s*$/i.exec(args[at].s.replace(/\$/g, ""));
+      var pick = fn === "VLOOKUP" ? args[2] : fn === "INDEX" && args.length > 2 ? args[2] : fn === "LOOKUP" && args.length === 2 && g && g[3] ? { s: String(g[3].toUpperCase().charCodeAt(0) - g[1].toUpperCase().charCodeAt(0) + 1) } : null;
+      if (g && pick) {
+        var vc = /^\s*(\d+)\s*$/.exec(pick.s);
+        if (!vc) return null;
+        var pc = String.fromCharCode(g[1].toUpperCase().charCodeAt(0) + +vc[1] - 1);
+        g = [g[0], pc, g[2], pc, g[4] || g[2]];
+      }
+      if (!g && at === 0 && args[0] && !/^(MAX|MIN|LARGE|SMALL|MEDIAN|INDEX|MAXIFS|MINIFS)$/.test(fn)) {
+        var k0 = exprKind(args[0].s, seen);
+        return k0 === "blank" ? null : k0;
+      }
+      if (g) {
+        var c0 = g[1].toUpperCase().charCodeAt(0), r0 = +g[2], c1 = g[3] ? g[3].toUpperCase().charCodeAt(0) : c0, r1 = g[4] ? +g[4] : r0;
+        for (var rr = Math.min(r0, r1); rr <= Math.max(r0, r1); rr++)
+          for (var cc = Math.min(c0, c1); cc <= Math.max(c0, c1); cc++) {
+            var k = String.fromCharCode(cc) + rr;
+            if (kc()[k] != null && kc()[k] !== "") return dateKind(k, seen);
+          }
+      }
+      return null;
+    }
+    if (/^[A-Z]{1,2}[0-9]{1,4}$/i.test(src)) return dateKind(src.toUpperCase(), seen);
+    var ts = tops(src, "+-");
+    if (ts.length < 2) return null;
+    var sum = 0, kind = null, clocks = 0;
+    for (var i = 0; i < ts.length; i++) {
+      var t = ts[i].s.replace(/^\s+|\s+$/g, "");
+      if (!t) continue;
+      var tk = tops(t, "*\x2F^").length > 1 ? null : exprKind(t, seen);
+      if (tk === "date" || tk === "time") { sum += ts[i].op === "-" ? -1 : 1; kind = kind === "time" ? kind : tk; }
+      else if (tk === "clock") clocks++;
+    }
+    // a date and time less its day (=NOW()-TODAY()) is a time of day; times added or taken (=C1-B1, =B1+TIME(0,30,0),
+    // =B1+1/24) are a time, 08:30; a date and a time a date and time
+    if (sum === 1) return clocks ? "time" : kind;
+    if (sum === 0 && (kind === "time" || (!kind && clocks))) return "clock";
+    return null;
+  }
+  function dateKind(ref, seen) {
+    var raw = kc()[ref];
+    if (typeof raw !== "string") return null;
+    if (raw.charAt(0) !== "=") {
+      var n = Lantern.formula.textNum ? Lantern.formula.textNum(raw) : null;
+      return n !== null && Lantern.formula.dayOf && Lantern.formula.dayOf(raw) !== null ? (n < 1 ? "clock" : n % 1 ? "time" : "date") : null;
+    }
+    seen = seen || {};
+    if (seen[ref]) return null;
+    seen[ref] = 1;
+    return exprKind(raw.slice(1), seen);
+  }
+  // dayText(v, kind): a date as 2026-11-17, with the time when it has one (or is NOW's); a time of day as 14:30
+  function dayText(v, kind) {
+    var p2 = function (x) { return (x < 10 ? "0" : "") + x; };
+    if (kind === "clock") {   // a time of day, or hours past a day as a length of time (40:00)
+      var mins = Math.round(Math.abs(v) * 1440);
+      return (v < 0 ? "-" : "") + p2(Math.floor(mins / 60)) + ":" + p2(mins % 60);
+    }
+    if (Math.floor(v) === 60) return "1900-02-29";   // Excel's day that never was
+    var t = new Date(Math.round(((v < 60 ? v + 1 : v) - 25569) * 86400000));
+    var d = t.getUTCFullYear() + "-" + p2(t.getUTCMonth() + 1) + "-" + p2(t.getUTCDate()), hm = p2(t.getUTCHours()) + ":" + p2(t.getUTCMinutes());
+    return kind === "time" || Math.abs(v - Math.round(v)) * 1440 >= 1 ? d + " " + hm : d;
+  }
+
+  // shownNum(ref, v): a number as the grid shows it -- =A1 of a cell typed 1,500 as that cell shows it; past 11
+  // digits as Excel's narrow column does, 1.15292E+18
+  function shownNum(ref, v) {
+    var raw = doc.cells[ref], m = typeof raw === "string" && /^=\s*\$?([A-Z])\$?([0-9]{1,4})\s*$/i.exec(raw);
+    if (m) { var src = doc.cells[(m[1] + m[2]).toUpperCase()]; if (typeof src === "string" && src.charAt(0) !== "=" && /[,%\$\u20ac\u00a3]/.test(src) && typed(src) === v) return src.replace(/^\s+|\s+$/g, ""); }
+    if (Math.abs(v) >= 1e11) {
+      var e = /^(-?\d)(?:\.(\d*?))0*e([+-])(\d+)$/.exec(v.toExponential(5));
+      if (e) return e[1] + (e[2] ? "." + e[2] : "") + "E" + e[3] + (e[4].length < 2 ? "0" : "") + e[4];
+    }
+    return Lantern.fmtNum(v);
+  }
+  function repaint() {
+    var out = computeAll(doc.cells, bookOf(doc), doc.hidden);
+    var union = {};
+    var k;
+    for (k in shown) union[k] = 1;
+    for (k in out) union[k] = 1;
+    for (k in union) {
+      var td = tds[k];
+      if (!td) continue;
+      var v = out[k];
+      if (v == null) { td.textContent = ""; td.className = ""; }
+      else if (typeof v === "number" && (v === 0 || v === 1) && logical(doc.cells[k], doc.cells)) { td.textContent = v ? "TRUE" : "FALSE"; td.className = "num"; }
+      else if (typeof v === "number") {
+        // a number typed with its format ($12.50, 1,500, 10%) shows as typed
+        var raw = doc.cells[k], dk = dateKind(k), own = each(showHooks, k, v, raw, dk);
+        td.textContent = own != null ? own : typeof raw === "string" && raw.charAt(0) !== "=" && /[,%\$\u20ac\u00a3]/.test(raw) ? raw.replace(/^\s+|\s+$/g, "") :
+          dk && (dk === "clock" ? Math.abs(v) < 400 : v >= 1 && v < 2958466) ? dayText(v, dk) : shownNum(k, v);
+        td.className = "num";
+      }
+      else {
+        // (1.24.25) a date or time typed as text (2026-11-17, 17:30) takes a number format given to its cell, as in Excel
+        var rawT = doc.cells[k], tn = null, ownT = null;
+        if (showHooks.length && typeof v === "string" && typeof rawT === "string" && !/^[#=\x27]/.test(rawT) && !/^\s*(TRUE|FALSE)\s*$/i.test(rawT) && Lantern.formula.textNum) tn = Lantern.formula.textNum(v, true);
+        if (typeof tn === "number") ownT = each(showHooks, k, tn, rawT);
+        td.textContent = ownT != null ? ownT : String(v); td.className = ownT != null || /^#/.test(String(v)) ? "num" : "";
+      }
+    }
+    shown = out;
+    if (tds[sel]) tds[sel].classList.add("sel");
+    each(paintHooks, out);
+  }
+
+  function select(ref, keepBar) {
+    if (tds[sel]) tds[sel].classList.remove("sel");
+    sel = ref;
+    if (tds[sel]) {
+      tds[sel].classList.add("sel");
+      if (tds[sel].scrollIntoView) tds[sel].scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    nameEl.textContent = ref;
+    if (!keepBar) { fbar.value = doc.cells[ref] == null ? "" : String(doc.cells[ref]); dirty = false; }
+    each(selHooks, ref);
+  }
+
+  function commit(move) {
+    var v = fbar.value;
+    // (1.24.29, the second grid reviewer) a + or - before a cell's name begins a formula, as in Excel (+B2 is =+B2)
+    // (round 3 of the reviews) and before a function or a cell with $ (+PI()*2, +$B$2); "- buy milk" stays a note
+    if (/^[+\-]\s*(\$?[A-Za-z]{1,2}\$?[0-9]|[A-Za-z_][A-Za-z0-9_.]*\x28|\x28)/.test(v) && Lantern.formula && Lantern.formula.textNum && Lantern.formula.textNum(v, true) === null) v = "=" + v;
+    if ((doc.cells[sel] == null ? "" : String(doc.cells[sel])) !== v) each(changeHooks, doc);
+    if (v === "") delete doc.cells[sel];
+    else doc.cells[sel] = v;
+    each(typedHooks, sel, v);
+    dirty = false;
+    col.put(doc);
+    repaint();
+    var p = parseRef(sel);
+    if (move === "down" && p.r < ROWS - 1) select(refOf(p.c, p.r + 1));
+    else if (move === "up" && p.r > 0) select(refOf(p.c, p.r - 1));
+    else if (move === "right" && p.c < COLS - 1) select(refOf(p.c + 1, p.r));
+    else if (move === "left" && p.c > 0) select(refOf(p.c - 1, p.r));
+    else select(sel);
+  }
+  // keepTyping(): typing left in the bar goes into its cell, without a
+  // repaint (leaving the sheet, another app, the page closing)
+  function keepTyping() {
+    if (!doc || !dirty || !fbar) return;
+    each(changeHooks, doc);
+    if (fbar.value === "") delete doc.cells[sel]; else doc.cells[sel] = fbar.value;
+    each(typedHooks, sel, fbar.value);
+    dirty = false; col.put(doc);
+  }
+  // pointing(): a formula being typed, with the cursor after an operator,
+  // "(" or "," -- a cell clicked now goes into the formula as its reference
+  // (1.24.29, the grid review) ptSpan: the reference a click or a drag just put in; while the cursor is still after it
+  // and nothing was typed, another click or drag puts its own in its place, as in Excel
+  var ptSpan = null;
+  function spanLive() { var at = fbar.selectionStart == null ? fbar.value.length : fbar.selectionStart; return !!ptSpan && fbar.value === ptSpan.v && at === ptSpan.at + ptSpan.len; }
+  function pointing() {
+    var v = fbar.value, at = fbar.selectionStart == null ? v.length : fbar.selectionStart;
+    return /^[=+\-]/.test(v) && (/[=+\-*\x2F^\x28,:<>&%]\s*$/.test(v.slice(0, at)) || spanLive());
+  }
+  function pointAt(ref) {
+    var v = fbar.value, at = fbar.selectionStart == null ? v.length : fbar.selectionStart, cut = 0;
+    if (spanLive()) { at = ptSpan.at; cut = ptSpan.len; }
+    fbar.value = v.slice(0, at) + ref + v.slice(at + cut);
+    try { fbar.setSelectionRange(at + ref.length, at + ref.length); } catch (e) { /* old browser */ }
+    ptSpan = { at: at, len: ref.length, v: fbar.value };
+    fbar.focus(); dirty = true;
+  }
+  window.addEventListener("pagehide", keepTyping);
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") keepTyping(); });
+
+  function usedRange() {
+    var maxC = 0, maxR = 0, any = false;
+    for (var k in doc.cells) {
+      var p = parseRef(k); any = true;
+      if (p.c > maxC) maxC = p.c;
+      if (p.r > maxR) maxR = p.r;
+    }
+    return any ? { c: maxC, r: maxR } : null;
+  }
+  // CSV import/export moved to the SHEET_CSV module (size-gate split,
+  // rule 4): it rebuilds the same buttons through Lantern.sheetEditHooks.
+
+  function makeRow(r) {
+    var tr = Lantern.el("tr", {}, [Lantern.el("th", { text: String(r + 1) })]);
+    for (var c = 0; c < COLS; c++) {
+      var td = document.createElement("td");
+      td.setAttribute("data-ref", refOf(c, r));
+      tds[refOf(c, r)] = td;
+      tr.appendChild(td);
+    }
+    return tr;
+  }
+  function buildGrid() {
+    tds = {}; shown = {};
+    var thead = Lantern.el("thead", {}, [Lantern.el("tr", {},
+      [Lantern.el("th", { text: "" })].concat(
+        Array.apply(null, Array(COLS)).map(function (_, c) {
+          return Lantern.el("th", { text: colName(c) });
+        })))]);
+    var tbody = Lantern.el("tbody", {});
+    for (var r = 0; r < ROWS; r++) tbody.appendChild(makeRow(r));
+    var table = Lantern.el("table", { "class": "grid" }, [thead, tbody]);
+    // while a formula is typed, a cell pressed goes into it (the focus
+    // stays in the bar); otherwise a click keeps what was typed, then selects
+    table.addEventListener("mousedown", function (e) {
+      var ref = e.target && e.target.getAttribute && e.target.getAttribute("data-ref");
+      if (ref && dirty && pointing()) { e.preventDefault(); pointAt(ref); pointed = true; }
+    });
+    table.addEventListener("click", function (e) {
+      var ref = e.target && e.target.getAttribute && e.target.getAttribute("data-ref");
+      if (pointed) { pointed = false; return; }
+      if (ref) { if (dirty) commit(); select(ref); gridwrap.focus(); }
+    });
+    table.addEventListener("dblclick", function (e) {
+      var ref = e.target && e.target.getAttribute && e.target.getAttribute("data-ref");
+      if (ref && !dirty) { select(ref); fbar.focus(); }
+    });
+    return table;
+  }
+
+  // the keys Excel and Calc users reach for: arrows, Tab / Shift+Tab, Home
+  // (column A), End (the row's last used cell), Ctrl+Home (A1), PageUp/Down
+  function gridKeys(e) {
+    var p = parseRef(sel), k = e.key;
+    if (k === "ArrowDown" && p.r < ROWS - 1) select(refOf(p.c, p.r + 1));
+    else if (k === "ArrowUp" && p.r > 0) select(refOf(p.c, p.r - 1));
+    else if ((k === "ArrowRight" || (k === "Tab" && !e.shiftKey)) && p.c < COLS - 1) select(refOf(p.c + 1, p.r));
+    else if ((k === "ArrowLeft" || (k === "Tab" && e.shiftKey)) && p.c > 0) select(refOf(p.c - 1, p.r));
+    else if (k === "Tab") { /* at the edge: stay in the grid */ }
+    else if (k === "Home") select(e.ctrlKey || e.metaKey ? "A1" : refOf(0, p.r));
+    else if (k === "End" && (e.ctrlKey || e.metaKey)) {
+      // Ctrl+End: the last row and the last column anything is in, as in Excel
+      var lr = 0, lc = 0;
+      for (var ke in doc.cells) { var pe = /^([A-Z])([0-9]+)$/.exec(ke); if (pe && doc.cells[ke] !== "") { lc = Math.max(lc, pe[1].charCodeAt(0) - 65); lr = Math.max(lr, +pe[2] - 1); } }
+      select(refOf(lc, Math.min(lr, ROWS - 1)));
+    }
+    else if (k === "End") {
+      var last = 0;
+      for (var cc = 0; cc < COLS; cc++) if (doc.cells[refOf(cc, p.r)] != null) last = cc;
+      select(refOf(last, p.r));
+    }
+    else if (k === "PageDown") select(refOf(p.c, Math.min(ROWS - 1, p.r + 20)));
+    else if (k === "PageUp") select(refOf(p.c, Math.max(0, p.r - 20)));
+    else if (k === "Enter" || k === "F2") { fbar.focus(); }
+    else if (k === "Delete" || k === "Backspace") { fbar.value = ""; commit(); }
+    else if (k && k.length === 1 && !e.ctrlKey && !e.metaKey) {
+      // (1.24.29, the grid review) typing has begun: "=" then a click on a cell puts the cell in, as in Excel
+      fbar.value = k; fbar.focus(); dirty = true; ptSpan = null; e.preventDefault(); return;
+    } else return;
+    e.preventDefault();
+  }
+
+  function editView(id) {
+    // A same-app open bypasses unmount. Keep the last keystrokes on their original document.
+    keepTyping();
+    doc = col.get(id);
+    if (!doc) return libView();
+    ws.innerHTML = "";
+    var ur0 = null;
+    for (var k0 in doc.cells) { var r0m = /([0-9]+)$/.exec(k0); if (r0m && (!ur0 || +r0m[1] > ur0)) ur0 = +r0m[1]; }
+    ROWS = Math.min(MAXROWS, Math.max(100, doc.rows || 0, ur0 || 0));
+    var titleIn = Lantern.el("input", {
+      value: doc.title || "", placeholder: "Sheet name", style: "flex:1;min-width:120px;font-weight:600;",
+      oninput: function () { doc.title = titleIn.value; col.put(doc); }
+    });
+    // Hook: tools from other modules (see SHEET_CHART). rangeVals("A1:A5")
+    // returns computed values, so tools see what the user sees.
+    function rangeVals(spec) {
+      var m = /^([A-Z][0-9]{1,4})(?::([A-Z][0-9]{1,4}))?$/.exec(String(spec || "").toUpperCase().replace(/\s/g, ""));
+      if (!m) return null;
+      var out = computeAll(doc.cells, bookOf(doc), doc.hidden);
+      var A = parseRef(m[1]), B = parseRef(m[2] || m[1]), arr = [];
+      for (var r = Math.min(A.r, B.r); r <= Math.max(A.r, B.r); r++)
+        for (var c = Math.min(A.c, B.c); c <= Math.max(A.c, B.c); c++)
+          arr.push(out[refOf(c, r)]);
+      return arr;
+    }
+    var tbKids = [
+      Lantern.el("button", { "class": "ghost", text: "\u2190 Sheets", onclick: libView }),
+      titleIn,
+      Lantern.el("span", { "class": "sp" })
+    ];
+    var tools = window.Lantern.sheetTools || [];
+    for (var ti = 0; ti < tools.length; ti++) (function (t) {
+      tbKids.splice(3, 0, Lantern.el("button", { text: t.label, onclick: function () {
+        t.run({ title: doc.title || "Sheet", values: rangeVals });
+      } }));
+    })(tools[ti]);
+    ws.appendChild(Lantern.el("div", { "class": "toolbar" }, tbKids));
+    nameEl = Lantern.el("div", { "class": "cellname", text: "A1" });
+    fbar = Lantern.el("input", {
+      placeholder: "Value or formula, e.g. =SUM(A1:A5)",
+      "aria-label": "Cell editor",
+      oninput: function () { dirty = true; ptSpan = null; },
+      onkeydown: function (e) {
+        if (e.key === "Enter") { commit(e.shiftKey ? "up" : "down"); gridwrap.focus(); e.preventDefault(); }
+        else if (e.key === "Tab") { commit(e.shiftKey ? "left" : "right"); gridwrap.focus(); e.preventDefault(); }
+        else if (e.key === "Escape") { select(sel); gridwrap.focus(); }
+      }
+    });
+    ws.appendChild(Lantern.el("div", { "class": "fbar" }, [nameEl, fbar]));
+    gridwrap = Lantern.el("div", { "class": "gridwrap", tabindex: "0", "aria-label": "Spreadsheet grid" });
+    gridwrap.appendChild(buildGrid());
+    gridwrap.addEventListener("keydown", gridKeys);
+    ws.appendChild(gridwrap);
+    sel = "A1";
+    repaint();
+    select("A1");
+    // Hook: persistent grid features that live for the whole edit session
+    // (see SHEET_PAGES / SHEET_PRINT). Isolated so one failing hook cannot
+    // break the grid or the other hooks.
+    selHooks = []; changeHooks = []; showHooks = []; paintHooks = []; typedHooks = [];
+    var eh = window.Lantern.sheetEditHooks || [];
+    for (var hi = 0; hi < eh.length; hi++) {
+      try {
+        eh[hi]({
+          doc: doc,
+          put: function () { col.put(doc); },
+          gridwrap: gridwrap,
+          table: gridwrap.firstChild,
+          values: rangeVals,
+          used: usedRange,
+          refresh: repaint,
+          COLS: COLS, ROWS: ROWS, MAXROWS: MAXROWS,
+          // (1.24.24) the cell being edited, and text put into its formula
+          // bar where the cursor is (a formula started if the bar is empty)
+          selected: function () { return sel; },
+          // (1.24.25, SHEET_EDIT) move to a cell; the cells' elements; hooks; typing kept; more rows
+          select: function (ref) { if (tds[ref]) select(ref); },
+          tds: function () { return tds; },
+          onSelect: function (fn) { selHooks.push(fn); },
+          beforeChange: function (fn) { changeHooks.push(fn); },
+          // after a cell is typed into and Enter pressed, changed or not: fn(ref, raw)
+          onTyped: function (fn) { typedHooks.push(fn); },
+          addShow: function (fn) { showHooks.push(fn); },
+          onPaint: function (fn) { paintHooks.push(fn); },
+          keep: function () { if (dirty) commit(); },
+          typing: function () { return dirty; },
+          // (1.24.29) a formula being written with the cursor where a cell's name may go (a press on a cell points)
+          pointing: function () { return dirty && pointing(); },
+          // (1.24.29, SHEET_EDIT) a drag while a formula is written: its range in place of the reference just put in
+          point: function (text) { if (dirty && spanLive()) pointAt(text); },
+          // (round 3 of the reviews) a row number or column letter pressed while pointing: 5:5 or C:C, as in Excel
+          pointIn: function (text) { if (dirty && pointing()) pointAt(text); },
+          bar: function () { return fbar; },
+          rows: function () { return ROWS; },
+          setRows: function (n) {
+            n = Math.min(MAXROWS, Math.max(ROWS, n));
+            if (n === ROWS) return ROWS;
+            var tb = gridwrap.querySelector("tbody");
+            for (var r = ROWS; r < n; r++) tb.appendChild(makeRow(r));
+            ROWS = n; doc.rows = n; col.put(doc); repaint();
+            return ROWS;
+          },
+          insert: function (text) {
+            var v = fbar.value, at = fbar.selectionStart == null ? v.length : fbar.selectionStart;
+            if (!dirty) { if (v.charAt(0) !== "=") v = "="; at = v.length; }
+            fbar.value = v.slice(0, at) + text + v.slice(at);
+            try { fbar.setSelectionRange(at + text.length, at + text.length); } catch (e2) { /* old browser */ }
+            dirty = true; fbar.focus();
+          }
+        });
+      } catch (e) {}
+    }
+    // (1.24.25) a hook that changes how cells look (SHEET_FORMAT) is seen from the first paint
+    if (showHooks.length || paintHooks.length) repaint();
+    // (1.24.29, the second grid reviewer) a sheet opened from the list takes the keys at once, as Excel's grid does
+    try { gridwrap.focus({ preventScroll: true }); } catch (e) { /* old browser */ }
+  }
+
+  function libView() {
+    keepTyping();
+    // a sheet opened with "+ New sheet" and left empty is not kept (the list
+    // filled up with "Untitled sheet")
+    if (doc && !doc.title && !Object.keys(doc.cells || {}).length) col.del(doc.id);
+    doc = null;
+    ws.innerHTML = "";
+    var libKids = [
+      Lantern.el("button", { "class": "primary", text: "+ New sheet", onclick: function () {
+        var d = col.put({ id: Lantern.uid(), title: "", cells: {} });
+        editView(d.id);
+      } })
+    ];
+    // Hook (1.24.28): other modules add to the list's toolbar (SHEET_XLSX: Import file)
+    (window.Lantern.sheetLibTools || []).forEach(function (t) {
+      libKids.push(Lantern.el("button", { text: t.label, title: t.title || t.label, onclick: function () { t.run({ refresh: libView, open: editView }); } }));
+    });
+    ws.appendChild(Lantern.el("div", { "class": "toolbar" }, libKids));
+    var library = window.Lantern.officeLibrary, shown = false;
+    if (library && library.render) {
+      try { shown = library.render({ app: "sheet", col: col, ws: ws, open: editView, refresh: libView }); } catch (e) {}
+    }
+    if (!shown) {
+      var items = col.all().map(function (d) {
+        return Lantern.el("div", { "class": "item" }, [
+          Lantern.el("div", { "class": "grow", onclick: function () { editView(d.id); } }, [
+            Lantern.el("div", { "class": "t", text: d.title || "Untitled sheet" }),
+            Lantern.el("div", { "class": "s", text: new Date(d.updated).toLocaleString() })
+          ]),
+          Lantern.el("button", { text: "Delete", onclick: function () {
+            if (Lantern.confirmDel('"' + (d.title || "Untitled sheet") + '"')) { col.del(d.id); libView(); }
+          } })
+        ]);
+      });
+      ws.appendChild(Lantern.el("div", { "class": "list" },
+        items.length ? items : [Lantern.el("p", { "class": "muted", text: "No sheets yet. Formulas start with = and support SUM, AVERAGE, IF, ROUND and more." })]));
+    }
+
+    // Templates (see SHEET_TEMPLATES): tap Use to start a pre-filled sheet.
+    var tpls = window.Lantern.sheetTemplates || [];
+    if (window.Lantern.starters && tpls.length) {
+      var block = Lantern.starters.block(
+        "Templates \u2014 tap Use to start a ready-made sheet",
+        tpls.map(function (t) { return { label: t.name, sub: t.sub }; }),
+        function (i) {
+          var t = tpls[i], cells = {};
+          for (var k in t.cells) cells[k] = t.cells[k];
+          var d = col.put({ id: Lantern.uid(), title: t.title, cells: cells });
+          editView(d.id);
+        });
+      if (block) ws.appendChild(block);
+    }
+  }
+
+  Lantern.register("sheet", {
+    name: "Sheets", glyph: "\u25a6", color: "#16803c",
+    desc: "Budgets, lists, calculations",
+    mount: function (el) {
+      ws = el;
+      var want = Lantern.sheetOpenRequest;
+      Lantern.sheetOpenRequest = null;
+      if (want && col.get(want)) editView(want); else libView();
+    },
+    unmount: function () { keepTyping(); }
+  });
+})();
+// ===========================================================================
+// MODULE: SHEET - END

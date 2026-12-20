@@ -1,0 +1,141 @@
+// MODULE: LESSON_STUDY - START
+// Depends: CORE, STORAGE, MATH_LESSONS, CARDS, SEARCH
+// Exports: Lantern.lessonStudy (list, remove, refresh), Study tool, overlay.lanternCanClose()
+// Boundary: Save lessons and personal notes on this device.
+// Store learner work separately from the built-in text. The lesson key stays
+// stable when a later edition corrects a title or adds a source.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.el || !L.store || !L.mathLessons || !L.mathLessons.get) return;
+  var el = L.el, name = "study.lessons";
+  var tools = L.lessonTools = L.lessonTools || [];
+  function text(v) { return typeof v === "string" ? v : ""; }
+  function list() {
+    var rows = L.store.get(name, []), out = [], seen = Object.create(null);
+    if (!Array.isArray(rows)) return out;
+    rows.forEach(function (r) {
+      if (!r || !text(r.key) || seen[r.key]) return;
+      var d = L.mathLessons.get(r.key);
+      if (!d || !text(d.title) || typeof d.html !== "string") return;
+      seen[r.key] = true;
+      out.push({ key: r.key, title: d.title, note: text(r.note), question: text(r.question),
+        answer: text(r.answer), day: text(r.day) });
+    });
+    return out;
+  }
+  function change(key, row) {
+    var all = L.store.get(name, []);
+    if (!Array.isArray(all)) return null;
+    all = all.filter(function (r) { return !r || r.key !== key; });
+    if (row) all.unshift(row);
+    var ok = L.store.set(name, all);
+    if (typeof study.refresh === "function") study.refresh();
+    return !!(ok && L.store.persistent);
+  }
+  var study = L.lessonStudy = { list: list, remove: function (key) { return change(key, null); }, refresh: null };
+  function field(cls, label, value, lines) {
+    var t = el("textarea", { "class": "ls-" + cls, rows: String(lines), "aria-label": label, maxlength: "1600" });
+    t.value = value || "";
+    return t;
+  }
+  function show(api) {
+    if (!api || !api.body || !api.key) return;
+    var old = api.body.querySelector(".ls-editor"), button = api.overlay.querySelector('[data-tool="study"]');
+    if (old) {
+      old.hidden = !old.hidden;
+      if (button) button.setAttribute("aria-expanded", String(!old.hidden));
+      if (!old.hidden) { api.body.scrollTop = 0; old.querySelector("button").focus(); }
+      return;
+    }
+    var found = list().filter(function (r) { return r.key === api.key; })[0];
+    var row = found || {};
+    var note = field("note", "My note", row.note, 2);
+    var front = field("question", "Question", row.question, 1);
+    var back = field("answer", "Answer", row.answer, 2);
+    var msg = el("div", { role: "status" });
+    var save = el("button", { "class": "primary ls-save", text: found ? "Update lesson" : "Save lesson", onclick: commit });
+    function draft() { return JSON.stringify([note.value, front.value, back.value]); }
+    var saved = draft();
+    api.overlay.lanternCanClose = function () {
+      return draft() === saved || window.confirm("Discard unsaved changes to your note or practice card?");
+    };
+    function commit() {
+      var q = front.value.trim(), a = back.value.trim();
+      if (!!q !== !!a) {
+        msg.textContent = "Fill in both the question and answer, or leave both blank.";
+        (q ? back : front).focus();
+        return;
+      }
+      var ok = change(api.key, { key: api.key, day: L.today(), note: note.value.trim(), question: q, answer: a });
+      if (ok === null) { msg.textContent = "Could not read your list. Use Backup before making changes."; return; }
+      saved = draft();
+      save.textContent = "Update lesson";
+      msg.textContent = ok ? "Saved in Flashcards under Saved lessons." : "Kept only for this session. Use Backup before closing.";
+      save.focus();
+    }
+    var source = text((L.mathLessons.get(api.key) || {}).sources).trim();
+    var insert = el("button", { type: "button", "class": "ls-template", text: "Insert note template", onclick: function () {
+      if (note.value !== "") return;
+      var first = "Claim — ";
+      note.value = first + "\nEvidence — \nWhat could change my mind? \nObservation (" + L.today() + ") — ";
+      note.rows = 6;
+      edited();
+      note.focus();
+      note.setSelectionRange(first.length, first.length);
+    } });
+    function edited() {
+      insert.disabled = note.value !== "";
+      msg.textContent = draft() === saved ? "" : "Unsaved changes";
+    }
+    insert.disabled = note.value !== "";
+    [note, front, back].forEach(function (f) { f.addEventListener("input", edited); });
+    function related(key, title) {
+      if (!L.mathLessons.get(key)) return null;
+      var link = el("button", { type: "button", "data-lesson": key, text: title });
+      if (api.key === key) link.addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (button) { button.click(); button.focus(); }
+      });
+      else link.setAttribute("aria-haspopup", "dialog");
+      return link;
+    }
+    var check = el("details", { "class": "ls-check" }, [
+      el("summary", { text: "Check this lesson", tabindex: "0" }),
+      el("p", { text: source || "This lesson lists no source." }),
+      related("mind_evidence", "Weighing evidence"), related("mind_method", "The scientific loop"),
+      el("p", { text: "What evidence supports the claim? Start with an empty note to use the template." }), insert
+    ]);
+    var panel = el("section", { "class": "ls-editor", "aria-label": "Study this lesson" }, [
+      el("div", { "class": "row" }, [save, el("button", { text: "Back to reading", onclick: function () {
+        panel.hidden = true;
+        if (button) { button.setAttribute("aria-expanded", "false"); button.focus(); }
+      } })]), msg,
+      el("p", { text: "Find saved lessons in Flashcards. On a shared device, others can see your notes." }),
+      check,
+      el("label", {}, [document.createTextNode("My note (optional)"), note]),
+      el("p", { text: "Want a practice card? Write one question and answer in your own words." }),
+      el("label", {}, [document.createTextNode("Question"), front]),
+      el("label", {}, [document.createTextNode("Answer"), back])
+    ]);
+    api.body.insertBefore(panel, api.body.firstChild);
+    if (button) button.setAttribute("aria-expanded", "true");
+    api.body.scrollTop = 0; save.focus();
+  }
+  tools.push({ id: "study", label: "Study", title: "Save this lesson or add a practice question", run: show });
+  if (L.search && L.search.add && L.apps && L.apps.cards) {
+    L.search.add("Saved lessons", "Study notes and practice questions in Flashcards", function () {
+      study.openRequested = true;
+      location.hash = "cards";
+    });
+  }
+  document.head.appendChild(el("style", { text: [
+    ".ls-editor{padding:14px;border:1px solid var(--line);border-radius:10px;background:#fff;margin:10px 0 18px}",
+    ".ls-editor label,.ls-editor [role=status]{font-weight:600;font-size:14px}.ls-editor [role=status]{margin:6px 0;color:var(--ink)}",
+    ".ls-editor textarea{width:100%;display:block;resize:vertical;min-height:42px;max-height:185px;margin:3px 0 8px;font-weight:400;font-size:16px}",
+    ".ls-editor button{margin:2px;padding:6px 9px}",
+    ".ls-check{margin:6px 0 10px;overflow-wrap:break-word}.ls-check summary{padding:9px 0;font-weight:600;cursor:pointer}",
+    ".ls-check button:disabled{opacity:.65;cursor:default}",
+    "@media print{.ls-editor{display:none!important}}"
+  ].join("\n") }));
+})();
+// MODULE: LESSON_STUDY - END

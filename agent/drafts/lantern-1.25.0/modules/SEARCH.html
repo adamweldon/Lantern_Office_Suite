@@ -1,0 +1,97 @@
+// MODULE: SEARCH - START
+// Depends: CORE, SHELL
+// Exports: Lantern.search (add, open)
+// ===========================================================================
+// SEARCH owns the view and the extension hook. FIND_TOOLS, when present,
+// gets the public catalog after every tile and lesson has registered.
+(function(){
+  var L=Lantern, el=L.el, extra=[], previous="", selected="", live=null;
+  Lantern.search = {
+    add:function(label,hint,run){extra.push({label:label,hint:hint,run:run});},
+    open:function(q){
+      previous=String(q||"").slice(0,180);selected="";
+      if(location.hash==="#search"&&live)live();
+      else location.hash="search";
+    }
+  };
+  var css=[
+    ".ld-catalog{max-width:900px;margin:0 auto;padding:22px 15px 52px;color:#193837}",
+    ".ld-catalog h2{font:600 31px Georgia,serif;margin:0 0 6px}.ld-catalog p{color:#4c6063;font-size:14px;line-height:1.5}",
+    ".ld-findrow{display:flex;align-items:center;flex-wrap:wrap;margin:15px -3px 0}.ld-findrow>*{margin:3px;flex:auto;max-width:100%;min-width:0}",
+    ".ld-findrow input{width:60%;flex:2 1 320px;border-color:#8fa9a8}.ld-findrow select{flex:1 1 154px;font-size:15px}",
+    ".ld-countrow{display:flex;align-items:center;justify-content:space-between;margin:7px 0;flex-wrap:wrap;font-size:14px}",
+    ".ld-catalog .ld-output{background:transparent;border:0;color:#18574d;font-size:14px;padding:4px;text-decoration:underline}",
+    ".ld-result{width:100%;display:block;text-align:left;padding:13px 16px;margin:0 0 9px;border-radius:10px;border:1px solid #d7dfdb;white-space:normal;overflow-wrap:anywhere;line-height:1.45}",
+    ".ld-result b{display:block;color:#182f36;font-size:17px;font-weight:650}.ld-result small{display:block;color:#226454;font-size:13px;margin-bottom:2px}",
+    ".ld-result span{display:block;color:#42585d;font-size:14px;margin-top:4px}.ld-result:hover,.ld-result:focus{border-color:#195c55;background:#f6faf7}",
+    ".ld-catalog .ld-more{display:block;text-align:center;margin:12px auto;padding:10px 21px}.ld-catalog [hidden]{display:none}"
+  ].join("\n");
+  function fallback(){
+    var rows=extra.slice();
+    L.order.forEach(function(k){var a=L.apps[k];rows.push({label:a.name,hint:a.desc,run:function(){location.hash=k;}});});
+    (L.cardDecks||[]).forEach(function(d){rows.push({label:d.title,hint:d.cat,run:function(){location.hash="cards";}});});
+    if(L.mathLessons)L.mathLessons.list().forEach(function(d){rows.push({label:d.title,hint:"Lesson",run:function(){L.mathLessons.open(d.key);}});});
+    return {
+      catalog:function(){return rows;},
+      find:function(list,q){return list.filter(function(r){return (r.label+" "+r.hint).toLowerCase().indexOf(q.toLowerCase())>=0;})
+        .map(function(r){return {r:{e:r,title:r.label,kind:"shortcut"}};});},
+      visit:function(hit){hit.r.e.run();},excerpt:function(x){return x.r.e.hint||"";}
+    };
+  }
+  L.register("search",{
+    name:"Search",glyph:"\u2315",color:"#64748b",desc:"Find apps, lessons and guides",
+    unmount:function(){live=null;},
+    mount:function(ws){
+      var F=L.findTools||fallback(), rows=F.catalog(extra), hits=[], at=0, counts=Object.create(null);
+      var kinds={tile:"Apps",lesson:"Lessons",guide:"Help guides","function":"Sheet functions",deck:"Flashcard decks",
+        template:"Templates",task:"Compose tasks",recipe:"Recipes",command:"Chat commands",shortcut:"Shortcuts"};
+      var input=el("input",{type:"search","aria-label":"Search",placeholder:"Search apps, topics or formulas",maxlength:"180",autocomplete:"off"});
+      var kind=el("select",{"aria-label":"Filter by type"},[el("option",{value:"",text:"All types"})]);
+      rows.forEach(function(r){if(r.kind)counts[r.kind]=(counts[r.kind]||0)+1;});
+      Object.keys(counts).forEach(function(k){
+        kind.appendChild(el("option",{value:k,text:(kinds[k]||k)+" ("+counts[k]+")"}));
+      });
+      kind.hidden=!F.directory;
+      var status=el("span",{role:"status"}), list=el("div",{"class":"ld-results"});
+      var more=el("button",{"class":"ld-action ld-more",text:"Show more",onclick:function(){append(true);}});
+      var save=el("button",{"class":"ld-output",text:"Save results as text",onclick:function(){
+        L.download("Lantern_directory.txt",F.directory(hits));
+      }});
+      function append(focus){
+        var first=at,end=Math.min(at+24,hits.length);
+        hits.slice(at,end).forEach(function(hit){
+          var r=hit.r, sub=kinds[r.kind]||r.kind, text=F.excerpt(hit);
+          if(r.app && r.kind!=="tile")sub+="  ·  "+(/^(lesson|guide)$/.test(r.kind)?"":"Open ")+r.app;
+          var btn=el("button",{type:"button","class":"ld-result","data-kind":r.kind,onclick:function(){F.visit(hit,input.value);}},[
+            el("small",{text:sub}),el("b",{text:r.title}),text?el("span",{text:text}):null
+          ]);
+          list.appendChild(btn);
+        });
+        at=end;more.hidden=at>=hits.length;
+        if(focus && list.children[first])list.children[first].focus();
+      }
+      function paint(){
+        previous=input.value;selected=kind.value;
+        hits=F.find(rows,previous,selected);at=0;list.innerHTML="";
+        status.textContent=hits.length?hits.length+(hits.length===1?" result":" results"):"No matches. Try fewer words or choose All types.";
+        save.hidden=!F.directory || !hits.some(function(h){return h.r.kind!=="shortcut";});
+        append(false);
+      }
+      live=function(){input.value=previous;kind.value=counts[selected]?selected:"";paint();};
+      input.addEventListener("input",paint);kind.addEventListener("change",paint);
+      input.onkeydown=function(e){
+        if(e.key==="Escape"){e.preventDefault();input.value="";kind.value="";paint();}
+        if(e.key==="ArrowDown" && list.firstChild){e.preventDefault();list.firstChild.focus();}
+        if(e.key==="Enter" && !e.isComposing && hits.length){e.preventDefault();list.firstChild.click();}
+      };
+      ws.appendChild(el("section",{"class":"ld-catalog"},[
+        el("style",{text:css}),el("h2",{text:"Search Lantern"}),
+        el("p",{text:"Explore the built-in library offline. Your documents and personal notes stay out of results."}),
+        el("div",{"class":"ld-findrow"},[input,kind]),el("div",{"class":"ld-countrow"},[status,save]),list,more
+      ]));
+      live();if(window.innerWidth>680)input.focus();
+    }
+  });
+})();
+// ===========================================================================
+// MODULE: SEARCH - END

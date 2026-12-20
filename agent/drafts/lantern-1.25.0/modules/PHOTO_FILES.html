@@ -1,0 +1,210 @@
+// MODULE: PHOTO_FILES - START
+// Depends: PHOTO_DOC, PHOTO_COMPOSITE; PHOTO_PROJECT, PHOTO_PSD_READ, PHOTO_PSD_WRITE, PHOTO_TIFF, PHOTO_GIF, PHOTO_EXIF -- feature-detected
+// Exports: Lantern.photo.files = {open(file or {bytes, name}) -> Promise<doc>, save(d, format, opt) -> Promise<{blob, name}>,
+//          FORMATS, pdf(canvas, dpi) -> Uint8Array, projects}
+// ===========================================================================
+// File > Open and File > Save As / Export. Opens what the browser can draw
+// (JPEG, PNG, GIF's first frame, WebP, BMP, ICO, SVG, and AVIF and HEIC
+// where the browser can), and Photoshop files and TIFFs itself; a photo's
+// camera details are kept to show in File Info. Saves: Photoshop (.psd,
+// with its layers), PNG, JPEG (quality 1 to 12, as Photoshop's scale), WebP,
+// GIF (one picture, or each visible layer a frame of an animation), TIFF
+// (LZW or not), BMP, and PDF (the picture on a page of its print size, which
+// the PDF tile then opens). A saved picture carries none of the camera's
+// details: a photo shared from here does not say where it was taken.
+(function () {
+  var L = window.Lantern, P = L && L.photo;
+  if (!P || !P.doc || !P.compose) return;
+  var D = P.doc, M = P.math, C = P.compose;
+  var FORMATS = [["psd", "Photoshop (.psd)"], ["png", "PNG"], ["jpg", "JPEG"], ["webp", "WebP"], ["gif", "GIF"], ["tif", "TIFF"], ["bmp", "BMP"], ["pdf", "PDF"]];
+  function bytesOf(f) {
+    // (a File has a bytes() method of its own in new browsers: only a plain {bytes, name} is taken as bytes)
+    if (f.bytes && typeof f.bytes !== "function") return Promise.resolve(f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes));
+    return new Promise(function (ok, no) { var r = new FileReader(); r.onload = function () { ok(new Uint8Array(r.result)); }; r.onerror = function () { no(new Error("the file could not be read")); }; r.readAsArrayBuffer(f); });
+  }
+  function canvasOfRGBA(w, h, rgba) { var cv = M.canvas(w, h), g = M.ctx(cv), im = g.createImageData(w, h); im.data.set(rgba); g.putImageData(im, 0, 0); return cv; }
+  function decode(bytes, type) {
+    return new Promise(function (ok, no) {
+      var url = URL.createObjectURL(new Blob([bytes], { type: type || "" })), img = new Image();
+      img.onload = function () { var cv = M.canvas(img.naturalWidth || img.width || 300, img.naturalHeight || img.height || 150); M.ctx(cv).drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url); ok(cv); };
+      img.onerror = function () { URL.revokeObjectURL(url); no(new Error("this browser cannot open that kind of picture (save it as JPEG, PNG or TIFF and open that)")); };
+      img.src = url;
+    });
+  }
+  function kind(b, name) {
+    if (b[0] === 0x38 && b[1] === 0x42 && b[2] === 0x50 && b[3] === 0x53) return "psd";
+    if ((b[0] === 0x49 && b[1] === 0x49 && b[2] === 42) || (b[0] === 0x4d && b[1] === 0x4d && b[3] === 42)) return "tif";
+    if (b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46) return "pdf";
+    if (/\.svg$/i.test(name || "") || (b[0] === 0x3c && String.fromCharCode.apply(null, b.subarray(0, 200)).indexOf("<svg") >= 0)) return "svg";
+    return "image";
+  }
+  function open(f) {
+    var name = (f.name || "Untitled").replace(/\.[a-z0-9]+$/i, "");
+    var nativeFile = /\.lphoto$/i.test(f.name || "");
+    if (nativeFile && !P.project) return Promise.reject(new Error("This browser needs text encoding support to open Photo projects."));
+    if (nativeFile && (f.size > P.project.maxBytes || f.bytes && f.bytes.byteLength > P.project.maxBytes)) return Promise.reject(new Error("Photo project exceeds the 64 MP storage limit."));
+    return bytesOf(f).then(function (b) {
+      if (P.project && (nativeFile || P.project.matches(b))) {
+        var project = P.project.read(b);
+        C.all(project); // Make sure the new picture can be drawn before replacing another.
+        return project;
+      }
+      var k = kind(b, f.name), d;
+      if (k === "pdf") throw new Error("this is a PDF: open it in the PDF tile, and export its pages as pictures from there");
+      if (k === "psd") {
+        var r = P.psd.read(b);
+        d = D.create(r.w, r.h, { name: name, dpi: r.dpi, label: "Open" }); d.layers = []; d.notes = r.notes.slice();
+        var rids = {}, pend = [];
+        r.layers.forEach(function (ly) {
+          var l = D.layer({ name: ly.name, visible: ly.visible, opacity: ly.opacity, blend: ly.blend, clip: ly.clip, kind: ly.group ? "group" : "pixel", open: ly.open });
+          if (ly.group) rids[ly.rid] = l.id;
+          if (ly.pgid != null) pend.push([l, ly.pgid]);
+          if (ly.group) { /* a group has no pixels of its own */ }
+          else if (ly.adj) { l.kind = "adjust"; l.adj = ly.adj; }
+          else if (ly.rgba) { l.cv = canvasOfRGBA(ly.w, ly.h, ly.rgba); l.x = ly.x; l.y = ly.y; }
+          else { l.cv = M.canvas(1, 1); }
+          if (ly.mask && ly.mask.w > 0) { var mk = M.canvas(ly.mask.w, ly.mask.h), mg = M.ctx(mk), im = mg.createImageData(ly.mask.w, ly.mask.h); for (var j = 0; j < ly.mask.data.length; j++) im.data[j * 4 + 3] = ly.mask.data[j]; mg.putImageData(im, 0, 0); l.mask = { cv: mk, x: ly.mask.x, y: ly.mask.y, on: ly.mask.on !== false, def: ly.mask.def || 0 }; }
+          d.layers.push(l);
+        });
+        pend.forEach(function (q) { q[0].gid = rids[q[1]] == null ? null : rids[q[1]]; });
+        if (!d.layers.length && r.merged) d.layers.push(D.layer({ name: "Background", cv: canvasOfRGBA(r.w, r.h, r.merged) }));
+        if (!d.layers.length) d.layers.push(D.layer({ name: "Background", cv: M.canvas(r.w, r.h) }));
+        d.active = d.layers.length - 1; d.hist = [{ label: "Open", state: D.snap(d), saved: true }];
+        return d;
+      }
+      if (k === "tif") { var t = P.tiff.read(b); d = D.fromCanvas(canvasOfRGBA(t.w, t.h, t.rgba), name, { dpi: t.dpi }); d.notes = t.notes.slice(); d.exif = P.exif ? P.exif(b) : []; return d; }
+      return decode(b, k === "svg" ? "image/svg+xml" : "").then(function (cv) { var dd = D.fromCanvas(cv, name, { dpi: dpiIn(b) }); dd.exif = P.exif ? P.exif(b) : []; return dd; });
+    });
+  }
+  // the resolution a PNG (pHYs), JPEG (JFIF) or BMP file says it has, else 72
+  function dpiIn(b) {
+    var i, v = 0;
+    if (b[0] === 0x89 && b[1] === 0x50) { for (i = 8; i + 12 <= b.length;) { var ln = (b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3]) >>> 0, ty = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]); if (ty === "pHYs" && b[i + 16] === 1) { v = ((b[i + 8] << 24 | b[i + 9] << 16 | b[i + 10] << 8 | b[i + 11]) >>> 0) * 0.0254; break; } if (ty === "IDAT") break; i += 12 + ln; } }
+    else if (b[0] === 0xff && b[1] === 0xd8) v = jpegDpi(b);
+    else if (b[0] === 0x42 && b[1] === 0x4d && b.length > 42) v = (b[38] | b[39] << 8 | b[40] << 16 | b[41] << 24) * 0.0254;
+    v = Math.round(v * 100) / 100; return v >= 1 && v < 100000 ? v : 72;
+  }
+  // a layer that shows: its eye open, and every group holding it shown too
+  function shown(d, l) { var seen = 0; while (l && seen++ < 64) { if (!l.visible) return false; if (l.gid == null || !C.byId) return true; var h = C.byId(d, l.gid); l = h < 0 ? null : d.layers[h]; } return true; }
+  // a JPEG's resolution: its JFIF segment when that gives one in inches or centimetres, else its EXIF (as cameras write it)
+  function jpegDpi(b) {
+    var i = 2, jf = 0, ex = 0;
+    while (i + 4 < b.length && b[i] === 0xff) {
+      var mk = b[i + 1], ln = b[i + 2] << 8 | b[i + 3];
+      if (mk === 0xda || mk === 0xd9) break;
+      if (mk === 0xe0 && b[i + 4] === 0x4a && b[i + 5] === 0x46 && b[i + 6] === 0x49 && b[i + 7] === 0x46 && !jf) { var u = b[i + 11], xd = b[i + 12] << 8 | b[i + 13]; jf = u === 1 ? xd : u === 2 ? xd * 2.54 : 0; }
+      if (mk === 0xe1 && b[i + 4] === 0x45 && b[i + 5] === 0x78 && b[i + 6] === 0x69 && b[i + 7] === 0x66 && !ex) ex = exifDpi(b, i + 10);
+      i += 2 + ln;
+    }
+    return jf || ex;
+  }
+  // EXIF's first IFD: XResolution (282, a fraction) and ResolutionUnit (296: 2 inches, 3 centimetres)
+  function exifDpi(b, t) {
+    var le = b[t] === 0x49, u16 = function (o) { return le ? b[t + o] | b[t + o + 1] << 8 : b[t + o] << 8 | b[t + o + 1]; }, u32 = function (o) { return le ? (b[t + o] | b[t + o + 1] << 8 | b[t + o + 2] << 16 | b[t + o + 3] << 24) >>> 0 : (b[t + o] << 24 | b[t + o + 1] << 16 | b[t + o + 2] << 8 | b[t + o + 3]) >>> 0; };
+    try {
+      var ifd = u32(4), n = u16(ifd), xr = 0, unit = 2;
+      for (var k = 0; k < n; k++) { var e = ifd + 2 + k * 12, tag = u16(e); if (tag === 282) { var off = u32(e + 8), den = u32(off + 4); xr = den ? u32(off) / den : 0; } if (tag === 296) unit = u16(e + 8); }
+      return unit === 3 ? xr * 2.54 : unit === 2 ? xr : 0;
+    } catch (err) { return 0; }
+  }
+  var CRC = null;
+  function crc32(a) { if (!CRC) { CRC = new Int32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; CRC[n] = c; } } var x = -1; for (var i = 0; i < a.length; i++) x = CRC[(x ^ a[i]) & 255] ^ (x >>> 8); return (x ^ -1) >>> 0; }
+  // the picture's resolution written into what the browser made: a pHYs chunk in a PNG, the JFIF density of a JPEG
+  function stampDpi(blob, fmt, dpi) {
+    if (!dpi || !blob.arrayBuffer) return Promise.resolve(blob);
+    return blob.arrayBuffer().then(function (ab) {
+      var b = new Uint8Array(ab), out = b;
+      if (fmt === "png" && b[12] === 0x49 && b[13] === 0x48) {
+        var ppm = Math.round(dpi / 0.0254), ch = new Uint8Array(21), w4 = function (o, v) { ch[o] = v >>> 24 & 255; ch[o + 1] = v >>> 16 & 255; ch[o + 2] = v >>> 8 & 255; ch[o + 3] = v & 255; };
+        w4(0, 9); ch.set([0x70, 0x48, 0x59, 0x73], 4); w4(8, ppm); w4(12, ppm); ch[16] = 1; w4(17, crc32(ch.subarray(4, 17)));
+        out = new Uint8Array(b.length + 21); out.set(b.subarray(0, 33)); out.set(ch, 33); out.set(b.subarray(33), 54);
+      } else if (fmt === "jpg" && b[0] === 0xff && b[1] === 0xd8) {
+        var dd = Math.min(65535, Math.round(dpi));
+        if (b[2] === 0xff && b[3] === 0xe0 && b[6] === 0x4a && b[7] === 0x46 && b[8] === 0x49 && b[9] === 0x46) { out = new Uint8Array(b); out[13] = 1; out[14] = dd >> 8; out[15] = dd & 255; out[16] = dd >> 8; out[17] = dd & 255; }
+        else { var app = [0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 1, dd >> 8, dd & 255, dd >> 8, dd & 255, 0, 0]; out = new Uint8Array(b.length + app.length); out.set(b.subarray(0, 2)); out.set(app, 2); out.set(b.subarray(2), 2 + app.length); }
+      }
+      return new Blob([out], { type: blob.type });
+    });
+  }
+  function blobOf(cv, type, q) { return new Promise(function (ok, no) { cv.toBlob(function (b) { if (b && b.type === type) ok(b); else no(new Error("this browser cannot write " + type.replace("image/", "").toUpperCase() + " pictures")); }, type, q); }); }
+  // a picture on a PDF page of its print size (from its resolution): one JPEG image, or a PNG-like flat one if it has see-through parts
+  function pdf(cv, dpi) {
+    var url = cv.toDataURL("image/jpeg", 0.92), bin = atob(url.split(",")[1]), jpg = new Uint8Array(bin.length), i;
+    for (i = 0; i < bin.length; i++) jpg[i] = bin.charCodeAt(i);
+    var pw = cv.width * 72 / (dpi || 72), ph = cv.height * 72 / (dpi || 72), parts = [], offs = [], pos = 0, enc = function (s) { var a = new Uint8Array(s.length); for (var k = 0; k < s.length; k++) a[k] = s.charCodeAt(k) & 255; return a; };
+    function add(x) { parts.push(x); pos += x.length; }
+    add(enc("%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n"));
+    var content = "q " + pw.toFixed(2) + " 0 0 " + ph.toFixed(2) + " 0 0 cm /Im0 Do Q";
+    var objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + pw.toFixed(2) + " " + ph.toFixed(2) + "] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>"];
+    objs.forEach(function (o, k) { offs.push(pos); add(enc((k + 1) + " 0 obj\n" + o + "\nendobj\n")); });
+    offs.push(pos); add(enc("4 0 obj\n<< /Type /XObject /Subtype /Image /Width " + cv.width + " /Height " + cv.height + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + jpg.length + " >>\nstream\n")); add(jpg); add(enc("\nendstream\nendobj\n"));
+    offs.push(pos); add(enc("5 0 obj\n<< /Length " + content.length + " >>\nstream\n" + content + "\nendstream\nendobj\n"));
+    var xref = pos, x = "xref\n0 6\n0000000000 65535 f \n" + offs.map(function (o) { return ("0000000000" + o).slice(-10) + " 00000 n \n"; }).join("");
+    add(enc(x + "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n"));
+    var out = new Uint8Array(pos), o2 = 0; parts.forEach(function (p) { out.set(p, o2); o2 += p.length; });
+    return out;
+  }
+  // opt = {quality 1-12 (JPEG), colors, dither, animate (GIF), lzw (TIFF), bg (JPEG/PDF: the colour behind see-through parts)}
+  function save(d, fmt, opt) {
+    opt = opt || {};
+    var name = (d.name || "Untitled") + "." + fmt;
+    if (fmt === "lphoto") return new Promise(function (ok) {
+      if (!P.project) throw new Error("Editable Photo projects are unavailable in this browser.");
+      ok({ blob: P.project.write(d), name: name });
+    });
+    var comp = C.all(d);
+    function flatOn(c) { var cv = M.canvas(d.w, d.h), g = M.ctx(cv); g.fillStyle = M.hex(c || [255, 255, 255]); g.fillRect(0, 0, d.w, d.h); g.drawImage(comp, 0, 0); return cv; }
+    if (fmt === "png") return blobOf(comp, "image/png").then(function (b) { return stampDpi(b, "png", d.dpi); }).then(function (b) { return { blob: b, name: name }; });
+    if (fmt === "jpg") return blobOf(flatOn(opt.bg), "image/jpeg", Math.max(1, Math.min(12, opt.quality || 10)) / 12).then(function (b) { return stampDpi(b, "jpg", d.dpi); }).then(function (b) { return { blob: b, name: name }; });
+    if (fmt === "webp") return blobOf(comp, "image/webp", (opt.quality || 10) / 12).then(function (b) { return { blob: b, name: name }; });
+    var bytes;
+    if (fmt === "bmp") bytes = P.bmp(d.w, d.h, M.pixels(comp).data, d.dpi);
+    else if (fmt === "tif") bytes = P.tiff.write(d.w, d.h, M.pixels(comp).data, { lzw: opt.lzw !== false, dpi: d.dpi });
+    else if (fmt === "pdf") bytes = pdf(flatOn(opt.bg), d.dpi);
+    else if (fmt === "gif") {
+      var frames = opt.animate ? d.layers.filter(function (l) { return l.kind !== "adjust" && l.kind !== "group" && shown(d, l); }).map(function (l) { var cv = M.canvas(d.w, d.h), g = M.ctx(cv); g.drawImage(C.render(d, l), 0, 0); return { rgba: M.pixels(cv).data, delay: opt.delay || 20, colors: opt.colors, dither: opt.dither }; })
+        : [{ rgba: M.pixels(comp).data, colors: opt.colors || 256, dither: opt.dither }];
+      bytes = P.gif.write(frames, d.w, d.h, { loop: 0 });
+    } else if (fmt === "psd") {
+      // a group goes in as Photoshop keeps one: a closing record under its layers, its own record above them
+      var starts = {};
+      d.layers.forEach(function (l, h) { if (l.kind === "group" && C.span) { var s0 = C.span(d, h); (starts[s0] = starts[s0] || []).push(h); } });
+      var layers = [];
+      d.layers.forEach(function (l, k) {
+        (starts[k] || []).sort(function (a, b) { return b - a; }).forEach(function () { layers.push({ divider: true, name: "</Layer group>", visible: true, opacity: 1, blend: "normal" }); });
+        layers.push(l);
+      });
+      layers = layers.map(function (l) {
+        if (l.divider) return l;
+        var o = { name: l.name, visible: l.visible, opacity: l.opacity * (l.fill == null ? 1 : l.fill), blend: l.blend, clip: l.clip };
+        if (l.kind === "group") { o.group = true; o.open = l.open !== false; if (l.fx) d.notes.push("group \u201c" + l.name + "\u201d keeps its layers in the .psd, but not its layer style"); }
+        else if (l.kind === "adjust" && P.psdAdj.write(l.adj || {})) { o.adj = l.adj; }
+        else if (l.kind === "pixel" && !l.fx && l.cv) {
+          // a plain picture layer goes in as its own pixels, at its own place: what lies off the canvas is kept, as Photoshop keeps it
+          var lp = M.pixels(l.cv).data, lw = l.cv.width, lb = P.sel.bounds((function () { var m = new Uint8Array(lw * l.cv.height); for (var j = 0; j < m.length; j++) m[j] = lp[j * 4 + 3] ? 1 : 0; return m; })(), lw, l.cv.height) || { x: 0, y: 0, w: 0, h: 0 };
+          o.x = l.x + lb.x; o.y = l.y + lb.y; o.w = lb.w; o.h = lb.h;
+          if (lb.w) { var ls = M.canvas(lb.w, lb.h); M.ctx(ls).drawImage(l.cv, -lb.x, -lb.y); o.rgba = M.pixels(ls).data; }
+        }
+        else {
+          var keepMask = l.mask; l.mask = null; l.ver++;
+          var cv;
+          try { cv = l.kind === "adjust" ? null : C.render(d, l); }
+          finally { l.mask = keepMask; l.ver++; }
+          if (l.kind === "adjust") { d.notes.push("adjustment layer \u201c" + l.name + "\u201d is not one a PSD keeps in plain form: it is left out of the .psd (its effect is in the flattened picture)"); return null; }
+          var px = M.pixels(cv).data, b = P.sel.bounds((function () { var m = new Uint8Array(d.w * d.h); for (var j = 0; j < m.length; j++) m[j] = px[j * 4 + 3] ? 1 : 0; return m; })(), d.w, d.h) || { x: 0, y: 0, w: 0, h: 0 };
+          o.x = b.x; o.y = b.y; o.w = b.w; o.h = b.h;
+          if (b.w) { var sub = M.canvas(b.w, b.h); M.ctx(sub).drawImage(cv, -b.x, -b.y); o.rgba = M.pixels(sub).data; }
+          if (l.kind !== "pixel" || l.fx) d.notes.push("\u201c" + l.name + "\u201d goes into the .psd as the pixels it draws");
+        }
+        if (l.mask) { var md = D.maskData(d, l); o.mask = { x: 0, y: 0, w: d.w, h: d.h, data: md, def: 0, on: l.mask.on }; }
+        return o;
+      }).filter(Boolean);
+      bytes = P.psd.write({ w: d.w, h: d.h, dpi: d.dpi, layers: layers, composite: M.pixels(comp).data });
+    } else return Promise.reject(new Error("no such format: " + fmt));
+    var mime = { bmp: "image/bmp", tif: "image/tiff", pdf: "application/pdf", gif: "image/gif", psd: "image/vnd.adobe.photoshop" }[fmt];
+    return Promise.resolve({ blob: new Blob([bytes], { type: mime }), name: name, bytes: bytes });
+  }
+  P.files = { open: open, save: save, FORMATS: FORMATS, projects: !!P.project, pdf: pdf, canvasOfRGBA: canvasOfRGBA };
+})();
+// MODULE: PHOTO_FILES - END

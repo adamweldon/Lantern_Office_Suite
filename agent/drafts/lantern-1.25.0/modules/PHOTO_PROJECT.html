@@ -1,0 +1,140 @@
+// MODULE: PHOTO_PROJECT - START
+// Depends: CORE, PHOTO_MATH, PHOTO_DOC
+// Exports: Lantern.photo.project = {read(bytes), write(doc), matches(bytes), maxBytes}
+// Boundary: Save and reopen editable Photo projects at the Lantern.photo.project interface.
+// LPHOTO1: eight-byte signature, little-endian metadata length and Adler-32
+// of the payload. UTF-8 JSON then raw RGBA, in the order walked by planes.
+// Include the working picture only. History, EXIF and render caches stay out.
+(function () {
+  var P = window.Lantern && window.Lantern.photo;
+  if (!P || !P.doc || !P.math || !window.TextEncoder || !window.TextDecoder) return;
+  var D = P.doc, M = P.math, magic = "LPHOTO1\n", metaLimit = 2097152, pixelLimit = 64000000;
+  var maxBytes = 16 + metaLimit + pixelLimit * 4;
+  function check(ok, why) { if (!ok) throw new Error("Photo project: " + (why || "invalid or damaged data")); }
+  function number(n) { return typeof n === "number" && isFinite(n) && Math.abs(n) <= 10000000; }
+  function integer(n, max) { return number(n) && n >= 0 && n <= max && n === Math.floor(n); }
+  function str(v) { return typeof v === "string" && v.length <= 65536; }
+  function record(v) { return v && typeof v === "object" && !Array.isArray(v); }
+  function list(v, max) { return Array.isArray(v) && v.length <= max; }
+  function colour(v) { return list(v, 4) && v.length >= 3 && v.every(number); }
+  function clean(v, depth) {
+    check(depth < 20);
+    if (typeof v === "number") check(number(v));
+    if (v && typeof v === "object") Object.keys(v).forEach(function (k) {
+      check(!(k in Object.prototype) && k !== "prototype" && k !== "length");
+      clean(v[k], depth + 1);
+    });
+  }
+  function size(w, h) {
+    check(integer(w, 16384) && integer(h, 16384) && w * h && w * h <= 25000000, "limit of 25 MP and 16,384 px per side");
+    return w * h;
+  }
+  function planes(s, visit) {
+    if (s.sel) visit(s, "sel");
+    if (s.pattern) visit(s, "pattern");
+    s.channels.forEach(function (c) { visit(c, "cv"); });
+    s.layers.forEach(function (l) {
+      if (l.cv) visit(l, "cv");
+      if (l.mask) visit(l.mask, "cv");
+    });
+  }
+  function validate(s) {
+    clean(s, 0);
+    check(record(s) && (s.sel === null || list(s.sel, 2)) && (s.pattern === null || list(s.pattern, 2)));
+    check(record(s) && str(s.name) && number(s.dpi) && s.dpi > 0 && colour(s.fg) && colour(s.bg));
+    check(list(s.layers, 512) && integer(s.active, s.layers.length - 1) && list(s.channels, 128) && list(s.guides, 4096));
+    var pixels = size(s.w, s.h), total = 0, cost = 0, ids = Object.create(null), stack = [];
+    s.channels.forEach(function (c) { check(record(c) && str(c.name)); });
+    s.guides.forEach(function (g) { check(record(g) && (number(g.v) || number(g.h))); });
+    if (s.path) check(list(s.path.pts, 16384) && s.path.pts.every(function (p) { return p && number(p.x) && number(p.y); }));
+    // From the top down, members must be contiguous below their own group.
+    s.layers.slice().reverse().forEach(function (l) {
+      check(record(l) && integer(l.id, 10000000) && l.id && !ids[l.id] && str(l.name));
+      ids[l.id] = true;
+      while (stack.length && stack[stack.length - 1] !== l.gid) stack.pop();
+      check(l.gid == null || stack.length);
+      check(number(l.x) && number(l.y) && number(l.opacity) && number(l.fill) && l.opacity >= 0 && l.opacity <= 1 && l.fill >= 0 && l.fill <= 1);
+      ["visible", "clip", "locked", "lockAlpha", "open"].forEach(function (k) { check(typeof l[k] === "boolean"); });
+      check(D.BLENDS.indexOf(l.blend) >= 0 || l.blend === "pass-through");
+      check(l.cv === null || list(l.cv, 2));
+      if (l.mask) check(record(l.mask) && typeof l.mask.on === "boolean" && number(l.mask.x) && number(l.mask.y) && integer(l.mask.def, 255));
+      if (l.fx) {
+        check(record(l.fx));
+        Object.keys(l.fx).forEach(function (k) {
+          var f = l.fx[k];
+          if (f && f.spread != null) check(number(f.spread) && f.spread >= 0 && f.spread <= 100);
+          if (f && f.size != null) check(number(f.size) && f.size >= 0 && f.size <= 1024);
+        });
+      }
+      if (l.kind === "pixel") check(l.cv);
+      else if (l.kind === "group") check(stack.push(l.id) <= 32);
+      else if (l.kind === "text") check(record(l.text) && str(l.text.str) && number(l.text.x) && number(l.text.y) && number(l.text.size) && l.text.size > 0 && l.text.size <= 16384);
+      else if (l.kind === "shape") check(record(l.shape) && number(l.shape.x) && number(l.shape.y) && number(l.shape.w) && number(l.shape.h) && (l.shape.radius == null || number(l.shape.radius) && l.shape.radius >= 0) && str(l.shape.type) && !(l.shape.type in Object.prototype) && (l.shape.sides == null || integer(l.shape.sides, 1024)));
+      else if (l.kind === "fill") check(record(l.fillSpec) && ["solid", "gradient", "pattern"].indexOf(l.fillSpec.type) >= 0);
+      else check(l.kind === "adjust" && record(l.adj) && str(l.adj.type) && /^(levels|curves|brightness|exposure|vibrance|hueSat|colorBalance|blackWhite|photoFilter|channelMixer|selectiveColor|invert|posterize|threshold|gradientMap|shadowsHighlights|matchColor|replaceColor|autoTone|autoContrast|autoColor|desaturate|equalize)$/.test(l.adj.type) && record(l.adj.p));
+      cost += pixels;
+    });
+    check(cost <= 160000000, "too many layers for this canvas size");
+    planes(s, function (o, k) {
+      var a = o[k];
+      check(list(a, 2) && (k !== "sel" || a[0] === s.w && a[1] === s.h));
+      total += size(a[0], a[1]);
+    });
+    check(total <= pixelLimit, "limit of 64 MP across stored images and masks");
+    return total * 4;
+  }
+  function sum(bytes, seed) {
+    var a = seed & 65535, b = seed >>> 16;
+    for (var i = 0; i < bytes.length; i++) { a += bytes[i]; b += a; if ((i & 4095) === 4095) { a %= 65521; b %= 65521; } }
+    return ((b % 65521 << 16) | a % 65521) >>> 0;
+  }
+  function write(d) {
+    check(!d.open, "finish the current edit before saving");
+    var s = D.snap(d), images = [];
+    s.name = d.name; s.dpi = d.dpi; s.fg = d.fg; s.bg = d.bg;
+    s.channels = d.channels.map(function (c) { return { name: c.name, cv: c.cv }; });
+    s.layers.forEach(function (l) {
+      delete l.cow; delete l.ver;
+      if (l.mask) delete l.mask.cow;
+    });
+    planes(s, function (o, k) {
+      var cv = o[k]; images.push(cv); o[k] = [cv.width, cv.height];
+    });
+    validate(s);
+    var json = new TextEncoder().encode(JSON.stringify(s));
+    check(json.length <= metaLimit, "more than 2 MiB of layer descriptions");
+    var head = new Uint8Array(16), view = new DataView(head.buffer), parts = [head, json], hash = sum(json, 1);
+    head.set(new TextEncoder().encode(magic)); view.setUint32(8, json.length, true);
+    images.forEach(function (cv) {
+      var a = M.pixels(cv).data;
+      hash = sum(a, hash); parts.push(new Blob([a]));
+    });
+    view.setUint32(12, hash, true);
+    return new Blob(parts, { type: "application/octet-stream" });
+  }
+  function matches(b) { return b.length >= 8 && String.fromCharCode.apply(null, b.subarray(0, 8)) === magic; }
+  function read(b) {
+    check(matches(b) && b.length >= 16 && b.length <= maxBytes, "unsupported file, version or size");
+    var view = new DataView(b.buffer, b.byteOffset, b.byteLength), n = view.getUint32(8, true), at = 16 + n, s;
+    check(n <= metaLimit && at <= b.length);
+    check(sum(b.subarray(16), 1) === view.getUint32(12, true), "file is incomplete or damaged");
+    try { s = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(b.subarray(16, at))); }
+    catch (e) { check(false); }
+    check(validate(s) + at === b.length);
+    // Allocate only after validating the complete layout, including hidden layers.
+    planes(s, function (o, k) {
+      var a = o[k], cv = M.canvas(a[0], a[1]), g = cv.getContext("2d"), data = g.createImageData(a[0], a[1]);
+      data.data.set(b.subarray(at, at + data.data.length)); at += data.data.length;
+      g.putImageData(data, 0, 0); o[k] = cv;
+    });
+    var d = D.create(1, 1, s), ids = Object.create(null);
+    d.w = s.w; d.h = s.h; d.fg = s.fg; d.bg = s.bg; d.active = s.active;
+    d.guides = s.guides; d.channels = s.channels; d.path = s.path; d.sel = s.sel; d.pattern = s.pattern;
+    d.layers = s.layers.map(function (old) { var l = D.layer(old); l.name = old.name; ids[old.id] = l.id; return l; });
+    d.layers.forEach(function (l) { if (l.gid != null) l.gid = ids[l.gid]; });
+    d.hist = [{ label: "Open project", state: D.snap(d), saved: true }];
+    return d;
+  }
+  P.project = { write: write, read: read, matches: matches, maxBytes: maxBytes };
+})();
+// MODULE: PHOTO_PROJECT - END

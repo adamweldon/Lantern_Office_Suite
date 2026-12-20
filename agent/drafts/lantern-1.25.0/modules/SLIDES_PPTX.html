@@ -1,0 +1,151 @@
+// MODULE: SLIDES_PPTX - START
+// Depends: STORAGE, SLIDES (Lantern.slideDeckTools, Lantern.slideLibTools), PPTX_READ
+//          (Lantern.pptx.read), PPTX_WRITE (Lantern.pptx.save) --
+//          feature-detected
+// Exports: Lantern.slidesPptx = {open(file, libApi), shrink(slides, done)}
+// ===========================================================================
+// PowerPoint files in Slides (1.24.33). Save .pptx, in a deck, downloads it
+// as a PowerPoint file. Open .pptx, in the list of decks, makes a deck of
+// one: its slides' titles, text, tables, pictures (a slide's several put
+// together into one, each where it sat) and speaker notes.
+// Either way a note says what was not kept, so nothing goes missing without
+// a word. Pictures are made smaller as Slides makes a picture it is given
+// (1,200 pixels across at most), so a deck fits in the browser's storage.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.pptx || !L.el) return;
+  // a table on a slide (from a PowerPoint file, or a chart's numbers) with its lines, in the editor, in Present and in
+  // the printed handout (module-owned CSS, rule 11)
+  var css = document.createElement("style");
+  css.appendChild(document.createTextNode(".sb table,.print-area table{border-collapse:collapse;margin:.4em 0;}" +
+    ".sb th,.sb td,.print-area th,.print-area td{border:1px solid currentColor;padding:.15em .6em;text-align:left;vertical-align:top;}.sb th,.print-area th{font-weight:700;}"));
+  (document.head || document.documentElement).appendChild(css);
+  function say(head, lines) {
+    var el = L.el;
+    function close() { if (ov.parentNode) ov.parentNode.removeChild(ov); }
+    var body = [el("p", { text: head })];
+    if (lines && lines.length) {
+      var ul = el("ul", {});
+      lines.forEach(function (t) { ul.appendChild(el("li", { text: t })); });
+      body.push(ul);
+    }
+    var ov = el("div", { "class": "guide-overlay", role: "dialog", "aria-label": "PowerPoint file", onclick: function (e) { if (e.target === ov) close(); } }, [
+      el("div", { "class": "guide-panel" }, [
+        el("div", { "class": "guide-head" }, [el("h2", { text: "PowerPoint file" }), el("button", { text: "OK", onclick: close })]),
+        el("div", { "class": "guide-body" }, body)
+      ])
+    ]);
+    document.body.appendChild(ov);
+  }
+  // together(s, done): a slide's pictures put into one, each where it sat on the slide (a slide in Slides holds one)
+  function together(s, done) {
+    var P = s.pics, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, left = P.length, ims = [];
+    // each where it sat, turned, flipped and cropped as PowerPoint shows it (the first review)
+    P.forEach(function (p) {
+      var a = (p.look && p.look.rot || 0) * Math.PI / 180, bw = Math.abs(p.w * Math.cos(a)) + Math.abs(p.h * Math.sin(a)), bh = Math.abs(p.w * Math.sin(a)) + Math.abs(p.h * Math.cos(a));
+      var cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+      x0 = Math.min(x0, cx - bw / 2); y0 = Math.min(y0, cy - bh / 2); x1 = Math.max(x1, cx + bw / 2); y1 = Math.max(y1, cy + bh / 2);
+    });
+    var k = Math.min(1200 / Math.max(1, x1 - x0), 1200 / Math.max(1, y1 - y0));
+    function fin() {
+      var c = document.createElement("canvas"); c.width = Math.max(1, Math.round((x1 - x0) * k)); c.height = Math.max(1, Math.round((y1 - y0) * k));
+      var x = c.getContext("2d");
+      x.fillStyle = "#ffffff"; x.fillRect(0, 0, c.width, c.height);
+      var n = 0;
+      ims.forEach(function (im, i) {
+        if (!im) return;
+        var p = P[i], lk = p.look || {}, cr = lk.crop || { l: 0, t: 0, r: 0, b: 0 };
+        var sx = im.width * cr.l, sy = im.height * cr.t, sw = Math.max(1, im.width * (1 - cr.l - cr.r)), sh = Math.max(1, im.height * (1 - cr.t - cr.b));
+        try {
+          x.save(); x.translate((p.x + p.w / 2 - x0) * k, (p.y + p.h / 2 - y0) * k); x.rotate((lk.rot || 0) * Math.PI / 180); x.scale(lk.flipH ? -1 : 1, lk.flipV ? -1 : 1);
+          x.drawImage(im, sx, sy, sw, sh, -p.w * k / 2, -p.h * k / 2, p.w * k, p.h * k); x.restore(); n++;
+        } catch (e) { }
+      });
+      if (n > 1 || (n === 1 && P.length === 1)) { try { s.img = c.toDataURL("image\x2Fjpeg", 0.85); s.together = n > 1; s.looked = P.some(function (p) { return p.look; }); } catch (e) { } }
+      delete s.pics;
+      done();
+    }
+    P.forEach(function (p, i) {
+      var im = new Image();
+      im.onload = function () { ims[i] = im; if (--left === 0) fin(); };
+      im.onerror = function () { ims[i] = null; if (--left === 0) fin(); };
+      im.src = p.url;
+    });
+  }
+  // shrink(slides, done): a slide's pictures put together; each picture at most 1,200 pixels across, as a JPEG on
+  // white (as Slides stores a picture)
+  function shrink(slides, done) {
+    var cv = document.createElement("canvas"), ok = false;
+    try { ok = !!(window.Image && cv.getContext && cv.getContext("2d")); } catch (e) { ok = false; }
+    var many = ok ? slides.filter(function (s) { return s.pics && s.pics.length; }) : [], waiting = many.length;
+    if (waiting) { many.forEach(function (s) { together(s, function () { if (--waiting === 0) shrink(slides, done); }); }); return; }
+    slides.forEach(function (s) { delete s.pics; });
+    var todo = slides.filter(function (s) { return s.img && !s.together && !s.looked; });
+    if (!ok || !todo.length) { done(); return; }
+    var left = todo.length;
+    function one() { if (--left === 0) done(); }
+    todo.forEach(function (s) {
+      var img = new Image();
+      img.onload = function () {
+        var w = img.width, h = img.height, max = 1200;
+        if (w > max) { h = Math.round(h * max / w); w = max; }
+        var c = document.createElement("canvas"); c.width = w || 1; c.height = h || 1;
+        var x = c.getContext("2d");
+        x.fillStyle = "#ffffff"; x.fillRect(0, 0, c.width, c.height);
+        x.drawImage(img, 0, 0, c.width, c.height);
+        try { s.img = c.toDataURL("image\x2Fjpeg", 0.82); } catch (e) { }
+        one();
+      };
+      img.onerror = function () { delete s.img; s.lost = true; one(); };
+      img.src = s.img;
+    });
+  }
+  function open(file, api) {
+    var r = new FileReader();
+    r.onload = function () {
+      var res;
+      try { res = L.pptx.read(new Uint8Array(r.result), file.name); }
+      catch (e) { window.alert("Lantern could not open \u201c" + file.name + "\u201d: " + e.message + "."); return; }
+      shrink(res.slides, function () {
+        var notes = res.notes.slice(), lost = res.slides.filter(function (s) { return s.lost; }).length, tog = [], looked = 0;
+        res.slides.forEach(function (s, i) { if (s.together) tog.push(i + 1); if (s.looked) looked++; delete s.lost; delete s.together; delete s.looked; });
+        // turned, flipped and cropped as PowerPoint shows them: nothing to say
+        if (looked) notes = notes.filter(function (t) { return !/^pictures turned, flipped or cropped/.test(t); });
+        // pictures put together: said so, in place of "kept its largest"
+        if (tog.length) notes = notes.filter(function (t) { return !/^\d+ more pictures?: /.test(t); }).concat(["the pictures on " + (tog.length === 1 ? "slide " + tog[0] : "slides " + tog.slice(0, -1).join(", ") + " and " + tog[tog.length - 1]) +
+          " put together into one picture each, as they sat on the slide (a slide in Slides holds one picture)"]);
+        if (lost) notes.unshift(lost + " picture" + (lost === 1 ? "" : "s") + " this browser could not show");
+        var d = api.newDeck(res.title, res.slides);
+        if (L.store && L.store.persistent && L.store.ok && !L.store.ok("slides.docs") && d) {
+          d.slides.forEach(function (s) { delete s.img; });
+          api.col.put(d);
+          notes.unshift("the pictures: the deck with them does not fit in the space this browser gives Lantern (Backup, then remove decks you do not need, and open it again)");
+          if (api.open) api.open(d.id);
+        }
+        say("Opened from the PowerPoint file \u201c" + file.name + "\u201d (" + res.slides.length + " slide" + (res.slides.length === 1 ? "" : "s") + "). Save .pptx makes a PowerPoint file again. What could not come in as it was:", notes);
+      });
+    };
+    r.onerror = function () { window.alert("Lantern could not read \u201c" + file.name + "\u201d from this device."); };
+    r.readAsArrayBuffer(file);
+  }
+  var DT = L.slideDeckTools = L.slideDeckTools || [];
+  DT.push({ label: "Save .pptx", title: "Download this deck as a PowerPoint file (.pptx), for PowerPoint, LibreOffice, Google Slides or Keynote", run: function (api) {
+    if (api.save) api.save();
+    try {
+      var left = L.pptx.save(api.doc);
+      if (left.length) say("Saved as a PowerPoint file, except:", left);
+    } catch (e) { say("The PowerPoint file could not be made: " + e.message, []); }
+  } });
+  var LT = L.slideLibTools = L.slideLibTools || [];
+  LT.push({ label: "Open .pptx", title: "Open a PowerPoint file (.pptx) as a new deck", run: function (api) {
+    var inp = document.createElement("input");
+    inp.type = "file"; inp.accept = ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,application\x2Fvnd.openxmlformats-officedocument.presentationml.presentation,application\x2Fvnd.openxmlformats-officedocument.presentationml.slideshow,application\x2Fvnd.openxmlformats-officedocument.presentationml.template";   // a show and a template too (the first review)
+    inp.style.display = "none";   // (the second review: it sat in the comment above, and the box showed on the page)
+    inp.onchange = function () { var f = inp.files && inp.files[0]; if (inp.parentNode) inp.parentNode.removeChild(inp); if (f) open(f, api); };
+    document.body.appendChild(inp);
+    inp.click();
+  } });
+  L.slidesPptx = { open: open, shrink: shrink };
+})();
+// ===========================================================================
+// MODULE: SLIDES_PPTX - END
