@@ -184,8 +184,10 @@ setTimeout(async function () {
   [path.join(__dirname, "fixtures", "review_1260_cards", "inputs.json"), path.join(__dirname, "fixtures", "review2_1260_cards", "inputs.json")].forEach(function (f) {
     try { JSON.parse(fs.readFileSync(f, "utf8")).forEach(function (it) { if (it && typeof it.q === "string") qs.push(it.q); }); } catch (e) { }
   });
+  // (1.24.63) a question AI_DOZENS reads is held by tests/dozen_grammar.js, not here
+  function dz(q) { try { return !!(L.aiDozens && L.aiDozens.parse(q)); } catch (e) { return false; } }
   var rBad = [];
-  qs.forEach(function (q) { if (J(route(LB, q)) !== J(route(L, q))) rBad.push([q.slice(0, 90), route(LB, q), route(L, q)]); });
+  qs.forEach(function (q) { if (!dz(q) && J(route(LB, q)) !== J(route(L, q))) rBad.push([q.slice(0, 90), route(LB, q), route(L, q)]); });
   ok("C1 route() of " + qs.length + " questions (the bench's, both reviews', this test's) is 1.24.61's, key for key", !rBad.length, rBad.slice(0, 3));
   ok("C2 the catalog's SURETY is 1.24.61's (no recalibration)", !!L.catalog && J(L.catalog.surety) === J(LB.catalog.surety));
 
@@ -221,7 +223,7 @@ setTimeout(async function () {
       MODES.forEach(function (m) {
         var a = prompt(LB, it.q, m), b = prompt(L, it.q, m);
         if (p && !p.err) { if (!card || b.indexOf(card.compose) < 0 || b.indexOf(it.q) < 0) eBad.push([set + ":" + it.id, m, "card line not in the prompt"]); }
-        else if (h(a) !== h(b)) eBad.push([set + ":" + it.id, m, "prompt moved"]);
+        else if (h(a) !== h(b) && !dz(it.q)) eBad.push([set + ":" + it.id, m, "prompt moved"]);
       });
     });
   });
@@ -279,6 +281,7 @@ setTimeout(async function () {
   // ---- H. droppability and the classic-script rules
   var dBad = [];
   T.questions(L).forEach(function (it) {
+    if (dz(it.q)) return;
     if (J(T.cards(LD, it.q)) !== J(T.cards(LB, it.q)) || J(route(LD, it.q)) !== J(route(LB, it.q)) || h(prompt(LD, it.q, "short")) !== h(prompt(LB, it.q, "short"))) dBad.push(it.id);
   });
   ok("H1 droppable: with AI_SUPPLY_DAYS cut out, every bench question's cards, route and short prompt are 1.24.61's", !!MOD && !dBad.length && !LD.aiSupplyDays, [!!MOD, dBad.slice(0, 5)]);

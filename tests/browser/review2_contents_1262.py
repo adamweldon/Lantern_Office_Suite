@@ -187,9 +187,41 @@ def run_case(pg, errs, c):
     return res, timings
 
 
+# (the sub-lead of 2026-12-19, agent/orders/2026-12-19-contents/PLAN.md) where a ruling of the new plan changes what
+# a case of this review expects, the case's checks are replaced here, and only here; cases.json stays as the
+# reviewer wrote it, and no case is dropped.
+# (ruling R2: before Import a list without the class is the person's, however much it looks like a contents: it is
+# never changed and never taken for the contents.) In these eleven cases the reviewer marked a person's list of links
+# to headings that have their ids (data-r2-toc, which the replay counts as a contents list) and expected it to be
+# adopted (WRONG in z24 and z51, JUDGEMENT in the other nine: "a person might resent"). Now: the marked list exactly
+# as it was (recorded right after it is marked), a contents list made beside it (so two lists counted, two at the
+# top level), the rest of the document as it was, the new list's outline and links the reviewer's own. Must hold.
+R2_PERSON = ["r04-ids-nothing-has", "r08-see-also", "r10-ol-only-links", "r17-bold-in-links", "r18-other-link-words",
+             "r22-contents-title-one-link", "r27-p-in-li", "r31-case-diff-ids", "r32-heading-and-nothing",
+             "z24-ol-attrs", "z51-adopted-class"]
+
+
+def rule(cases):
+    for c in cases:
+        if c["id"] not in R2_PERSON:
+            continue
+        steps = []
+        for st in c["steps"]:
+            if st[0] == "check":
+                continue
+            steps.append(st)
+            if st[0] == "mark":
+                steps.append(["js", "window.__r2m = pe.querySelector('[data-r2-toc]').outerHTML; return true"])
+        steps.append(["check", {"lists": 2, "outline": "Alpha[Beta,Gamma]", "linked": True, "same": True,
+                                "js": ["var m = pe.querySelector('[data-r2-toc]'); return !!m && m.outerHTML === window.__r2m && __r2.topLists(pe)", 2]},
+                      "WRONG", "(ruling R2) the person's list left exactly as it was, a contents list made beside it"])
+        c["steps"] = steps
+
+
 def main():
     with open(CASES, encoding="utf-8") as f:
         cases = json.load(f)
+    rule(cases)
     if only:
         cases = [c for c in cases if any(o in c["id"] for o in only)]
     text = source([""] + src[:1])

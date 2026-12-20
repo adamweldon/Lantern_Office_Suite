@@ -1,0 +1,179 @@
+diff -ru a/tests/cards_boot.js b/tests/cards_boot.js
+--- a/tests/cards_boot.js	2026-12-19 21:11:57.056457534 -0600
++++ b/tests/cards_boot.js	2026-12-19 21:11:57.092272692 -0600
+@@ -34,6 +34,9 @@
+     // (AI_ENERGY_COST, meant: tests/energy_bill_card.js holds which questions get it); no other move is let through by this.
+     if (was.length === 1 && was[0] === "total-cost" && is.length === 1 && /^energy-cost(-two)?$/.test(is[0])) return;
+     if (was.length === 0 && is.length === 1 && is[0] === "supply-days") return;
++    // (mended by the lead, 1.24.63) a question of some dozens of one thing that had total-cost alone is given the dozen card alone
++    // (AI_DOZENS, meant: tests/dozen_grammar.js holds which questions get it).
++    if (was.length === 1 && was[0] === "total-cost" && is.length === 1 && is[0] === "dozen-cost") return;
+     var a = was.filter(function (x) { return !free(x); }), b = is.filter(function (x) { return !free(x); });
+     if (JSON.stringify(a) !== JSON.stringify(b)) bad.push([it.id, was, is]);
+   });
+diff -ru a/tests/energy_bill_card.js b/tests/energy_bill_card.js
+--- a/tests/energy_bill_card.js	2026-12-19 21:11:57.068421332 -0600
++++ b/tests/energy_bill_card.js	2026-12-19 21:11:57.092710315 -0600
+@@ -213,13 +213,14 @@
+   // ---- E. contracts and droppability
+   ok("E1 Lantern.catalog has 1.24.60\u2019s keys, and route() returns 1.24.60\u2019s keys", J(Object.keys(L.catalog).sort()) === J(Object.keys(LB.catalog).sort()) &&
+     J(Object.keys(route(L, FAIR[0][0])).sort()) === J(Object.keys(route(LB, FAIR[0][0])).sort()), [Object.keys(L.catalog), Object.keys(route(L, FAIR[0][0]))]);
+-  function shape(Lx) { return (Lx.assistCards || []).filter(function (c) { return !EC.test(String(c.id)) && c.id !== "supply-days"; }).map(function (c) {
++  function shape(Lx) { return (Lx.assistCards || []).filter(function (c) { return !EC.test(String(c.id)) && c.id !== "supply-days" && c.id !== "dozen-cost"; }).map(function (c) {
+     return J([c.id, c.compose, c.slots, c.pre, c.out, c.kw, c.ask, c.id === "total-cost" ? "" : String(c.when)]); }); }
+   var sa = shape(L), sb = shape(LB);
+   ok("E2 every other card (" + sb.length + ") is 1.24.60\u2019s, field for field (total-cost\u2019s when apart)", J(sa) === J(sb), sa.filter(function (x, i) { return x !== sb[i]; }).slice(0, 2));
+   var dBad = [];
+   T.questions(L).forEach(function (it) {
+-    var nsd = function (cs) { return cs.filter(function (c) { return c.id !== "supply-days"; }); };
++    // (1.24.63) the dozen card stands where total-cost stood: read as total-cost's own line here
++    var nsd = function (cs) { return cs.filter(function (c) { return c.id !== "supply-days"; }).map(function (c) { return c.id === "dozen-cost" ? { id: "total-cost", compose: "={price}*{qty}" } : c; }); };
+     if (J(nsd(T.cards(LD, it.q))) !== J(T.cards(LB, it.q)) || J(route(LD, it.q)) !== J(route(LB, it.q))) dBad.push(it.id);
+   });
+   ok("E3 droppable: with AI_ENERGY_COST cut out, every bench question\u2019s cards and route are 1.24.60\u2019s", !dBad.length && !LD.aiEnergyCost, dBad.slice(0, 5));
+diff -ru a/tests/energy_cost_card.js b/tests/energy_cost_card.js
+--- a/tests/energy_cost_card.js	2026-12-19 21:11:57.071262219 -0600
++++ b/tests/energy_cost_card.js	2026-12-19 21:11:57.092775845 -0600
+@@ -101,7 +101,8 @@
+   // the cards other orders of the same night add (supply-days, total-cost's dozen line) are theirs to judge
+   var g = T.guard(L, function (q, was, is) {
+     // (total-cost's dozen line is order d1's: read as total-cost's own line here)
+-    var norm = function (c) { return c.id === "total-cost" && /\{dozens\}/.test(c.compose) ? { id: c.id, compose: "={price}*{qty}" } : c; };
++    // (1.24.63) and the dozen card of AI_DOZENS, which stands where total-cost stood
++    var norm = function (c) { return (c.id === "total-cost" && /\{dozens\}/.test(c.compose)) || c.id === "dozen-cost" ? { id: "total-cost", compose: "={price}*{qty}" } : c; };
+     var a = was.filter(function (c) { return c.id !== "supply-days"; }), b = is.map(norm).filter(function (c) { return c.id !== "supply-days"; });
+     var e = b.filter(function (c) { return EC.test(c.id); });
+     if (!e.length) return JSON.stringify(a) === JSON.stringify(b) ? "" : "cards moved without an energy card";
+diff -ru a/tests/prompt_order.js b/tests/prompt_order.js
+--- a/tests/prompt_order.js	2026-12-19 21:11:57.059770705 -0600
++++ b/tests/prompt_order.js	2026-12-19 21:11:57.092403066 -0600
+@@ -58,9 +58,10 @@
+   // (mended by the lead, 1.24.61) the electricity-bill questions are given the electricity-bill card in place of total-cost
+   // (AI_ENERGY_COST, meant; tests/energy_bill_card.js holds which questions get it). A question is let off the three comparisons of its
+   // RECIPES lines with 1.24.56 only while its one card is that card; everything from QUESTION on, the fixed start and the NEED pair hold for it.
++  // (1.24.63) and the two questions of some dozens of one thing, given the dozen card in place of total-cost (AI_DOZENS, meant).
+   var MEANT = {};
+-  ["a", "b"].forEach(function (set) { items(set).forEach(function (it) { var c = A.match(it.q); if (c.length === 1 && /^(energy-cost(-two)?|supply-days)$/.test(c[0].id)) MEANT[set + ":" + it.id] = 1; }); });
+-  ok("(1.24.61) only the electricity-bill questions are let off: " + Object.keys(MEANT).join(", "), Object.keys(MEANT).sort().join() === "a:power-bill,a:water-days,b:fridge-bill-b", Object.keys(MEANT));
++  ["a", "b"].forEach(function (set) { items(set).forEach(function (it) { var c = A.match(it.q); if (c.length === 1 && /^(energy-cost(-two)?|supply-days|dozen-cost)$/.test(c[0].id)) MEANT[set + ":" + it.id] = 1; }); });
++  ok("(1.24.61) only the electricity-bill questions are let off: " + Object.keys(MEANT).join(", "), Object.keys(MEANT).sort().join() === "a:egg-dozens,a:power-bill,a:water-days,b:fridge-bill-b,b:loaf-dozens-b", Object.keys(MEANT));
+   ["off", "on"].forEach(function (k) {
+     var ps = full[k], tag = " (library " + k + ")";
+     ok("152 formula prompts of sets a and b" + tag, ps.length === 152 && ps.every(function (x) { return /^You are a careful calculation assistant/.test(x.p) && fnEnd(x.p) > 5000; }), ps.length);
+diff -ru a/tests/review2_cards_1260.js b/tests/review2_cards_1260.js
+--- a/tests/review2_cards_1260.js	2026-12-19 21:11:57.065915440 -0600
++++ b/tests/review2_cards_1260.js	2026-12-19 21:11:57.092589418 -0600
+@@ -43,17 +43,19 @@
+     var cs = cand[n], ids = cs.map(function (c) { return c.id; });
+     // (the lead's ruling, 2026-12-17): the dozen line and supply-days were taken out; their inputs are held to 'as on
+     // 1.24.59': the same cards, each with the same line, as 1.24.59 showed
+-    if (/^dozen/.test(it.kind) || (/^supply/.test(it.kind) && !L.aiSupplyDays)) {
++    // (1.24.63) with AI_DOZENS in, the dozen inputs are judged by the reviewer's own rule like the others
++    if ((/^dozen/.test(it.kind) && !L.aiDozens) || (/^supply/.test(it.kind) && !L.aiSupplyDays)) {
+       var was = base[n].map(function (c) { return c.id + " " + (c.compose || ""); }).join(" | "), is = cs.map(function (c) { return c.id + " " + (c.compose || ""); }).join(" | ");
+       if (was !== is) { wrong++; console.log("WRONG [" + it.kind + "] " + it.q + " -> not as on 1.24.59 (the dozen line and supply-days were taken out): " + was + " -> " + is); }
+       else held++;
+       return;
+     }
+-    var shown = cs.filter(function (c) { return NEW.indexOf(c.id) >= 0 || (c.id === "total-cost" && /\{dozens\}/.test(c.compose)); });
++    var shown = cs.filter(function (c) { return NEW.indexOf(c.id) >= 0 || c.id === "dozen-cost" || (c.id === "total-cost" && /\{dozens\}/.test(c.compose)); });
+     var bad = [];
+     shown.forEach(function (c) {
+-      var vals = null, tag = c.id === "total-cost" ? "dozen" : c.id;
++      var vals = null, tag = c.id === "total-cost" || c.id === "dozen-cost" ? "dozen" : c.id;
+       if (c.id === "supply-days") { var p = L.aiSupplyDays.parse(it.q); vals = p && p.values; }
++      else if (c.id === "dozen-cost") { var pz = L.aiDozens.parse(it.q); vals = pz && pz.values; }
+       else if (c.id === "total-cost") { var nums = it.q.match(/\d+(?:\.\d+)?/g) || []; vals = { price: nums[0], dozens: nums[1] }; }
+       else { var pe = L.aiEnergyCost.parse(it.q); vals = pe && pe.card === c.id ? pe.values : null; }
+       var line = "", v = null;
+@@ -63,12 +65,13 @@
+       if (ids[0] !== c.id) notFirst++;
+     });
+     if (ids.indexOf("total-cost") >= 0 && (ids.indexOf("energy-cost") >= 0 || ids.indexOf("energy-cost-two") >= 0)) bad.push("total-cost shown beside an energy card");
+-    var wantShown = it.want.card && !shown.some(function (c) { return (c.id === "total-cost" ? "dozen" : c.id) === it.want.card; });
++    if (ids.indexOf("dozen-cost") >= 0 && ids.length !== 1) bad.push("the dozen card not alone: " + ids.join(","));
++    var wantShown = it.want.card && !shown.some(function (c) { return (c.id === "total-cost" || c.id === "dozen-cost" ? "dozen" : c.id) === it.want.card; });
+     if (wantShown && !bad.length) { miss++; misses.push(it.q); }
+     if (!it.want.card && !shown.length) quietNo++;
+     if (base) {
+       var bids = base[n].map(function (c) { return c.id; });
+-      var energy = ids.indexOf("energy-cost") >= 0 || ids.indexOf("energy-cost-two") >= 0;
++      var energy = ids.indexOf("energy-cost") >= 0 || ids.indexOf("energy-cost-two") >= 0 || ids.indexOf("dozen-cost") >= 0;
+       bids.forEach(function (b) {
+         if (ids.indexOf(b) >= 0) return;
+         if (energy && (b === "total-cost" || b === "unit-convert")) return;
+diff -ru a/tests/review_cards_1260.js b/tests/review_cards_1260.js
+--- a/tests/review_cards_1260.js	2026-12-19 21:11:57.063218177 -0600
++++ b/tests/review_cards_1260.js	2026-12-19 21:13:23.897095992 -0600
+@@ -44,8 +44,13 @@
+       var ls = ps ? fill(s[0].compose, ps.values) : "(no parse)", vs = ps ? val(ls) : null;
+       fams.push({ fam: "supply", line: ls, v: vs, okpos: s.length === 1 && ids[0] === "supply-days" });
+     }
+-    var d = cs.filter(function (c) { return c.id === "total-cost" && /dozen/i.test(c.compose); });
+-    if (d.length) {
++    var d = cs.filter(function (c) { return (c.id === "total-cost" && /dozen/i.test(c.compose)) || c.id === "dozen-cost"; });
++    // (mended by the lead, 1.24.63) the dozen card of AI_DOZENS is the dozen line: first, alone, with no total-cost beside it
++    if (d.length && d[0].id === "dozen-cost") {
++      var pz = null; try { pz = L.aiDozens.parse(it.q); } catch (x) {}
++      var lz = pz ? fill(d[0].compose, pz.values) : "(no parse)";
++      fams.push({ fam: "dozen", line: lz, v: pz ? val(lz) : null, okpos: d.length === 1 && ids.length === 1 && ids[0] === "dozen-cost" });
++    } else if (d.length) {
+       var t = it.q.trim(), i = t.lastIndexOf(". "), pn = (t.slice(0, i + 1).match(/\d+(?:\.\d+)?/g) || []), qn = (t.slice(i + 2).match(/\d+(?:\.\d+)?/g) || []);
+       var ld = pn.length === 1 && qn.length === 1 ? fill(d[0].compose, { price: pn[0], dozens: qn[0] }) : "(numbers unclear)", vd = val(ld);
+       fams.push({ fam: "dozen", line: ld, v: vd, okpos: true });
+@@ -74,7 +79,9 @@
+     INP.forEach(function (it) {
+       var was = T.cards(B, it.q), is = cand[it.id], hasE = is.some(function (c) { return EC.test(c.id); });
+       var a = was.filter(function (c) { return !(hasE && c.id === "total-cost"); }), b = is.filter(function (c) { return !EC.test(c.id) && c.id !== "supply-days"; })
+-        .map(function (c) { return c.id === "total-cost" && /dozen/i.test(c.compose) ? { id: c.id, compose: "={price}*{qty}" } : c; });
++        .map(function (c) { return (c.id === "total-cost" && /dozen/i.test(c.compose)) || c.id === "dozen-cost" ? { id: "total-cost", compose: "={price}*{qty}" } : c; });
++      // (1.24.63) the dozen card where 1.24.59 showed no card at all is the dozen card's own (judged above), not another card moving
++      if (!was.some(function (c) { return c.id === "total-cost"; }) && is.some(function (c) { return c.id === "dozen-cost"; })) b = b.filter(function (c) { return c.id !== "total-cost"; });
+       if (JSON.stringify(a) === JSON.stringify(b)) return;
+       var wasIds = was.map(function (c) { return c.id; }).join(","), isIds = is.map(function (c) { return c.id; }).join(",");
+       // an energy question priced in pounds that showed unit-convert and total-cost on 1.24.59 (unit-convert read the
+diff -ru a/tests/supply_days_card.js b/tests/supply_days_card.js
+--- a/tests/supply_days_card.js	2026-12-19 21:11:57.073930544 -0600
++++ b/tests/supply_days_card.js	2026-12-19 21:11:57.092836230 -0600
+@@ -82,7 +82,8 @@
+   var g = T.guard(L, function (q, was, is) {
+     // (the energy cards and total-cost beside a kWh price are order e1's, total-cost's dozen line order d1's)
+     var other = function (c) { return /^energy-cost(-two)?$/.test(c.id) || (c.id === "total-cost" && /\bkwh\b/i.test(q)); };
+-    var norm = function (c) { return c.id === "total-cost" && /\{dozens\}/.test(c.compose) ? { id: c.id, compose: "={price}*{qty}" } : c; };
++    // (1.24.63) and the dozen card of AI_DOZENS, which stands where total-cost stood
++    var norm = function (c) { return (c.id === "total-cost" && /\{dozens\}/.test(c.compose)) || c.id === "dozen-cost" ? { id: "total-cost", compose: "={price}*{qty}" } : c; };
+     var a = was.filter(function (c) { return !other(c); }), b = is.map(norm).filter(function (c) { return !other(c); });
+     if (b.length && b[0].id === "supply-days") b = b.slice(1);
+     if (b.some(function (c) { return c.id === "supply-days"; })) return "supply-days not first";
+diff -ru a/tests/supply_days_grammar.js b/tests/supply_days_grammar.js
+--- a/tests/supply_days_grammar.js	2026-12-19 21:11:57.076410026 -0600
++++ b/tests/supply_days_grammar.js	2026-12-19 21:11:57.092966101 -0600
+@@ -184,8 +184,10 @@
+   [path.join(__dirname, "fixtures", "review_1260_cards", "inputs.json"), path.join(__dirname, "fixtures", "review2_1260_cards", "inputs.json")].forEach(function (f) {
+     try { JSON.parse(fs.readFileSync(f, "utf8")).forEach(function (it) { if (it && typeof it.q === "string") qs.push(it.q); }); } catch (e) { }
+   });
++  // (1.24.63) a question AI_DOZENS reads is held by tests/dozen_grammar.js, not here
++  function dz(q) { try { return !!(L.aiDozens && L.aiDozens.parse(q)); } catch (e) { return false; } }
+   var rBad = [];
+-  qs.forEach(function (q) { if (J(route(LB, q)) !== J(route(L, q))) rBad.push([q.slice(0, 90), route(LB, q), route(L, q)]); });
++  qs.forEach(function (q) { if (!dz(q) && J(route(LB, q)) !== J(route(L, q))) rBad.push([q.slice(0, 90), route(LB, q), route(L, q)]); });
+   ok("C1 route() of " + qs.length + " questions (the bench's, both reviews', this test's) is 1.24.61's, key for key", !rBad.length, rBad.slice(0, 3));
+   ok("C2 the catalog's SURETY is 1.24.61's (no recalibration)", !!L.catalog && J(L.catalog.surety) === J(LB.catalog.surety));
+ 
+@@ -221,7 +223,7 @@
+       MODES.forEach(function (m) {
+         var a = prompt(LB, it.q, m), b = prompt(L, it.q, m);
+         if (p && !p.err) { if (!card || b.indexOf(card.compose) < 0 || b.indexOf(it.q) < 0) eBad.push([set + ":" + it.id, m, "card line not in the prompt"]); }
+-        else if (h(a) !== h(b)) eBad.push([set + ":" + it.id, m, "prompt moved"]);
++        else if (h(a) !== h(b) && !dz(it.q)) eBad.push([set + ":" + it.id, m, "prompt moved"]);
+       });
+     });
+   });
+@@ -279,6 +281,7 @@
+   // ---- H. droppability and the classic-script rules
+   var dBad = [];
+   T.questions(L).forEach(function (it) {
++    if (dz(it.q)) return;
+     if (J(T.cards(LD, it.q)) !== J(T.cards(LB, it.q)) || J(route(LD, it.q)) !== J(route(LB, it.q)) || h(prompt(LD, it.q, "short")) !== h(prompt(LB, it.q, "short"))) dBad.push(it.id);
+   });
+   ok("H1 droppable: with AI_SUPPLY_DAYS cut out, every bench question's cards, route and short prompt are 1.24.61's", !!MOD && !dBad.length && !LD.aiSupplyDays, [!!MOD, dBad.slice(0, 5)]);

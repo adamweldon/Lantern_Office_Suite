@@ -101,7 +101,8 @@ setTimeout(async function () {
   // the cards other orders of the same night add (supply-days, total-cost's dozen line) are theirs to judge
   var g = T.guard(L, function (q, was, is) {
     // (total-cost's dozen line is order d1's: read as total-cost's own line here)
-    var norm = function (c) { return c.id === "total-cost" && /\{dozens\}/.test(c.compose) ? { id: c.id, compose: "={price}*{qty}" } : c; };
+    // (1.24.63) and the dozen card of AI_DOZENS, which stands where total-cost stood
+    var norm = function (c) { return (c.id === "total-cost" && /\{dozens\}/.test(c.compose)) || c.id === "dozen-cost" ? { id: "total-cost", compose: "={price}*{qty}" } : c; };
     var a = was.filter(function (c) { return c.id !== "supply-days"; }), b = is.map(norm).filter(function (c) { return c.id !== "supply-days"; });
     var e = b.filter(function (c) { return EC.test(c.id); });
     if (!e.length) return JSON.stringify(a) === JSON.stringify(b) ? "" : "cards moved without an energy card";

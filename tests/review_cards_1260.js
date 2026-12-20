@@ -44,8 +44,13 @@ boot(path.join(REPO, "src", "lantern.inner.html"), function (L) {
       var ls = ps ? fill(s[0].compose, ps.values) : "(no parse)", vs = ps ? val(ls) : null;
       fams.push({ fam: "supply", line: ls, v: vs, okpos: s.length === 1 && ids[0] === "supply-days" });
     }
-    var d = cs.filter(function (c) { return c.id === "total-cost" && /dozen/i.test(c.compose); });
-    if (d.length) {
+    var d = cs.filter(function (c) { return (c.id === "total-cost" && /dozen/i.test(c.compose)) || c.id === "dozen-cost"; });
+    // (mended by the lead, 1.24.63) the dozen card of AI_DOZENS is the dozen line: first, alone, with no total-cost beside it
+    if (d.length && d[0].id === "dozen-cost") {
+      var pz = null; try { pz = L.aiDozens.parse(it.q); } catch (x) {}
+      var lz = pz ? fill(d[0].compose, pz.values) : "(no parse)";
+      fams.push({ fam: "dozen", line: lz, v: pz ? val(lz) : null, okpos: d.length === 1 && ids.length === 1 && ids[0] === "dozen-cost" });
+    } else if (d.length) {
       var t = it.q.trim(), i = t.lastIndexOf(". "), pn = (t.slice(0, i + 1).match(/\d+(?:\.\d+)?/g) || []), qn = (t.slice(i + 2).match(/\d+(?:\.\d+)?/g) || []);
       var ld = pn.length === 1 && qn.length === 1 ? fill(d[0].compose, { price: pn[0], dozens: qn[0] }) : "(numbers unclear)", vd = val(ld);
       fams.push({ fam: "dozen", line: ld, v: vd, okpos: true });
@@ -74,7 +79,9 @@ boot(path.join(REPO, "src", "lantern.inner.html"), function (L) {
     INP.forEach(function (it) {
       var was = T.cards(B, it.q), is = cand[it.id], hasE = is.some(function (c) { return EC.test(c.id); });
       var a = was.filter(function (c) { return !(hasE && c.id === "total-cost"); }), b = is.filter(function (c) { return !EC.test(c.id) && c.id !== "supply-days"; })
-        .map(function (c) { return c.id === "total-cost" && /dozen/i.test(c.compose) ? { id: c.id, compose: "={price}*{qty}" } : c; });
+        .map(function (c) { return (c.id === "total-cost" && /dozen/i.test(c.compose)) || c.id === "dozen-cost" ? { id: "total-cost", compose: "={price}*{qty}" } : c; });
+      // (1.24.63) the dozen card where 1.24.59 showed no card at all is the dozen card's own (judged above), not another card moving
+      if (!was.some(function (c) { return c.id === "total-cost"; }) && is.some(function (c) { return c.id === "dozen-cost"; })) b = b.filter(function (c) { return c.id !== "total-cost"; });
       if (JSON.stringify(a) === JSON.stringify(b)) return;
       var wasIds = was.map(function (c) { return c.id; }).join(","), isIds = is.map(function (c) { return c.id; }).join(",");
       // an energy question priced in pounds that showed unit-convert and total-cost on 1.24.59 (unit-convert read the

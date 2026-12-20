@@ -213,13 +213,14 @@ setTimeout(function () {
   // ---- E. contracts and droppability
   ok("E1 Lantern.catalog has 1.24.60\u2019s keys, and route() returns 1.24.60\u2019s keys", J(Object.keys(L.catalog).sort()) === J(Object.keys(LB.catalog).sort()) &&
     J(Object.keys(route(L, FAIR[0][0])).sort()) === J(Object.keys(route(LB, FAIR[0][0])).sort()), [Object.keys(L.catalog), Object.keys(route(L, FAIR[0][0]))]);
-  function shape(Lx) { return (Lx.assistCards || []).filter(function (c) { return !EC.test(String(c.id)) && c.id !== "supply-days"; }).map(function (c) {
+  function shape(Lx) { return (Lx.assistCards || []).filter(function (c) { return !EC.test(String(c.id)) && c.id !== "supply-days" && c.id !== "dozen-cost"; }).map(function (c) {
     return J([c.id, c.compose, c.slots, c.pre, c.out, c.kw, c.ask, c.id === "total-cost" ? "" : String(c.when)]); }); }
   var sa = shape(L), sb = shape(LB);
   ok("E2 every other card (" + sb.length + ") is 1.24.60\u2019s, field for field (total-cost\u2019s when apart)", J(sa) === J(sb), sa.filter(function (x, i) { return x !== sb[i]; }).slice(0, 2));
   var dBad = [];
   T.questions(L).forEach(function (it) {
-    var nsd = function (cs) { return cs.filter(function (c) { return c.id !== "supply-days"; }); };
+    // (1.24.63) the dozen card stands where total-cost stood: read as total-cost's own line here
+    var nsd = function (cs) { return cs.filter(function (c) { return c.id !== "supply-days"; }).map(function (c) { return c.id === "dozen-cost" ? { id: "total-cost", compose: "={price}*{qty}" } : c; }); };
     if (J(nsd(T.cards(LD, it.q))) !== J(T.cards(LB, it.q)) || J(route(LD, it.q)) !== J(route(LB, it.q))) dBad.push(it.id);
   });
   ok("E3 droppable: with AI_ENERGY_COST cut out, every bench question\u2019s cards and route are 1.24.60\u2019s", !dBad.length && !LD.aiEnergyCost, dBad.slice(0, 5));

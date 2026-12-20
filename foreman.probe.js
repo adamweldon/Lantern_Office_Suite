@@ -14,9 +14,12 @@
 // libraryLocal (1.24.59: Lantern's own reader of the library's files: the zstd and xz decoders, the answerer, the AI app's section).
 // energy_card (1.24.61: the electricity-bill card, its shelf, out of the index).
 // supply_card (1.24.62: the days-a-store-lasts card, read as a closed grammar, no shelf, out of the index).
+// dozen_card (1.24.63: what some dozens of one thing cost, read as a closed grammar, total-cost's shelf, out of the index).
 // writer_tools (1.24.62: the Writer tools that are in: picture, paragraph (justify, spacing, sub- and superscript), symbols;
-// table tools, contents and find's two boxes recorded as absent, taken out after their second review, 2026-12-19).
+// table tools and find's two boxes recorded as absent, taken out after their second review, 2026-12-19; from the
+// contents job of 2026-12-19 the contents list is in, its fact recorded always).
 // Facts recorded are stable ones (names, counts, booleans); timings never.
+// slides_tools (1.24.63: the slide sorter, and the notes strip, black and white screen, pointer and progress bar in Present).
 (async () => {
   const L = window.Lantern, out = { __fail: [] };
   const last = !window.__foreman || window.__foreman.wave >= window.__foreman.waves;
@@ -446,19 +449,42 @@
     held(r.indexed === 0, r.indexed + ' supply-days cards are in the search index');
     return r;
   });
+  // (1.24.63) dozen_card: what some dozens of one thing cost, read as a closed grammar (order h1, AI_DOZENS;
+  // tests/dozen_grammar.js): a fair question gets dozen-cost alone in place of total-cost, a price per dozen keeps
+  // total-cost, the route is total-cost's (money, one card) and the card is not in the search index. Ids, a shelf and a
+  // count only.
+  await section('dozen_card', async () => {
+    const fair = 'Oranges cost 7 shillings each. How much do 4 dozen oranges cost?';
+    const trap = 'Eggs cost 130 shillings a dozen. How much do 3 dozen eggs cost?';
+    const ids = (q) => L.assist.match(q).map((x) => x.id);
+    const rt = L.catalog && typeof L.catalog.route === 'function' ? L.catalog.route(fair) : null;
+    const r = {
+      fair: ids(fair), trap: ids(trap), shelf: rt ? rt.shelf + '/' + rt.ev : null,
+      indexed: L.suite && L.suite.entries ? L.suite.entries().filter((e) => /dozen-cost/.test(String(e.id))).length : null,
+    };
+    held(r.fair.join() === 'dozen-cost', 'the fair dozens question is given ' + r.fair.join());
+    held(r.trap.join() === 'total-cost', 'a price per dozen is given ' + r.trap.join());
+    held(r.shelf === '2.1/card-one', 'the fair dozens question is routed to ' + r.shelf);
+    held(r.indexed === 0, r.indexed + ' dozen-cost cards are in the search index');
+    return r;
+  });
   // (1.24.62) writer_tools: the six Writer tools of 2026-12-18 (orders w1 to w6: WRITER_TABLE_TOOLS, WRITER_PICTURE,
   // WRITER_CONTENTS, WRITER_PARA, WRITER_FIND's two boxes, WRITER_SYMBOLS; tests/browser/writer_*.py): which are on
   // Writer's toolbar, and one small fact each, made in a document of the probe's own that is deleted after. Ids,
   // counts and short strings only.
   // (the lead's check-writer, 2026-12-19: WRITER_TABLE_TOOLS and WRITER_CONTENTS were taken out after their second
   // review and WRITER_FIND is 1.24.61's (agent/orders/2026-12-18-writer/taken-out/): the section holds the tools that are
-  // in and their facts, and records, without failing, that table-tools, contents and find's two boxes are absent, so
-  // the kept fixture notices any of the three coming back unannounced.)
+  // in and their facts, and records, without failing, that table-tools and find's two boxes are absent, so the kept
+  // fixture notices either coming back unannounced.)
+  // (the contents sub-lead, 2026-12-19, order c1: WRITER_CONTENTS_READ and WRITER_CONTENTS, a new plan,
+  // agent/orders/2026-12-19-contents/PLAN.md: contents is in. Its fact is recorded always: pressed twice with the caret
+  // at the end of the first paragraph of the probe's document (an H1 and an H2), one list and two links, and the
+  // headings' ids as the second press leaves them.)
   await section('writer_tools', async () => {
     const WT = L.writerTools || [], has = (id) => WT.some((t) => t.id === id);
-    const ids = ['picture', 'justify', 'spacing', 'subscript', 'superscript', 'symbols'];
-    const out3 = ['table-tools', 'contents'];
-    const r = { tools: ids.filter(has), absent: out3.filter((t) => !has(t)), find_boxes: null, para: null, symbols: null, picture: null };
+    const ids = ['picture', 'contents', 'justify', 'spacing', 'subscript', 'superscript', 'symbols'];
+    const out2 = ['table-tools'];
+    const r = { tools: ids.filter(has), absent: out2.filter((t) => !has(t)), find_boxes: null, para: null, symbols: null, contents: null, picture: null };
     if (!L.writerDocs || !L.apps || !L.apps.writer) return notBuilt('writer_tools');
     const col = L.store.collection('writer.docs'), was = location.hash;
     const id = L.writerDocs.create('Probe', '<h1>Probe</h1><p>Water H2O.</p><table><tbody><tr><td>a</td><td>b</td></tr></tbody></table><h2>Part</h2><p>end</p>');
@@ -484,6 +510,11 @@
         const b = document.querySelector('#wr-symbols button[data-ch="\u00b0"]'); if (b) b.click(); await sleep(30);
         tool('symbols'); return pe.textContent.indexOf('H2O.\u00b0') >= 0;
       });
+      r.contents = await fact(async () => {
+        if (!has('contents')) return 'absent';
+        caret(pe.querySelector('p'), true); tool('contents'); await sleep(30); tool('contents'); await sleep(30);
+        return pe.querySelectorAll('ul.lp-toc').length + ' list, ' + pe.querySelectorAll('ul.lp-toc a[href^="#"]').length + ' links, ids ' + [...pe.querySelectorAll('h1,h2')].map((h) => h.id).join(' ');
+      });
       r.picture = await fact(async () => {
         if (!has('picture')) return null;
         caret(pe.querySelector('h2'), true); tool('picture'); await sleep(30);
@@ -507,7 +538,77 @@
     // absent and find_boxes are recorded only: the kept fixture (tests/fixtures/foreman_probe.json) is what notices a change
     held(r.para === 'justify', 'Justify on a paragraph: ' + JSON.stringify(r.para));
     held(r.symbols === true, 'the degree sign from the symbols panel: ' + JSON.stringify(r.symbols));
+    held(r.contents === '1 list, 2 links, ids lp-h-1 lp-h-2', 'Contents pressed twice on an H1 and an H2: ' + JSON.stringify(r.contents));
     held(!!r.picture && r.picture.long === 1024 && r.picture.type === 'image/png' && r.picture.width === '320', 'a 1500 x 1000 PNG put in: ' + JSON.stringify(r.picture));
+    return r;
+  });
+  // (1.24.63) slides_tools: the four Slides tools of 2026-12-19 (orders p1 to p4: SLIDES_SORTER, SLIDES_PRESENT_NOTES,
+  // SLIDES_PRESENT_SCREEN, SLIDES_PRESENT_PROGRESS; tests/browser/slides_*.py; agent/orders/2026-12-19-slides/
+  // PRESENT_SPEC.md): the sorter on the deck toolbar, a move and its Undo stored; then in a show of the probe's own
+  // deck, the bar's buttons in order and one fact each, by keys sent to the page; the deck is deleted after and the
+  // device's progress choice put back. Ids, short strings and booleans only.
+  await section('slides_tools', async () => {
+    const TS = 'Slide sorter: every slide in a grid, to move, duplicate or delete';
+    const DT = L.slideDeckTools || [];
+    const r = { sorter: DT.some((t) => t.title === TS), order: null, undo: null, closed: null, bar: null, notes: null, blank: null, pointer: null, progress: null, step: null, ended: null };
+    if (!L.slideDocs || !L.apps || !L.apps.slides) return notBuilt('slides_tools');
+    const col = L.store.collection('slides.docs'), was = location.hash, prog = L.store.get('slides.progress', null), id = 'probe-slides-tools';
+    col.put({ id, title: 'Probe', slides: [{ h: 'A', body: '<p>a</p>', notes: 'Note A' }, { h: 'B', body: '<p>b</p>' }, { h: 'C', body: '<p>c</p>' }] });
+    const kd = (k) => { document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); };
+    const tb = (f) => [...document.querySelectorAll('.toolbar button')].filter(f)[0] || null;
+    const heads = () => ((col.get(id) || {}).slides || []).map((s) => s.h).join('');
+    const fact = async (fn) => { try { return await fn(); } catch (e) { return 'threw: ' + msgOf(e).slice(0, 80); } };
+    try {
+      location.hash = '#slides';
+      await until(() => document.body.getAttribute('data-app') === 'slides', 5000);
+      L.slideDocs.open(id);
+      await until(() => document.querySelector('.smain .slide'), 5000);
+      r.order = await fact(async () => {
+        const b = tb((x) => x.title === TS); if (!b) return null;
+        b.click(); await sleep(50);
+        const card = document.querySelectorAll('#sl-sorter .sl-card')[0];
+        const mv = card && [...card.querySelectorAll('button')].filter((x) => x.title === 'Move later')[0];
+        if (!mv) return 'no Move later';
+        mv.click(); await sleep(30);
+        const after = heads();
+        const u = document.getElementById('sl-sorter-undo'); if (u) u.click(); await sleep(30);
+        r.undo = heads();
+        const d = document.getElementById('sl-sorter-done'); if (d) d.click(); await sleep(30);
+        r.closed = !document.getElementById('sl-sorter');
+        return after;
+      });
+      L.store.set('slides.progress', false);
+      const pb = tb((x) => x.textContent === '\u25b7 Present');
+      if (pb) pb.click();
+      await until(() => document.querySelector('.present'), 3000);
+      const there = (sel) => !!document.querySelector('.present ' + sel);
+      r.bar = [...document.querySelectorAll('.present #sp-bar > button')].map((b) => b.id).join(',');
+      r.notes = await fact(async () => { kd('s'); await sleep(20); const t = document.getElementById('sp-notes-text'); kd('s'); await sleep(20); return t ? t.textContent + (there('#sp-notes') ? ' (stays)' : '') : null; });
+      r.blank = await fact(async () => { kd('b'); await sleep(20); const e = document.getElementById('sp-blank'), v = e ? e.getAttribute('data-sp-blank') : null; kd('b'); await sleep(20); return v ? v + (there('#sp-blank') ? ' (stays)' : '') : null; });
+      r.pointer = await fact(async () => { kd('l'); await sleep(20); const v = there('#sp-pointer'); kd('l'); await sleep(20); return v && !there('#sp-pointer'); });
+      r.progress = await fact(async () => { kd('g'); await sleep(20); const e = document.getElementById('sp-progress'), v = e ? e.getAttribute('aria-label') : null; kd('g'); await sleep(20); return v ? v + (there('#sp-progress') ? ' (stays)' : '') : null; });
+      kd('ArrowRight'); await sleep(30);
+      r.step = (document.querySelector('.present .pslide .st') || {}).textContent || null;
+      kd('Escape'); await sleep(50);
+      r.ended = !document.querySelector('.present');
+    } finally {
+      if (document.querySelector('.present')) kd('Escape');
+      const o = document.getElementById('sl-sorter'); if (o) o.parentNode.removeChild(o);
+      const back = tb((b) => /Decks$/.test(b.textContent));
+      if (back) back.click();
+      col.del(id);
+      if (prog === null) L.store.remove('slides.progress'); else L.store.set('slides.progress', prog);
+      location.hash = was || '';
+      await sleep(50);
+    }
+    held(r.sorter, 'the Slide sorter on the deck toolbar: ' + r.sorter);
+    held(r.order === 'BAC' && r.undo === 'ABC' && r.closed === true, 'Move later on card 1, then Undo, then Done: ' + JSON.stringify([r.order, r.undo, r.closed]));
+    held(r.bar === 'sp-notes-btn,sp-black-btn,sp-white-btn,sp-pointer-btn,sp-progress-btn', 'the show bar: ' + JSON.stringify(r.bar));
+    held(r.notes === 'Note A', 'S twice on slide 1: ' + JSON.stringify(r.notes));
+    held(r.blank === 'black', 'B twice: ' + JSON.stringify(r.blank));
+    held(r.pointer === true, 'L twice: ' + JSON.stringify(r.pointer));
+    held(r.progress === 'Slide 1 of 3', 'G twice: ' + JSON.stringify(r.progress));
+    held(r.step === 'B' && r.ended === true, 'Present after them: the right arrow and Escape: ' + JSON.stringify([r.step, r.ended]));
     return r;
   });
   return out;

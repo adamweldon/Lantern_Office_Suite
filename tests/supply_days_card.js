@@ -82,7 +82,8 @@ setTimeout(async function () {
   var g = T.guard(L, function (q, was, is) {
     // (the energy cards and total-cost beside a kWh price are order e1's, total-cost's dozen line order d1's)
     var other = function (c) { return /^energy-cost(-two)?$/.test(c.id) || (c.id === "total-cost" && /\bkwh\b/i.test(q)); };
-    var norm = function (c) { return c.id === "total-cost" && /\{dozens\}/.test(c.compose) ? { id: c.id, compose: "={price}*{qty}" } : c; };
+    // (1.24.63) and the dozen card of AI_DOZENS, which stands where total-cost stood
+    var norm = function (c) { return (c.id === "total-cost" && /\{dozens\}/.test(c.compose)) || c.id === "dozen-cost" ? { id: "total-cost", compose: "={price}*{qty}" } : c; };
     var a = was.filter(function (c) { return !other(c); }), b = is.map(norm).filter(function (c) { return !other(c); });
     if (b.length && b[0].id === "supply-days") b = b.slice(1);
     if (b.some(function (c) { return c.id === "supply-days"; })) return "supply-days not first";

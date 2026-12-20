@@ -43,17 +43,19 @@ setTimeout(function () {
     var cs = cand[n], ids = cs.map(function (c) { return c.id; });
     // (the lead's ruling, 2026-12-17): the dozen line and supply-days were taken out; their inputs are held to 'as on
     // 1.24.59': the same cards, each with the same line, as 1.24.59 showed
-    if (/^dozen/.test(it.kind) || (/^supply/.test(it.kind) && !L.aiSupplyDays)) {
+    // (1.24.63) with AI_DOZENS in, the dozen inputs are judged by the reviewer's own rule like the others
+    if ((/^dozen/.test(it.kind) && !L.aiDozens) || (/^supply/.test(it.kind) && !L.aiSupplyDays)) {
       var was = base[n].map(function (c) { return c.id + " " + (c.compose || ""); }).join(" | "), is = cs.map(function (c) { return c.id + " " + (c.compose || ""); }).join(" | ");
       if (was !== is) { wrong++; console.log("WRONG [" + it.kind + "] " + it.q + " -> not as on 1.24.59 (the dozen line and supply-days were taken out): " + was + " -> " + is); }
       else held++;
       return;
     }
-    var shown = cs.filter(function (c) { return NEW.indexOf(c.id) >= 0 || (c.id === "total-cost" && /\{dozens\}/.test(c.compose)); });
+    var shown = cs.filter(function (c) { return NEW.indexOf(c.id) >= 0 || c.id === "dozen-cost" || (c.id === "total-cost" && /\{dozens\}/.test(c.compose)); });
     var bad = [];
     shown.forEach(function (c) {
-      var vals = null, tag = c.id === "total-cost" ? "dozen" : c.id;
+      var vals = null, tag = c.id === "total-cost" || c.id === "dozen-cost" ? "dozen" : c.id;
       if (c.id === "supply-days") { var p = L.aiSupplyDays.parse(it.q); vals = p && p.values; }
+      else if (c.id === "dozen-cost") { var pz = L.aiDozens.parse(it.q); vals = pz && pz.values; }
       else if (c.id === "total-cost") { var nums = it.q.match(/\d+(?:\.\d+)?/g) || []; vals = { price: nums[0], dozens: nums[1] }; }
       else { var pe = L.aiEnergyCost.parse(it.q); vals = pe && pe.card === c.id ? pe.values : null; }
       var line = "", v = null;
@@ -63,12 +65,13 @@ setTimeout(function () {
       if (ids[0] !== c.id) notFirst++;
     });
     if (ids.indexOf("total-cost") >= 0 && (ids.indexOf("energy-cost") >= 0 || ids.indexOf("energy-cost-two") >= 0)) bad.push("total-cost shown beside an energy card");
-    var wantShown = it.want.card && !shown.some(function (c) { return (c.id === "total-cost" ? "dozen" : c.id) === it.want.card; });
+    if (ids.indexOf("dozen-cost") >= 0 && ids.length !== 1) bad.push("the dozen card not alone: " + ids.join(","));
+    var wantShown = it.want.card && !shown.some(function (c) { return (c.id === "total-cost" || c.id === "dozen-cost" ? "dozen" : c.id) === it.want.card; });
     if (wantShown && !bad.length) { miss++; misses.push(it.q); }
     if (!it.want.card && !shown.length) quietNo++;
     if (base) {
       var bids = base[n].map(function (c) { return c.id; });
-      var energy = ids.indexOf("energy-cost") >= 0 || ids.indexOf("energy-cost-two") >= 0;
+      var energy = ids.indexOf("energy-cost") >= 0 || ids.indexOf("energy-cost-two") >= 0 || ids.indexOf("dozen-cost") >= 0;
       bids.forEach(function (b) {
         if (ids.indexOf(b) >= 0) return;
         if (energy && (b === "total-cost" || b === "unit-convert")) return;

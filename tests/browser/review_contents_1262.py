@@ -33,6 +33,23 @@ if "--out" in args:
 text = source([sys.argv[0]] + args[:1])
 S = Served({"index.html": text})
 cases = json.load(open(CASES, encoding="utf-8"))
+# (the sub-lead of 2026-12-19, agent/orders/2026-12-19-contents/PLAN.md) where a ruling of the new plan changes what
+# a case of this review expects, the case's checks are replaced here, and only here; contents.json stays as the
+# reviewer wrote it, and no case is dropped. Each entry names its ruling.
+RULINGS = {
+    # (ruling R2: before Import a list without the class is the person's, however much it looks like a contents;
+    # this document, a classless list whose link reaches a heading that has its id, no route of Writer's makes:
+    # Paste and Import drop ids as well as classes.) The person's list and its Contents line are left exactly as
+    # they are, and a contents list is made at the caret: the reviewer's own outline, links and ids still hold.
+    "toc-class-lost-lp-links": {"outline": "A[B]", "linked": True, "unique": True,
+                                "preserve": ['<p>Contents</p><ul><li><a href="#lp-h-1">A</a></li></ul>'],
+                                "order": "p ul h1 p p.lp-toc-title ul.lp-toc h2"},
+    # (ruling R12: one heading is "1 heading.") the reviewer's own note on this case was the grammar
+    "single-heading": {"lists": 1, "outline": "Only", "linked": True, "unique": True, "say": "Contents added: 1 heading."},
+}
+for c in cases:
+    if c["id"] in RULINGS:
+        c["checks"] = RULINGS[c["id"]]
 if only:
     cases = [c for c in cases if only in c["id"]]
 
