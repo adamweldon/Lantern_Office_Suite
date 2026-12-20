@@ -94,7 +94,7 @@ Status key for the "Lantern" column: has it / partly / does not / cannot.
 | Headers and footers | all three | does not (a Word file's headers and footers are not shown, and it says so) [DOCX_READ]; Save .pdf puts the page number at the foot [PDF_DOC] | by hand only | from memory, not read |
 | Page numbers in the document | all three | partly: in Save .pdf only [PDF_DOC] | by hand only | from memory, not read |
 | Footnotes and endnotes | all three | does not (those in a Word file come in at the end as [1], [2]) [DOCX_READ] | by hand only | from memory, not read |
-| Table of contents | all three | partly: Outline lists headings and jumps to them [WRITER_OUTLINE]; no contents page inserted | by hand only | from memory, not read |
+| Table of contents | all three | has it from 1.24.63: the Contents button writes a linked list of the headings and brings it up to date [WRITER_CONTENTS]; no page numbers (a page has none until it is printed) | by hand only | from memory, not read |
 | Navigation by headings | all three | has it: Outline [WRITER_OUTLINE] | by hand only | from memory, not read |
 | Zoom | all three | has it: 100, 90, 80, Fit width [WRITER_PAGES] | by hand only | from memory, not read |
 | Links to the web, e-mail | all three | has it: Link (any address typed) [WRITER_FORMAT] | MAKE DOC does not write links | from memory, not read |
@@ -186,3 +186,5 @@ Also owed and not on the list because it is not a feature but a way in: **the Wr
 **Built, reviewed twice and taken out (kept in `agent/orders/2026-12-18-writer/taken-out/`):** table rows and columns; the contents list; find's Match case and Whole word. What the second reviews found is in `CHANGELOG.md`, 1.24.62, and `agent/QUEUE.md`. They are the next Writer work, before anything new.
 
 **Left, and why:** fonts, sizes and colour (three heavy modules to edit: DOCX_WRITE, DOCX_READ, PDF_DOC); page breaks, headers, footers and page numbers (WRITER_PAGES, DOCX_PACKAGE, PDF_DOC); comments and suggestions (DOCX_WRITE, DOCX_PACKAGE); footnotes; .odt and .rtf; automatic history; own templates and mail merge; merge, split and shading of table cells (Save .pdf does not read colspan); paragraph spacing before and after (DOCX_WRITE writes no spacing). **The Writer door** (the AI reading and changing an open document, `agent/DOORS.md` order 1) is owed by every tool here. **Guide sections** for the new tools are owed too: added guide text moved the search's word rarity (1.24.62), so a section must first be able to stay out of that count. **The products' help pages were not read:** read them when a session can open them, and correct the last column.
+
+**1.24.63 (2026-12-19):** the contents list is in, by a new plan (`agent/orders/2026-12-19-contents/PLAN.md`): the Contents button, WRITER_CONTENTS_READ and WRITER_CONTENTS. By hand only; owes the Writer door. Known and left: `agent/QUEUE.md`, "Done in 1.24.63". Table rows and columns and find's two boxes are still out.

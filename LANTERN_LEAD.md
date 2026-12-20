@@ -106,7 +106,7 @@ alone"), and you say so in the report.
    wants 18.5 GB of free disk), and the browser tests the job touches.
    Before it (found 2026-12-08, at the cost of a second whole run): fetch
    `lantern-1.24.39`, `lantern-1.24.44`, `lantern-1.24.45`, `lantern-1.24.54`,
-   `lantern-1.24.56`, `lantern-1.24.57`, `lantern-1.24.59`, `lantern-1.24.60` and `lantern-1.24.61` (replays compare against their pages
+   `lantern-1.24.56`, `lantern-1.24.57`, `lantern-1.24.59`, `lantern-1.24.60`, `lantern-1.24.61` and `lantern-1.24.62` (replays compare against their pages
    and scripts), `pip install psd-tools`, and `git add` any
    new file (the Lantern.zip suite compares git's files with the folder's). A
    suite that fails goes back to the order that caused it; a test that was

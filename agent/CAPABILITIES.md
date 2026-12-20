@@ -19,6 +19,12 @@ chat "send me the capability list").
 One line each: the date, the version, the tile, what a person can do now, and
 how the AI reaches it ("by hand only" when it cannot yet).
 
+- 2026-12-19, 1.24.63, Chat and Assist (the AI's recipe cards): a question that gives the price of one thing and asks what some dozens of it cost is given the dozen-cost card with its own numbers, so a small model has the line to copy. Only when every word of the question is read and nothing is left over; otherwise as before. The AI reaches it by itself (the card comes with the question).
+- 2026-12-19, 1.24.63, Writer: a contents list made from the document's headings (the Contents button), each line a link that jumps to its heading; pressed again it is brought up to date. A list you typed your own words into is left alone and you are told which line. By hand only (owes the Writer door).
+- 2026-12-19, 1.24.63, Slides: a slide sorter: every slide in a grid, to move earlier or later, duplicate or delete, with Undo while it is open. By hand only (owes the Slides door).
+- 2026-12-19, 1.24.63, Slides, in Present: your notes shown as a strip at the bottom (key S or the Notes button), off at the start of each show. By hand only.
+- 2026-12-19, 1.24.63, Slides, in Present: a black or a white screen (keys B and W, or a clicker's keys, or the buttons) and a red pointer dot (key L). By hand only.
+- 2026-12-19, 1.24.63, Slides, in Present: a thin progress bar (key G or the button), remembered on the device. By hand only.
 - 2026-12-18, 1.24.62, Chat and Assist (the AI's recipe cards): a question that asks how many days a store of water or grain lasts (how much is stored, how many share it, how much each uses a day) is given the days-a-store-lasts card with its own numbers, so a small model has the line to copy. Only when every word of the question is read and nothing is left over; otherwise as before. The AI reaches it by itself (the card comes with the question). No model has run on it yet.
 - 2026-12-18, 1.24.62, Writer: put a picture from the device into a document (the Picture button). A phone photo is made smaller so the document stays small; four widths; a description is asked for. Kept in Lantern's own file and in a Word file; left out of Save .pdf, as the button says. By hand only (owes the Writer door).
 - 2026-12-18, 1.24.62, Writer: justify a paragraph, set line spacing (1, 1.5, 2), and write subscript and superscript (H₂O, m²). Word files keep justify and the sub- and superscript, not the spacing. By hand only (owes the Writer door).
@@ -93,7 +99,7 @@ against, and says so in the tile's sheet.
 |---|---|---|---|
 | Writer | Word, Google Docs, LibreOffice Writer | 1.24.62 (the products from memory, not read) | `agent/tiles/writer.md` |
 | Sheets | Excel, Google Sheets | 1.24.24 to 1.24.28 (functions, editing, Excel files) | the queue, "what commercial office software does" |
-| Slides | PowerPoint, Google Slides | never (PowerPoint files open and save since 1.24.29) | |
+| Slides | PowerPoint, Google Slides | 1.24.63 (the products from memory, not read; PowerPoint files open and save since 1.24.29) | `agent/tiles/slides.md` |
 | Draw | Visio, draw.io; for schematics, an electrical CAD's symbol and wire rules | never | |
 | PDF | Acrobat | 1.24.39 to 1.24.41 | the queue, the PDF track |
 | Photo | Photoshop, GIMP | 1.24.42 | the queue, the Photo track |

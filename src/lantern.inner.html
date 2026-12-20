@@ -9,7 +9,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.62 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.63 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -213,7 +213,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.62",
+  version: "1.24.63",
   apps: {},
   order: []
 };
@@ -7747,6 +7747,328 @@ Lantern.drawShapes = (function () {
 // ===========================================================================
 // MODULE: WRITER_OUTLINE - END
 
+// MODULE: WRITER_CONTENTS_READ - START
+// Depends: CORE
+// Exports: NONE
+// Boundary: Sets Lantern.writerContentsRead = {words, heads, find, mine, ids, tocs, path, at, items, marked, same} for WRITER_CONTENTS alone: reads the page (which list is the contents, what in it is the person's) and sets heading ids; changes nothing else; no button, no hook.
+// ===========================================================================
+// Contents, the reading half (order c1, 2026-12-19; agent/orders/2026-12-19-
+// contents/PLAN.md R1 to R6). words(el): the text, white space made one space.
+// heads(page, list): the H1-H3 with words, outside list. find(page): THE list
+// is the first UL/OL with the class lp-toc (R1); without one, only where no
+// H1-H3 has an id (what Import leaves), a top-level list that is nobody's,
+// whose links are all dead and more than half a heading's words (R2). mine:
+// 0, or the line where the person's own content first stands (R3). ids: kept,
+// restored from the list by occurrence, or made lp-h-n (R4). Ids are strings,
+// never numbers. tocs(page): every list with the class; path(root, n) and
+// at(root, path): a node's place as child numbers (c1b, to read the page back);
+// items(hs): the lines as a detached list; marked(n): a list with the class;
+// same(page, css, html): how many elements of css are written exactly so.
+// Changes nothing but heading ids. No button, no hook.
+(function () {
+  var L = window.Lantern;
+  if (!L) return;
+  var UNFIT = /[\s\x22\x27<>&%#\\\x00-\x1f\x7f]/;
+  var INSIDE = "img,svg,video,canvas,table,ul,ol,li,h1,h2,h3,h4,h5,h6,p,div,blockquote,pre";
+  function words(el) { return String((el && el.textContent) || "").replace(/\s+/g, " ").replace(/^ | $/g, ""); }
+  function isList(n) { return !!n && n.nodeType === 1 && (n.nodeName === "UL" || n.nodeName === "OL"); }
+  function marked(n) { return isList(n) && (" " + (n.getAttribute("class") || "") + " ").replace(/\s+/g, " ").indexOf(" lp-toc ") >= 0; }
+  function href(a) { return a.getAttribute("href") || ""; }
+  function heads(page, list) {
+    var all = page.querySelectorAll("h1,h2,h3"), out = [], i;
+    for (i = 0; i < all.length; i++) if (words(all[i]) && !(list && list.contains(all[i]))) out.push(all[i]);
+    return out;
+  }
+  function lineOf(ul, st) {
+    var k, c, me, a, sub, r;
+    for (k = ul.firstChild; k; k = k.nextSibling) {
+      if (k.nodeType === 3) { if (/\S/.test(k.nodeValue)) return st.n + 1; continue; }
+      if (k.nodeType !== 1 || k.nodeName === "BR") continue;
+      if (k.nodeName !== "LI") return st.n + 1;
+      st.n++; me = st.n; a = null; sub = null;
+      for (c = k.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) { if (/\S/.test(c.nodeValue)) return me; continue; }
+        if (c.nodeType !== 1 || c.nodeName === "BR") continue;
+        if (c.nodeName === "A" && !a && !sub && href(c).charAt(0) === "#" && !c.querySelector(INSIDE)) { a = c; continue; }
+        if (isList(c) && !sub) { sub = c; r = lineOf(c, st); if (r) return r; continue; }
+        return me;
+      }
+    }
+    return 0;
+  }
+  function mine(list) { return list ? lineOf(list, { n: 0 }) : 0; }
+  function found(id) {
+    if (document.getElementById(id)) return true;
+    try { return !!document.getElementById(decodeURIComponent(id)); } catch (e) { return false; }
+  }
+  function find(page) {
+    var all = page.querySelectorAll("ul,ol"), ls = [], i, j, n, hs, named, k, as, dead, hit, c = [];
+    for (i = 0; i < all.length; i++) {
+      if (!marked(all[i])) continue;
+      for (n = all[i].parentNode; n && n !== page && !marked(n); n = n.parentNode) {}
+      if (n === page) ls.push(all[i]);
+    }
+    if (ls.length) return { list: ls[0], adopted: false, others: ls.length - 1, twins: 0 };
+    all = page.querySelectorAll("h1,h2,h3");
+    for (i = 0; i < all.length; i++) if (all[i].hasAttribute("id")) return { list: null, adopted: false, others: 0, twins: 0 };
+    hs = heads(page); named = Object.create(null);
+    for (i = 0; i < hs.length; i++) named[words(hs[i])] = 1;
+    for (k = page.firstElementChild; k; k = k.nextElementSibling) {
+      if (!isList(k) || mine(k)) continue;
+      as = k.getElementsByTagName("a"); dead = as.length > 0; hit = 0;
+      for (j = 0; j < as.length && dead; j++) {
+        if (href(as[j]).charAt(0) !== "#" || found(href(as[j]).slice(1))) dead = false;
+        else if (named[words(as[j])] === 1) hit++;
+      }
+      if (dead && hit * 2 > as.length) c.push(k);
+    }
+    if (c.length === 1) return { list: c[0], adopted: true, others: 0, twins: 0 };
+    return { list: null, adopted: false, others: 0, twins: c.length > 1 ? c.length : 0 };
+  }
+  function fit(id) { return typeof id === "string" && id !== "" && !UNFIT.test(id) && id.slice(0, 3) !== "wr-"; }
+  function ids(page, hs, list) {
+    var has = Object.create(null), other = Object.create(null), kept = Object.create(null), took = Object.create(null),
+      link = Object.create(null), seen = Object.create(null), got = [], all = document.querySelectorAll("[id]"),
+      as = page.querySelectorAll("a[href]"), la = list ? list.getElementsByTagName("a") : [], i, j, id, w, k, n, f;
+    for (i = 0; i < all.length; i++) {
+      id = all[i].getAttribute("id");
+      has[id] = 1;
+      if (hs.indexOf(all[i]) < 0) other[id] = 1;
+    }
+    for (i = 0; i < as.length; i++) {
+      f = href(as[i]);
+      if (f.charAt(0) !== "#") continue;
+      f = f.slice(1); link[f] = 1;
+      try { link[decodeURIComponent(f)] = 1; } catch (e) {}
+    }
+    for (i = 0; i < hs.length; i++) {
+      id = hs[i].getAttribute("id");
+      if (fit(id) && other[id] !== 1 && kept[id] !== 1) { kept[id] = 1; took[id] = 1; got[i] = id; }
+    }
+    for (i = 0; i < hs.length; i++) {
+      w = words(hs[i]);
+      seen[w] = (seen[w] || 0) + 1;
+      if (got[i] !== undefined) continue;
+      id = null;
+      if (list) {
+        for (j = 0, k = 0; j < la.length; j++) {
+          if (words(la[j]) !== w) continue;
+          k++;
+          if (k === seen[w]) {
+            f = href(la[j]);
+            f = f.charAt(0) === "#" ? f.slice(1) : "";
+            if (fit(f) && has[f] !== 1 && took[f] !== 1) id = f;
+            break;
+          }
+        }
+      }
+      if (id === null) {
+        for (n = 1; ; n++) {
+          id = "lp-h-" + n;
+          if (has[id] !== 1 && link[id] !== 1 && took[id] !== 1) break;
+        }
+      }
+      took[id] = 1; got[i] = id;
+    }
+    for (i = 0; i < hs.length; i++) if (hs[i].getAttribute("id") !== got[i]) hs[i].setAttribute("id", got[i]);
+    return got;
+  }
+  function mk(tag, text) { var e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; }
+  // items(hs): a detached UL of the lines, nested by a stack (R7), by DOM calls
+  function items(hs) {
+    var ul = mk("ul"), st = [], i, lv, li, a, top, up;
+    for (i = 0; i < hs.length; i++) {
+      lv = hs[i].nodeName.charAt(1);
+      while (st.length && st[st.length - 1].lv >= lv) st.pop();
+      li = mk("li"); a = mk("a", words(hs[i]));
+      a.setAttribute("href", "#" + hs[i].getAttribute("id"));
+      li.appendChild(a);
+      if (st.length) {
+        top = st[st.length - 1];
+        if (!top.sub) { top.sub = mk("ul"); top.li.appendChild(top.sub); }
+        up = top.sub;
+      } else up = ul;
+      up.appendChild(li);
+      st.push({ lv: lv, li: li, sub: null });
+    }
+    return ul;
+  }
+  function tocs(page) { var all = page.querySelectorAll("ul,ol"), o = [], i; for (i = 0; i < all.length; i++) if (marked(all[i])) o.push(all[i]); return o; }
+  function path(root, n) { var p = [], k, i; for (; n && n !== root; n = n.parentNode) { for (i = 0, k = n; k.previousSibling; k = k.previousSibling) i++; p.unshift(i); } return p; }
+  function at(root, p) { var n = root, i; for (i = 0; n && i < p.length; i++) n = n.childNodes[p[i]]; return n; }
+  function same(page, css, h) { var t = page.querySelectorAll(css), i, n = 0; for (i = 0; i < t.length; i++) if (t[i].outerHTML === h) n++; return n; }
+  L.writerContentsRead = { words: words, heads: heads, find: find, mine: mine, ids: ids, tocs: tocs, path: path, at: at, items: items, marked: marked, same: same };
+})();
+// ===========================================================================
+// MODULE: WRITER_CONTENTS_READ - END
+
+// MODULE: WRITER_CONTENTS - START
+// Depends: CORE, WRITER, WRITER_CONTENTS_READ
+// Exports: NONE
+// Boundary: Adds the entry 'contents' to Lantern.writerTools after 'Jump between headings' and one Lantern.writerEditHooks function (a tap on a contents line goes to its heading), only when Lantern.writerContentsRead is there; no guide section; exports nothing.
+// ===========================================================================
+// Contents (order c1; agent/orders/2026-12-19-contents/PLAN.md R7 to R14): a
+// linked, nested list of the H1-H3, or THE list (WRITER_CONTENTS_READ finds it)
+// brought up to date by one insertHTML of its lines, read back (c1b): where the
+// browser left pieces, that step taken back and the lines put in by DOM calls,
+// said. A list with the person's own words is not touched: the press says which
+// line. A tap on a line goes to its heading. Owes its door (agent/DOORS.md).
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.writerContentsRead || !L.writerContentsRead.at) return;
+  var R = L.writerContentsRead, box = null;
+  function mk(tag, text) { var e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; }
+  function isPH(n) { return !!n && /^(P|H[1-6])$/.test(n.nodeName); }
+  function empty(n) { return n.nodeName === "P" && !R.words(n) && !n.querySelector("img"); }
+  function sel(r) { var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); }
+  function caretAt(node, atEnd) { var r = document.createRange(); r.selectNodeContents(node); r.collapse(!atEnd); sel(r); }
+  // the gap the list goes in: [block before it, block after it]
+  function gap(page) {
+    var s = window.getSelection(), n = s && s.rangeCount ? s.getRangeAt(0).startContainer : null, f = page.firstElementChild;
+    if (n && page.contains(n) && n !== page) {
+      while (n.parentNode !== page) n = n.parentNode;
+      if (n.nodeType !== 1) return [n.previousElementSibling, n.nextElementSibling];
+      if (isPH(n)) return empty(n) ? [n, n] : [n, n.nextElementSibling];
+      if (!/^(TABLE|PRE)$/.test(n.nodeName) && !isPH(n.previousElementSibling)) return [n, n.nextElementSibling];
+      return [n.previousElementSibling, n];
+    }
+    return f && f.nodeName === "H1" ? [f, f.nextElementSibling] : [null, f];
+  }
+  function say(api, msg) {
+    if (box && box.parentNode) box.parentNode.removeChild(box);
+    box = null;
+    if (!api.panel) return;
+    box = mk("div", msg);
+    box.className = "wtoolpanel";
+    box.setAttribute("role", "status");
+    box.id = "wr-contents-say";
+    api.panel(box);
+  }
+  // Undo of an adoption takes the lines back, and here the class and the
+  // ids (so the next press takes the list back again); Redo puts them on
+  var U = null;
+  function hist(e) {
+    var u = U, l = u && u.l, t = e.inputType, f, w, i;
+    if (!l || !l.parentNode) return;
+    if (t === "historyUndo" && l.innerHTML === u.b && l.getAttribute("class") === u.k) { f = u.g; w = u.o; cls(l, u.c); }
+    else if (t === "historyRedo" && l.innerHTML === u.a && l.getAttribute("class") === u.c) { f = u.o; w = u.g; cls(l, u.k); }
+    for (i = 0; f && i < u.h.length; i++) if (u.h[i].getAttribute("id") === f[i]) cls(u.h[i], w[i], "id");
+  }
+  // the page as before the press: the ids put back, and if need be its copy
+  function back(api, page, keep, hs, old) {
+    var i;
+    for (i = 0; i < hs.length; i++) cls(hs[i], old[i], "id");
+    if (page.innerHTML === keep.innerHTML) return;
+    while (page.firstChild) page.removeChild(page.firstChild);
+    while (keep.firstChild) page.appendChild(keep.firstChild);
+    if (api.save) api.save();
+  }
+  function cls(l, v, at) { at = at || "class"; if (v === null) l.removeAttribute(at); else l.setAttribute(at, v); }
+  function run(api) {
+    var page = api.page, fd = R.find(page), hs = R.heads(page, fd.list), list = fd.list, ul, c, m, r, d, p, g, a, b, n = "",
+      keep, old = [], ids, i, k, o, want, h, lb, done, ulH, pH, pre, x, more = fd.others > 0 ? " Another contents list further on was left as it is." : "";
+    if (!hs.length) { say(api, "No headings yet: make a line a heading with H1 or H2, then tap Contents again."); return; }
+    m = list ? R.mine(list) : 0;
+    if (m > 0) { say(api, "Contents not brought up to date: line " + m + " of the list has words of your own. Move them out of the list, or delete the list, then tap Contents again."); return; }
+    keep = page.cloneNode(true);
+    for (i = 0; i < hs.length; i++) old.push(hs[i].getAttribute("id"));
+    k = R.ids(page, hs, list);
+    ul = R.items(hs);
+    c = hs.length === 1 ? "1 heading." : hs.length + " headings.";
+    if (!page.addEventListener || page.lpTocHist) {} else { page.lpTocHist = 1; page.addEventListener("input", hist); }
+    if (list) {
+      // what the page must hold: the list element kept, its lines the new ones
+      ids = k; o = list.getAttribute("class"); k = R.marked(list) ? o : (o ? o + " lp-toc" : "lp-toc");
+      want = page.cloneNode(true); x = R.at(want, R.path(page, list));
+      while (x.firstChild) x.removeChild(x.firstChild);
+      for (i = 0; i < ul.childNodes.length; i++) x.appendChild(ul.childNodes[i].cloneNode(true));
+      x.setAttribute("class", k); want = want.innerHTML;
+      h = page.innerHTML; lb = list.innerHTML;
+      page.focus();
+      r = document.createRange(); r.selectNodeContents(list); sel(r);
+      api.exec("insertHTML", ul.innerHTML);
+      if (k !== o) list.setAttribute("class", k);
+      if (page.innerHTML === want) {
+        if (k !== o) U = { l: list, b: lb, a: list.innerHTML, c: o, k: k, h: hs, o: old, g: ids };
+        say(api, "Contents brought up to date: " + c + more);
+        return;
+      }
+      // pieces of odd lines kept: the step taken back, the lines put by DOM
+      cls(list, o);
+      if (page.innerHTML !== h) api.exec("undo");
+      if (page.innerHTML === h && page.contains(list)) {
+        while (list.firstChild) list.removeChild(list.firstChild);
+        while (ul.firstChild) list.appendChild(ul.firstChild);
+        list.setAttribute("class", k);
+        if (page.innerHTML === want) {
+          if (api.save) api.save();
+          say(api, "Contents brought up to date: " + c + more + " Undo cannot take it out here: delete it by hand if need be.");
+          return;
+        }
+      }
+      back(api, page, keep, hs, old);
+      say(api, "Contents not brought up to date: this browser would not replace the list here, so nothing was changed. Delete the list and tap Contents again for a new one.");
+      return;
+    }
+    p = mk("p"); p.className = "lp-toc-title"; p.appendChild(mk("b", "Contents"));
+    ul.className = "lp-toc";
+    d = mk("div"); d.appendChild(p); d.appendChild(ul);
+    ulH = ul.outerHTML; pH = p.outerHTML; pre = R.tocs(page); k = R.same(page, "p", pH);
+    g = gap(page); a = g[0]; b = g[1];
+    page.focus();
+    if (a && a === b) caretAt(a, false);
+    else if (b && (/^(H[1-6]|PRE)$/.test(b.nodeName) || (b.nodeName === "P" && !empty(b)))) caretAt(b, false);
+    else if (b && b.nodeName === "TABLE") { r = document.createRange(); r.setStartBefore(b); r.collapse(true); sel(r); }
+    else if (isPH(a)) { caretAt(a, true); n = " Undo takes it out in two presses (this browser makes it two steps here)."; }
+    else {
+      page.insertBefore(p, b || null);
+      page.insertBefore(ul, b || null);
+      if (api.save) api.save();
+      say(api, "Contents added: " + c + " Undo cannot take it out here: delete it by hand if need be.");
+      return;
+    }
+    done = 0;
+    if (n) { h = page.innerHTML; api.exec("insertParagraph"); if (page.innerHTML !== h) done++; }
+    h = page.innerHTML; api.exec("insertHTML", d.innerHTML); if (page.innerHTML !== h) done++;
+    // read back: one new list, exactly as built, and one more title
+    o = R.tocs(page); x = [];
+    for (i = 0; i < o.length; i++) if (pre.indexOf(o[i]) < 0) x.push(o[i]);
+    if (x.length !== 1 || x[0].outerHTML !== ulH || R.same(page, "p", pH) !== k + 1) {
+      for (i = 0; i < done; i++) api.exec("undo");
+      back(api, page, keep, hs, old);
+      say(api, "Contents not added: this browser would not put the list in here, so nothing was changed. Put the caret on an empty line and tap Contents again.");
+      return;
+    }
+    say(api, "Contents added: " + c + (fd.twins > 0 ? " " + fd.twins + " lists here look like an old contents list, so none was changed: delete the ones you do not want." : "") + n);
+  }
+  function hook(api) {
+    var page = api && api.page;
+    if (!page || !page.addEventListener) return;
+    page.addEventListener("click", function (e) {
+      var a = e.target, h, href, y, n;
+      while (a && a !== page && a.nodeName !== "A") a = a.parentNode;
+      if (!a || a === page) return;
+      href = a.getAttribute("href") || "";
+      if (href.charAt(0) !== "#" || href.length < 2) return;
+      for (n = a.parentNode; n && n !== page && !R.marked(n); n = n.parentNode) {}
+      if (!n || n === page) return;
+      h = document.getElementById(href.slice(1));
+      if (!h || h === page || !page.contains(h)) return;
+      e.preventDefault();
+      y = h.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop) - 130;
+      window.scrollTo(0, y < 0 ? 0 : y);
+      caretAt(h, false);
+    });
+  }
+  var T = L.writerTools = L.writerTools || [], at = -1, i;
+  for (i = 0; i < T.length; i++) if (T[i] && T[i].title === "Jump between headings") at = i + 1;
+  var entry = { id: "contents", label: "Contents", title: "Insert a contents list of the headings, or bring the one there up to date", run: run };
+  if (at < 0) T.push(entry); else T.splice(at, 0, entry);
+  (L.writerEditHooks = L.writerEditHooks || []).push(hook);
+})();
+// ===========================================================================
+// MODULE: WRITER_CONTENTS - END
+
 // ===========================================================================
 // ===========================================================================
 // MODULE: WRITER_HISTORY - START
@@ -8085,6 +8407,433 @@ Lantern.drawShapes = (function () {
 })();
 // ===========================================================================
 // MODULE: SLIDES_TIMER - END
+
+// MODULE: SLIDES_SORTER - START
+// Depends: CORE, SLIDES
+// Exports: NONE
+// About: the deck tool "Sorter" on slideDeckTools: every slide in a grid, to move, duplicate or delete.
+// Boundary: Adds the deck tool 'Sorter' to Lantern.slideDeckTools (the overlay #sl-sorter); exports nothing. By hand only: owes the Slides door.
+// By hand only: owes the Slides door (agent/DOORS.md). It touches only the order and number of doc.slides, with an
+// undo of its own (references to the slides, never copies) that lives while the sorter is open. No guide section.
+(function () {
+  if (!window.Lantern || !Lantern.el) return;
+  var shown = null;
+  var DT = window.Lantern.slideDeckTools = window.Lantern.slideDeckTools || [];
+  function plain(html) {
+    var t = "";
+    try { t = new DOMParser().parseFromString(String(html || ""), "text/html").body.textContent || ""; }
+    catch (e) { t = String(html || "").replace(/<[^>]*>/g, " "); }
+    t = t.replace(/\s+/g, " ").replace(/^ | $/g, "");
+    return t.length > 90 ? t.slice(0, 90) + "\u2026" : t;
+  }
+  DT.push({ label: "Sorter", title: "Slide sorter: every slide in a grid, to move, duplicate or delete", run: function (api) {
+    var el = Lantern.el, undo = [], at = api.index || 0;
+    if (shown && shown.parentNode) return;
+    var say = el("div", { id: "sl-sorter-say", role: "status", "aria-live": "polite",
+      text: "Tap a slide to open it. Undo works while the sorter is open." });
+    var grid = el("div", { id: "sl-sorter-grid",
+      style: "display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;" });
+    var ubtn = el("button", { id: "sl-sorter-undo", text: "Undo",
+      title: "Undo the last change made in the sorter (while it is open)", onclick: doUndo });
+    var ov = el("div", { id: "sl-sorter", "class": "guide-overlay", role: "dialog", "aria-label": "Slide sorter",
+      onclick: function (e) { if (e.target === ov) close(); } }, [
+      el("div", { "class": "guide-panel", style: "max-width:960px;" }, [
+        el("div", { "class": "guide-head" }, [
+          el("h2", { text: "Slide sorter \u2014 " + (api.doc.title || "Untitled deck") }),
+          ubtn,
+          el("button", { id: "sl-sorter-done", text: "Done", onclick: close })
+        ]),
+        el("div", { "class": "guide-body" }, [say, grid])
+      ])
+    ]);
+    function close() {
+      document.removeEventListener("keydown", onKey);
+      if (ov.parentNode) ov.parentNode.removeChild(ov);
+    }
+    function onKey(e) {
+      if (!ov.parentNode) { document.removeEventListener("keydown", onKey); return; }
+      if (e.key === "Escape") { close(); return; }
+      var t = e.target, tag = t && t.tagName ? t.tagName : "";
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "z" || e.key === "Z") &&
+          tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT" && !(t && t.isContentEditable)) {
+        e.preventDefault();
+        doUndo();
+      }
+    }
+    function said(s) { say.textContent = s; }
+    function show(i) { at = Math.max(0, Math.min(i, api.doc.slides.length - 1)); api.go(at); }
+    function push() { undo.push({ slides: api.doc.slides.slice(), at: at }); }
+    function changed(i, s) { api.save(); show(i); draw(); said(s); }
+    function doUndo() {
+      var u = undo.pop();
+      if (!u) return;
+      var S = api.doc.slides;
+      S.splice.apply(S, [0, S.length].concat(u.slides));
+      api.save();
+      show(u.at);
+      draw();
+      said("Undone.");
+    }
+    function move(i, d) {
+      var S = api.doc.slides, j = i + d, t;
+      if (j < 0 || j >= S.length) return;
+      push();
+      t = S[i]; S[i] = S[j]; S[j] = t;
+      changed(j, "Slide " + (i + 1) + " moved to " + (j + 1) + ".");
+    }
+    function dup(i) {
+      var S = api.doc.slides, was = at;
+      push();
+      S.splice(i + 1, 0, JSON.parse(JSON.stringify(S[i])));
+      if (Lantern.store && Lantern.store.ok && !Lantern.store.ok()) {
+        S.splice(i + 1, 1);
+        undo.pop();
+        api.save();
+        show(was);
+        draw();
+        said("There is no room to store a copy of this slide. Nothing was added.");
+        return;
+      }
+      changed(i + 1, "Slide " + (i + 1) + " duplicated as " + (i + 2) + ".");
+    }
+    function del(i) {
+      var S = api.doc.slides;
+      if (S.length < 2) { said("A deck needs at least one slide."); return; }
+      if (!Lantern.confirmDel("slide " + (i + 1))) return;
+      push();
+      S.splice(i, 1);
+      changed(i, "Slide " + (i + 1) + " deleted.");
+    }
+    function btn(txt, title, fn, dis, cls) {
+      var b = el("button", { text: txt, title: title, style: "min-height:40px;", onclick: fn });
+      if (cls) b.className = cls;
+      if (dis) b.disabled = true;
+      return b;
+    }
+    function draw() {
+      var S = api.doc.slides, th = api.doc.theme, i;
+      while (grid.firstChild) grid.removeChild(grid.firstChild);
+      ubtn.disabled = !undo.length;
+      for (i = 0; i < S.length; i++) (function (i) {
+        var s = S[i], head = (i + 1) + ". " + (s.h || ""), open;
+        var kids = [el("div", { "class": "sl-card-title", text: head })];
+        if (s.img) kids.push(el("img", { "class": "sl-card-img", src: s.img, alt: "",
+          style: "max-width:100%;max-height:60px;object-fit:contain;" }));
+        kids.push(el("div", { "class": "sl-card-text", text: plain(s.body) }));
+        if (s.notes) kids.push(el("span", { "class": "sl-card-notes", text: "Notes" }));
+        function go() { close(); api.go(i); }
+        open = el("div", { "class": "sl-card-open", tabindex: "0", role: "button",
+          "aria-label": "Open slide " + (i + 1) + ": " + (s.h || ""), onclick: go,
+          onkeydown: function (e) {
+            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); go(); }
+          } }, kids);
+        grid.appendChild(el("div", { "class": "sl-card", "data-index": String(i),
+          style: "background:" + ((th && th.bg) || "#0b0f14") + ";color:" + ((th && th.fg) || "#fff") +
+            ";border:1px solid #888;border-radius:8px;padding:8px;min-width:0;" }, [
+          open,
+          el("div", { "class": "sl-card-row", style: "display:flex;flex-wrap:wrap;gap:4px;" }, [
+            btn("\u2190", "Move earlier", function () { move(i, -1); }, i === 0),
+            btn("\u2192", "Move later", function () { move(i, 1); }, i === S.length - 1),
+            btn("Duplicate", "Duplicate this slide", function () { dup(i); }),
+            btn("Delete", "Delete this slide", function () { del(i); }, false, "danger")
+          ])
+        ]));
+      })(i);
+    }
+    draw();
+    shown = ov;
+    document.body.appendChild(ov);
+    document.addEventListener("keydown", onKey);
+  } });
+})();
+// MODULE: SLIDES_SORTER - END
+
+// MODULE: SLIDES_PRESENT_NOTES - START
+// Depends: CORE, SLIDES
+// Exports: NONE
+// Boundary: Adds a Lantern.slidePresentHooks entry: the notes strip #sp-notes and the bar button #sp-notes-btn (PRESENT_SPEC.md); exports nothing.
+// Speaker notes as a strip over Present (S or the Notes button). Off at the start of every show; nothing is stored.
+// Shown on this screen: on a shared or mirrored screen the audience sees them too. Notes are shown as text, never as HTML.
+// By hand only: owes the Slides door (agent/DOORS.md)
+(function () {
+  if (!window.Lantern || !Lantern.el) return;
+  var H = window.Lantern.slidePresentHooks = window.Lantern.slidePresentHooks || [];
+  var SP_BAR_CSS = "position:fixed;top:10px;left:12px;z-index:6;display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100% - 76px);";
+  var SP_BTN_CSS = "background:rgba(0,0,0,.35);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;min-height:40px;padding:0 12px;font-size:13px;margin:0;";
+  var STRIP_CSS = "position:fixed;left:8px;right:8px;bottom:34px;max-height:32vh;overflow:auto;z-index:4;background:rgba(0,0,0,.78);color:#fff;border-radius:8px;padding:10px 14px;font-size:18px;line-height:1.45;text-align:left;";
+  var show = null, on = false, cur = null, btn = null;
+  function spBar(el) {
+    var bar = el.querySelector("#sp-bar");
+    if (bar) return bar;
+    function stop(e) { e.stopPropagation(); }
+    bar = Lantern.el("div", { role: "toolbar", "aria-label": "Show tools", style: SP_BAR_CSS });
+    bar.id = "sp-bar";
+    bar.addEventListener("click", stop);
+    bar.addEventListener("touchstart", stop, { passive: true });
+    bar.addEventListener("touchend", stop);
+    el.appendChild(bar);
+    return bar;
+  }
+  function spAdd(bar, b, order) {
+    b.setAttribute("data-sp-order", String(order));
+    var kids = bar.children;
+    for (var i = 0; i < kids.length; i++) {
+      if (Number(kids[i].getAttribute("data-sp-order")) > order) { bar.insertBefore(b, kids[i]); return b; }
+    }
+    bar.appendChild(b);
+    return b;
+  }
+  function paintBtn() {
+    if (!btn) return;
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    btn.style.background = on ? "rgba(255,255,255,.3)" : "rgba(0,0,0,.35)";
+  }
+  function strip() {
+    if (!cur) return;
+    var old = cur.el.querySelector("#sp-notes");
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    if (!on) return;
+    var sl = cur.doc && cur.doc.slides && cur.doc.slides[cur.index];
+    var raw = sl && typeof sl.notes === "string" ? sl.notes : "";
+    var has = /\S/.test(raw);
+    function stop(e) { e.stopPropagation(); }
+    var box = Lantern.el("div", { role: "region", "aria-label": "Speaker notes", style: STRIP_CSS });
+    box.id = "sp-notes";
+    box.appendChild(Lantern.el("div", { "class": "sp-notes-head", style: "font-size:13px;color:#cbd5e1;margin-bottom:4px;", text: "Notes \u2014 slide " + (cur.index + 1) }));
+    box.appendChild(Lantern.el("div", { id: "sp-notes-text", style: has ? "white-space:pre-wrap;" : "white-space:pre-wrap;color:#cbd5e1;font-style:italic;", text: has ? raw : "No notes for this slide." }));
+    box.addEventListener("click", stop);
+    box.addEventListener("touchstart", stop, { passive: true });
+    box.addEventListener("touchend", stop);
+    cur.el.appendChild(box);
+  }
+  function toggle() { on = !on; paintBtn(); strip(); }
+  function listen(el) {
+    function onKey(e) {
+      if (!document.body || !document.body.contains(el)) { document.removeEventListener("keydown", onKey); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (String(e.key).toLowerCase() === "s") { toggle(); e.preventDefault(); }
+    }
+    document.addEventListener("keydown", onKey);
+  }
+  H.push(function (ctx) {
+    if (!ctx || !ctx.el) return;
+    if (ctx.el !== show) { show = ctx.el; on = false; listen(show); }
+    cur = ctx;
+    btn = Lantern.el("button", { id: "sp-notes-btn", "class": "sp-btn", type: "button", text: "Notes", title: "Speaker notes (S): shown on this screen, so on a shared or mirrored screen the audience sees them too", "aria-pressed": "false", style: SP_BTN_CSS });
+    btn.addEventListener("click", function (e) { e.stopPropagation(); toggle(); this.blur(); });
+    spAdd(spBar(ctx.el), btn, 10);
+    paintBtn();
+    strip();
+  });
+})();
+// MODULE: SLIDES_PRESENT_NOTES - END
+
+// MODULE: SLIDES_PRESENT_SCREEN - START
+// Depends: CORE, SLIDES
+// Exports: NONE
+// Boundary: Adds a Lantern.slidePresentHooks entry: #sp-blank, #sp-pointer and the bar buttons #sp-black-btn, #sp-white-btn, #sp-pointer-btn (PRESENT_SPEC.md); exports nothing.
+// By hand only: owes the Slides door (agent/DOORS.md). Black or white screen (B . W ,) and a pointer dot (L) in Present.
+(function () {
+  if (!window.Lantern || !Lantern.el) return;
+  var H = window.Lantern.slidePresentHooks = window.Lantern.slidePresentHooks || [];
+  var SP_BAR_CSS = "position:fixed;top:10px;left:12px;z-index:6;display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100% - 76px);";
+  var SP_BTN_CSS = "background:rgba(0,0,0,.35);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;min-height:40px;padding:0 12px;font-size:13px;margin:0;";
+  var ON_BG = "rgba(255,255,255,.3)";
+  var show = null, blank = null, pointerOn = false, lastIndex = -1;
+  var hasPtr = !!window.PointerEvent;
+  function spBar(el) {
+    var bar = el.querySelector("#sp-bar");
+    if (bar) return bar;
+    function stop(e) { e.stopPropagation(); }
+    bar = Lantern.el("div", { id: "sp-bar", role: "toolbar", "aria-label": "Show tools", style: SP_BAR_CSS });
+    bar.id = "sp-bar";
+    bar.addEventListener("click", stop);
+    bar.addEventListener("touchstart", stop, { passive: true });
+    bar.addEventListener("touchend", stop);
+    el.appendChild(bar);
+    return bar;
+  }
+  function spAdd(bar, btn, order) {
+    btn.setAttribute("data-sp-order", String(order));
+    var kids = bar.children;
+    for (var i = 0; i < kids.length; i++) {
+      if (Number(kids[i].getAttribute("data-sp-order")) > order) { bar.insertBefore(btn, kids[i]); return btn; }
+    }
+    bar.appendChild(btn);
+    return btn;
+  }
+  function stopAll(n) {
+    function stop(e) { e.stopPropagation(); }
+    n.addEventListener("click", stop);
+    n.addEventListener("touchstart", stop, { passive: true });
+    n.addEventListener("touchend", stop);
+  }
+  function setBtn(el, id, on) {
+    var b = el.querySelector("#" + id);
+    if (!b) return;
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.style.background = on ? ON_BG : "rgba(0,0,0,.35)";
+  }
+  function pointerLayer() {
+    var layer = Lantern.el("div", { id: "sp-pointer", "aria-hidden": "true", style: "position:fixed;inset:0;z-index:1;background:transparent;touch-action:none;cursor:crosshair;" });
+    var dot = Lantern.el("div", { id: "sp-pointer-dot", style: "position:fixed;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;background:#ef4444;box-shadow:0 0 0 3px rgba(255,255,255,.75),0 0 14px #ef4444;pointer-events:none;display:none;" });
+    var held = false;
+    function put(e) { dot.style.left = e.clientX + "px"; dot.style.top = e.clientY + "px"; }
+    function lift() { held = false; dot.style.display = "none"; }
+    layer.appendChild(dot);
+    stopAll(layer);
+    layer.addEventListener("pointerdown", function (e) {
+      held = true;
+      try { if (layer.setPointerCapture) layer.setPointerCapture(e.pointerId); } catch (x) { }
+      put(e);
+      dot.style.display = "block";
+    });
+    layer.addEventListener("pointermove", function (e) { if (held) put(e); });
+    layer.addEventListener("pointerup", lift);
+    layer.addEventListener("pointercancel", lift);
+    return layer;
+  }
+  function blankLayer(el) {
+    var white = blank === "white";
+    var b = Lantern.el("div", { id: "sp-blank", role: "button", "aria-label": white ? "White screen: tap or press W to come back" : "Black screen: tap or press B to come back", "data-sp-blank": blank, style: "position:fixed;inset:0;z-index:7;background:" + (white ? "#fff" : "#000") + ";cursor:none;" });
+    stopAll(b);
+    b.addEventListener("click", function () { blank = null; render(el); });
+    return b;
+  }
+  function render(el) {
+    var old = el.querySelectorAll("#sp-pointer, #sp-blank");
+    for (var i = 0; i < old.length; i++) old[i].parentNode.removeChild(old[i]);
+    if (pointerOn) el.appendChild(pointerLayer());
+    if (blank) el.appendChild(blankLayer(el));
+    setBtn(el, "sp-black-btn", blank === "black");
+    setBtn(el, "sp-white-btn", blank === "white");
+    setBtn(el, "sp-pointer-btn", pointerOn);
+  }
+  function toggleBlank(el, kind) { blank = blank === kind ? null : kind; render(el); }
+  function togglePointer(el) { if (!hasPtr) return; pointerOn = !pointerOn; render(el); }
+  function makeKeys(el) {
+    function onKey(e) {
+      if (!document.documentElement.contains(el)) { document.removeEventListener("keydown", onKey); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      var k = String(e.key).toLowerCase();
+      if (k === "b" || k === ".") toggleBlank(el, "black");
+      else if (k === "w" || k === ",") toggleBlank(el, "white");
+      else if (k === "l" && hasPtr) togglePointer(el);
+      else return;
+      e.preventDefault();
+    }
+    document.addEventListener("keydown", onKey);
+  }
+  function button(id, text, title, order, bar, run, el) {
+    var b = Lantern.el("button", { id: id, "class": "sp-btn", type: "button", text: text, title: title, "aria-pressed": "false", style: SP_BTN_CSS });
+    b.addEventListener("click", function (e) { e.stopPropagation(); run(el); this.blur(); });
+    spAdd(bar, b, order);
+  }
+  H.push(function (ctx) {
+    var el = ctx && ctx.el;
+    if (!el) return;
+    if (el !== show) {
+      show = el; blank = null; pointerOn = false; lastIndex = ctx.index;
+      makeKeys(el);
+    } else if (ctx.index !== lastIndex) {
+      blank = null; lastIndex = ctx.index;
+    }
+    var bar = spBar(el);
+    button("sp-black-btn", "Black", "Black screen (B): tap the screen or press B to come back", 20, bar, function (x) { toggleBlank(x, "black"); }, el);
+    button("sp-white-btn", "White", "White screen (W): tap the screen or press W to come back", 30, bar, function (x) { toggleBlank(x, "white"); }, el);
+    if (hasPtr) button("sp-pointer-btn", "Pointer", "Pointer (L): hold the mouse button or a finger on the slide to show a red dot; while it is on, a tap does not change the slide", 40, bar, togglePointer, el);
+    render(el);
+  });
+})();
+// MODULE: SLIDES_PRESENT_SCREEN - END
+
+// MODULE: SLIDES_PRESENT_PROGRESS - START
+// Depends: CORE, SLIDES
+// Exports: NONE
+// Boundary: Adds a Lantern.slidePresentHooks entry: #sp-progress and the bar button #sp-progress-btn; the device's choice in Lantern.store 'slides.progress' (PRESENT_SPEC.md); exports nothing.
+// By hand only: owes the Slides door (agent/DOORS.md)
+// A thin bar at the bottom of the show: how far through the deck. G or the
+// button toggles it; the choice is kept on this device (never on the deck).
+(function () {
+  if (!window.Lantern || !Lantern.el) return;
+  var H = window.Lantern.slidePresentHooks = window.Lantern.slidePresentHooks || [];
+  var SP_BAR_CSS = "position:fixed;top:10px;left:12px;z-index:6;display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100% - 76px);";
+  var SP_BTN_CSS = "background:rgba(0,0,0,.35);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;min-height:40px;padding:0 12px;font-size:13px;margin:0;";
+  var show = null, cur = null, on = false, key = null;
+  function spBar(el) {
+    var bar = el.querySelector("#sp-bar");
+    if (bar) return bar;
+    function stop(e) { e.stopPropagation(); }
+    bar = Lantern.el("div", { role: "toolbar", "aria-label": "Show tools", style: SP_BAR_CSS });
+    bar.setAttribute("id", "sp-bar");
+    bar.addEventListener("click", stop);
+    bar.addEventListener("touchstart", stop, { passive: true });
+    bar.addEventListener("touchend", stop);
+    el.appendChild(bar);
+    return bar;
+  }
+  function spAdd(bar, btn, order) {
+    btn.setAttribute("data-sp-order", String(order));
+    var kids = bar.children;
+    for (var i = 0; i < kids.length; i++) {
+      if (Number(kids[i].getAttribute("data-sp-order")) > order) { bar.insertBefore(btn, kids[i]); return btn; }
+    }
+    bar.appendChild(btn);
+    return btn;
+  }
+  function draw() {
+    var el = cur.el, old = el.querySelector("#sp-progress"), b = el.querySelector("#sp-progress-btn");
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    if (b) {
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.style.background = on ? "rgba(255,255,255,.3)" : "rgba(0,0,0,.35)";
+    }
+    if (!on) return;
+    var n = Number(cur.count) || 1, i = Number(cur.index) || 0;
+    var th = cur.doc && cur.doc.theme;
+    var acc = (th && th.accent) ? th.accent : "var(--accent)";
+    var fill = Lantern.el("div", {
+      style: "height:100%;width:" + ((i + 1) / n * 100) + "%;background:" + acc + ";" });
+    var bar = Lantern.el("div", { role: "progressbar", "aria-valuemin": "1",
+      "aria-valuemax": String(n), "aria-valuenow": String(i + 1), "aria-label": "Slide " + (i + 1) + " of " + n,
+      style: "position:fixed;left:0;right:0;bottom:0;height:4px;z-index:3;background:rgba(255,255,255,.18);pointer-events:none;" });
+    bar.setAttribute("id", "sp-progress");
+    fill.setAttribute("id", "sp-progress-fill");
+    bar.appendChild(fill);
+    el.appendChild(bar);
+  }
+  function toggle() {
+    on = !on;
+    try { Lantern.store.set("slides.progress", on); } catch (e) {}
+    if (cur) draw();
+  }
+  function listen(el) {
+    if (key) document.removeEventListener("keydown", key);
+    key = function (e) {
+      if (!el.parentNode) { document.removeEventListener("keydown", key); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (String(e.key).toLowerCase() === "g") { toggle(); e.preventDefault(); }
+    };
+    document.addEventListener("keydown", key);
+  }
+  H.push(function (ctx) {
+    if (ctx.el !== show) {
+      show = ctx.el;
+      on = false;
+      try { on = Lantern.store.get("slides.progress", false) === true; } catch (e) { on = false; }
+      listen(show);
+    }
+    cur = ctx;
+    var btn = Lantern.el("button", { "class": "sp-btn", type: "button",
+      text: "Progress", title: "Progress bar (G): how far through the deck; remembered on this device",
+      "aria-pressed": "false", style: SP_BTN_CSS });
+    btn.setAttribute("id", "sp-progress-btn");
+    btn.addEventListener("click", function (e) { e.stopPropagation(); toggle(); this.blur(); });
+    spAdd(spBar(ctx.el), btn, 50);
+    draw();
+  });
+})();
+// MODULE: SLIDES_PRESENT_PROGRESS - END
 // ===========================================================================
 // ===========================================================================
 // MODULE: SLIDES_EXPORT - START
@@ -96310,6 +97059,106 @@ Lantern.RFB = (function () {
     compose: "={stored}/({people}*{each})", out: "the days it lasts", index: false });
 })();
 // MODULE: AI_SUPPLY_DAYS - END
+
+// MODULE: AI_DOZENS - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.aiDozens = {parse(question) -> null or {values: {price, dozens} (numbers), expected: number}}; pushes the card dozen-cost (shelf '2.1', index false) onto Lantern.assistCards, offered only where parse is not null, and where parse fits keeps total-cost from being offered (its when wrapped in place, as AI_ENERGY_COST does). Touches no other card, check, hint, reader or module.
+// (order h1, 2026-12-19) What some dozens of one thing cost, from the price of one. Seen: egg-dozens failed every 0.8B
+// run of 1.24.58 to 1.24.62 with '= 36' (total-cost ={price}*{qty}, the one card shown, filled with 12 and 3) and the
+// 2B short prompt on all five with '=12*12'. The dozen line of 1.24.60 read free words; its two reviews found 46 and
+// 108 wrong. This one reads the WHOLE question as a closed grammar: every word is one listed below, every number is
+// one of the card's two blanks, nothing is left over; anything else gets no card and the cards as before (rule 7).
+// Left out on purpose: pound, pounds, pence, penny (unit-convert reads pounds as a mass), 'are' and 'is' as a price
+// verb (a weight), one dozen (AI_CHECKS questions a times one), a price per dozen, half or a baker's dozen.
+(function () {
+  "use strict";
+  var L = window.Lantern;
+  if (!L || L.aiDozens) return;
+  var N = "(\\d+(?:\\.\\d+)?)";
+  // a plural and its one (eggs -> egg)
+  var ITEMS = { eggs: "egg", loaves: "loaf", rolls: "roll", buns: "bun", oranges: "orange", mangoes: "mango",
+    lemons: "lemon", apples: "apple", bananas: "banana", avocados: "avocado", pineapples: "pineapple",
+    coconuts: "coconut", pencils: "pencil", pens: "pen", notebooks: "notebook", envelopes: "envelope",
+    candles: "candle", nails: "nail", bolts: "bolt", screws: "screw", needles: "needle", buttons: "button",
+    bottles: "bottle", bricks: "brick", tiles: "tile", seedlings: "seedling", chicks: "chick", biscuits: "biscuit",
+    cookies: "cookie", doughnuts: "doughnut", tickets: "ticket" };
+  // the stuff an item may be 'of', by its one
+  var OFS = { loaf: { bread: 1 }, bottle: { water: 1, milk: 1, oil: 1, juice: 1 } };
+  // a currency word and its currency
+  var CUR = { dollar: "dollar", dollars: "dollar", cent: "cent", cents: "cent", euro: "euro", euros: "euro",
+    shilling: "shilling", shillings: "shilling", rupee: "rupee", rupees: "rupee", naira: "naira", cedi: "cedi",
+    cedis: "cedi", peso: "peso", pesos: "peso", kwacha: "kwacha", rand: "rand", franc: "franc", francs: "franc",
+    birr: "birr", yen: "yen", yuan: "yuan", dinar: "dinar", dinars: "dinar", dirham: "dirham", dirhams: "dirham",
+    taka: "taka" };
+  var ONES = [], k;
+  for (k in ITEMS) ONES.push(ITEMS[k]);
+  var PL = "(" + Object.keys(ITEMS).join("|") + ")", SG = "(" + ONES.join("|") + ")";
+  var OF = "(?: of (bread|water|milk|oil|juice))?";
+  var CW = "(" + Object.keys(CUR).join("|") + ")";
+  var P1 = new RegExp("^" + PL + OF + " (?:cost|sell for|sell at) " + N + " " + CW + " (?:each|apiece)$");
+  var P2 = new RegExp("^(?:a|an|one|each) " + SG + OF + " (?:costs|sells for|sells at) " + N + " " + CW + "$");
+  var Q = N + " dozen(?: " + PL + OF + ")?", IN = "(?:, in " + CW + ")?$";
+  var A1 = new RegExp("^(?:how much|what) (?:do|will|would) " + Q + " cost" + IN);
+  var A2 = new RegExp("^(?:what is the (?:price|cost) of |how much for |(?:how much|what) (?:do|will|would) i pay for )" + Q + IN);
+  function norm(q) { return String(q || "").toLowerCase().replace(/\s+/g, " ").replace(/^ | $/g, "").replace(/[?.!]$/, ""); }
+  // a number read two ways gets no card: a leading zero (013), a point and four or more digits (0.0250), one to
+  // three digits, a point and three digits (1.600, a thousands mark in much of the world), over 15 significant digits
+  function odd(s) {
+    return /^0\d/.test(s) || /\.\d{4}/.test(s) || /^\d{1,3}\.\d{3}$/.test(s) || s.replace(".", "").replace(/^0+/, "").length > 15;
+  }
+  // parse(question) -> {values: {price, dozens}, expected} or null
+  function parse(q) {
+    var parts = norm(q).split(". "), m, a, one, pof, pc;
+    if (parts.length !== 2) return null;
+    if ((m = P1.exec(parts[0]))) { one = ITEMS[m[1]]; }
+    else if ((m = P2.exec(parts[0]))) { one = m[1]; }
+    else return null;
+    pof = m[2]; var ps = m[3]; pc = CUR[m[4]];
+    if (!one || !pc) return null;
+    if (pof && !(OFS[one] && OFS[one][pof])) return null;
+    if (!(a = A1.exec(parts[1]) || A2.exec(parts[1]))) return null;
+    var ds = a[1];
+    if (a[2] && ITEMS[a[2]] !== one) return null;
+    if (a[3]) {
+      if (!(OFS[one] && OFS[one][a[3]])) return null;
+      if (pof && pof !== a[3]) return null;
+      if (!pof && one !== "loaf") return null;
+    }
+    if (a[4] && CUR[a[4]] !== pc) return null;
+    if (odd(ps) || odd(ds)) return null;
+    var price = +ps, dozens = +ds;
+    if (!(price > 0) || !isFinite(price)) return null;
+    if (dozens !== Math.floor(dozens) || dozens < 2 || dozens > 10000) return null;
+    var ex = price * dozens * 12;
+    if (!isFinite(ex)) return null;
+    return { values: { price: price, dozens: dozens }, expected: ex };
+  }
+  function reads(q) { var p = null; try { p = parse(q); } catch (e) { p = null; } return !!p; }
+  L.aiDozens = { parse: parse };
+  var cards = L.assistCards;
+  if (!cards || typeof cards.push !== "function") return;
+  if (cards.some(function (x) { return x && x.id === "dozen-cost"; })) return;
+  cards.push({ id: "dozen-cost",
+      ask: "What do some dozens of one thing cost, from the price of one and the number of dozens?",
+      kw: ["dozen"],
+      when: function (q) { return reads(q); },
+      pre: "A dozen is twelve. The cost is the price of one times twelve times the dozens.",
+      slots: [{ k: "price", label: "Price of one", unit: "" }, { k: "dozens", label: "Dozens", unit: "" }],
+      compose: "={price}*{dozens}*12", out: "the cost, in the currency of the price", shelf: "2.1", index: false });
+  // total-cost (AI_RECIPES) is not offered where the grammar reads: its when wrapped in place, the same object
+  cards.forEach(function (c) {
+    if (!c || c.id !== "total-cost") return;
+    var old = c.when;
+    if (typeof old !== "function" && !(old && typeof old.test === "function")) return;
+    c.when = function (q) {
+      if (reads(q)) return false;
+      return typeof old === "function" ? old(q) : old.test(q);
+    };
+  });
+})();
+// MODULE: AI_DOZENS - END
+
 
 // ===========================================================================
 // ===========================================================================

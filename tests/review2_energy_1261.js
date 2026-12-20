@@ -52,7 +52,22 @@ setTimeout(function () {
     var o = { ids: ids, ms: r.ms, parseMs: r.parseMs, card: null, line: "", value: null, verdict: "" };
     if (ids.some(function (x) { return /^THROW/.test(x); }) || (r.route && r.route.THROW) || r.parseThrow) { thrown.push(c.id); o.verdict = "THROW"; }
     // slow: the module's own reading over 50 ms, or the cards and route over 50 ms where 1.24.60 took under 25
-    if (r.parseMs > 50 || (r.ms > 50 && c.base && c.base.ms < 25)) slow.push([c.id, r.ms + " (parse " + r.parseMs + ")", c.base && c.base.ms]);
+    // (2026-12-20, the lead, 1.24.63) A reading over the line is timed again, up to four times, and the quickest
+    // counts: in the whole npm test of 1.24.63 P-718 to P-720 were called slow at 50 to 76 ms, and the same inputs on
+    // 1.24.62's own page took 44 to 73 ms on the same 2-processor machine a minute later (it passed there twice and
+    // here once in three). One timing on a loaded machine is not a finding; an input slow five times running is.
+    var isSlow = function (x) { return x.parseMs > 50 || (x.ms > 50 && c.base && c.base.ms < 25); };
+    var rs = r, again = 0;
+    while (isSlow(rs) && again < 4) { var r2 = timed(L, c.q); again++; if (!isSlow(r2) || r2.ms < rs.ms) rs = r2; }
+    // ... and what is still over the line is held against THIS machine: the same input on the page with the module
+    // cut out (wd), the quicker of three. The line of 50 ms against a recorded 25 was a doubling measured on the
+    // reviewer's machine; on a slower one both pages pass 50 ms. Slow means the module's own reading over 50 ms, or
+    // the page with the module over 50 ms and more than twice the page without it, here.
+    if (isSlow(rs) && rs.parseMs <= 50) {
+      var bd = timed(LD, c.q).ms; for (var bi = 0; bi < 2; bi++) bd = Math.min(bd, timed(LD, c.q).ms);
+      if (rs.ms <= 2 * bd) rs = null;
+    }
+    if (rs && isSlow(rs)) slow.push([c.id, rs.ms + " (parse " + rs.parseMs + ")", c.base && c.base.ms]);
     if (en.length) {
       shown++;
       var p = null; try { p = L.aiEnergyCost.parse(c.q); } catch (e) { p = null; }
