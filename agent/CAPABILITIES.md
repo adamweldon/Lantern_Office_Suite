@@ -19,6 +19,14 @@ chat "send me the capability list").
 One line each: the date, the version, the tile, what a person can do now, and
 how the AI reaches it ("by hand only" when it cannot yet).
 
+- 2026-12-20, 1.24.64, every tile that shows a number: a whole number is shown as its digits (1000000001, not 1000000000.9999999) and an amount from 100,000 up without float dust (426922.34). The AI's answers show the same.
+- 2026-12-20, 1.24.64, Sheets and Chat: FLOOR and CEILING right for large numbers; ROUND, ROUNDUP, ROUNDDOWN and TRUNC of very large numbers; COMBIN wherever the count can be held (COMBIN(2000,1999) is 2000); IFERROR catches SQRT(-1) and an overflow; in a sheet IF and IFERROR answer cell by cell over a range (=SUM(IFERROR(A1:A3,0))). The AI reaches them as functions.
+- 2026-12-20, 1.24.64, Invoice: each line rounded once to the cent on the digits as typed (1 x 1.005 is 1.01), the total the sum of the lines shown, the printout with every counted line and the price as entered. By hand only.
+- 2026-12-20, 1.24.64, Physics (relativity card): kinetic energy right at everyday speeds (a 1,200 kg car at 25 m/s is 375,000 J), and the speed or mass solved back from it. By hand; the AI has RELKE, which was already right.
+- 2026-12-20, 1.24.64, Astronomy and Geography: sunrise and sunset never show ":60"; a map scale answers in cm, m or km; the distance between opposite points near a pole; a latitude beyond 90 refused. By hand only.
+- 2026-12-20, 1.24.64, Community (meeting card): a third and two thirds of the members in whole numbers (a third of 3 is 1), and more present than members is said. By hand only.
+- 2026-12-20, 1.24.64, Mind (test-result card): with no positive results it says so and gives no percentage. By hand only.
+- 2026-12-20, 1.24.64, Engineering (resistor card): an entry it cannot read whole ("4.7k") is named and no figure given, where it was read as 4.7 ohms. By hand only.
 - 2026-12-19, 1.24.63, Chat and Assist (the AI's recipe cards): a question that gives the price of one thing and asks what some dozens of it cost is given the dozen-cost card with its own numbers, so a small model has the line to copy. Only when every word of the question is read and nothing is left over; otherwise as before. The AI reaches it by itself (the card comes with the question).
 - 2026-12-19, 1.24.63, Writer: a contents list made from the document's headings (the Contents button), each line a link that jumps to its heading; pressed again it is brought up to date. A list you typed your own words into is left alone and you are told which line. By hand only (owes the Writer door).
 - 2026-12-19, 1.24.63, Slides: a slide sorter: every slide in a grid, to move earlier or later, duplicate or delete, with Undo while it is open. By hand only (owes the Slides door).

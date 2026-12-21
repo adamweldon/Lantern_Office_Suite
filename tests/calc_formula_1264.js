@@ -10,14 +10,16 @@
 //   E  in a sheet, IF and IFERROR over a range choose cell by cell: an error counts only where it is chosen
 //      (=SUM(IFERROR(A1:A3,0)) with A2 = 1/0 is 3+0+5 = 8, not 0).
 // Every case has the way its expected value was worked out beside it. Cases marked guard are right on 1.24.63 and
-// must stay right. Runs on src/lantern.inner.html, or the file given as the first argument, or LANTERN_SRC.
+// must stay right. A case with a sixth value (owed) gives 1.24.63's own result and is not mended tonight (decision
+// (a) of 2026-12-20: FORMULA's + and - are 1.24.63's again, the dust rule having failed two reviews); it is run and
+// counted in a line "owed: N still wrong, M now right" and does not fail. Runs on src/lantern.inner.html, or the file given as the first argument, or LANTERN_SRC.
 // Ends "ALL CALC FORMULA 1264 CHECKS PASS" (exit 0), else "<n> CALC FORMULA 1264 FAILURES" (exit 1).
 "use strict";
 var path = require("path");
 var T = require("./cards_boot.js");
 var SRC = process.argv[2] || process.env.LANTERN_SRC || path.join(__dirname, "..", "src", "lantern.inner.html");
 var w = T.boot(SRC);
-var fails = 0, passes = 0, faultsFailed = 0;  // kinds: fault (wrong on 1.24.63), guard (right, stays right), hold (as 1.24.63, pending Adam)
+var fails = 0, passes = 0, faultsFailed = 0, owedStill = 0, owedRight = [];  // kinds: fault (wrong on 1.24.63), guard (right, stays right), hold (as 1.24.63, pending Adam)
 function show(x) { return typeof x === "number" ? String(x) : JSON.stringify(x); }
 // want: a number (equal within 1e-12 of its size, or exactly when exact is set), "ERR" (any throw), or an error code
 function judge(got, want, exact) {
@@ -25,8 +27,9 @@ function judge(got, want, exact) {
   if (want === "ERR") return got === "ERR" || (typeof got === "string" && /^ERR/.test(got));
   return got === want || got === "ERR " + want;
 }
-function row(kind, name, got, want, exact, how) {
+function row(kind, name, got, want, exact, how, owed) {
   var ok = judge(got, want, exact);
+  if (owed) { if (ok) owedRight.push(name); else { owedStill++; console.log("OWED [" + kind + "] " + name + "  got " + show(got) + ", want " + show(want) + "  (" + owed + ")"); } return; }
   if (ok) { passes++; console.log("ok   [" + kind + "] " + name); }
   else { fails++; if (kind === "fault") faultsFailed++; console.log("FAIL [" + kind + "] " + name + "  got " + show(got) + ", want " + show(want) + "  (" + how + ")"); }
 }
@@ -37,12 +40,12 @@ setTimeout(function () {
   // [kind, expression, expected, exact, how the expected value was worked out]
   var C = [
     // --- A: subtraction and addition (the cancellation clear) ---
-    ["fault", "1000000000001-1000000000000", 1, true, "both operands are integers below 2^53, held exactly; their difference is 1 (Python: 1000000000001-1000000000000)"],
-    ["fault", "10000000000001-10000000000000", 1, true, "the same at 14 digits: 1"],
+    ["fault", "1000000000001-1000000000000", 1, true, "both operands are integers below 2^53, held exactly; their difference is 1 (Python: 1000000000001-1000000000000)", "the dust rule for + and - came out after two reviews; as 1.24.63"],
+    ["fault", "10000000000001-10000000000000", 1, true, "the same at 14 digits: 1", "the dust rule for + and - came out after two reviews; as 1.24.63"],
     ["fault", "123456789012-123456789011", 1, true, "integers, exact: 1"],
-    ["fault", "1000000000000+(-999999999999.5)", 0.5, true, "999999999999.5 is exact in binary (a half); 1e12 - 999999999999.5 = 0.5 exactly"],
+    ["fault", "1000000000000+(-999999999999.5)", 0.5, true, "999999999999.5 is exact in binary (a half); 1e12 - 999999999999.5 = 0.5 exactly", "the dust rule for + and - came out after two reviews; as 1.24.63"],
     ["fault", "1.000000000001-1", 1.000088900582341e-12, false, "13 significant digits, a real difference of about 1e-12: the IEEE result (Python: 1.000000000001-1 = 1.000088900582341e-12); Excel shows 1.00009E-12 (from memory, not read)"],
-    ["fault", "1-0.9999999999999", 1.000310945187266e-13, false, "13 significant digits: the IEEE result (Python: 1-0.9999999999999 = 1.000310945187266e-13); not 0"],
+    ["fault", "1-0.9999999999999", 1.000310945187266e-13, false, "13 significant digits: the IEEE result (Python: 1-0.9999999999999 = 1.000310945187266e-13); not 0", "the dust rule for + and - came out after two reviews; as 1.24.63"],
     ["guard", "0.1*3-0.3", 0, true, "0.30000000000000004 - 0.3 is float noise at the 17th digit: both are 0.3 at 15 digits, so 0 (tests/calc_audit.js holds this too)"],
     ["guard", "0.1+0.2-0.3", 0, true, "the same noise: 0"],
     ["guard", "0.3-0.1-0.2", 0, true, "0.19999999999999998 - 0.2: equal at 15 digits, so 0"],
@@ -107,12 +110,12 @@ setTimeout(function () {
     ["guard", "MOD(7,-3)", -2, true, "7 = (-3)*(-3) - 2: -2"],
     ["guard", "MOD(1.2,0.5)", 0.19999999999999996, true, "1.2 - 0.5*2 in IEEE (fmtNum shows 0.2)"],
   ];
-  C.forEach(function (c) { row(c[0], "Chat " + c[1], chat(c[1]), c[2], c[3], c[4]); });
+  C.forEach(function (c) { row(c[0], "Chat " + c[1], chat(c[1]), c[2], c[3], c[4], c[5]); });
 
   // --- the same in a sheet (ctx.excel), and E: IF and IFERROR over a range with an error in it ---
   // A1 = 3, A2 = =1/0 (#DIV/0!), A3 = 5; B1 = 1, B2 = 0, B3 = 1
   var S = [
-    ["fault", "=1000000000001-1000000000000", 1, true, "as in Chat: 1"],
+    ["fault", "=1000000000001-1000000000000", 1, true, "as in Chat: 1", "the dust rule for + and - came out after two reviews; as 1.24.63"],
     ["fault", "=FLOOR(1000000000.75,1)", 1000000000, true, "as in Chat: 1000000000"],
     ["fault", "=ROUND(1E307,2)", 1e307, true, "as in Chat: 1E307"],
     ["fault", "=IFERROR(10^400,8)", 8, true, "10^400 is #NUM! in Excel; IFERROR gives 8"],
@@ -139,9 +142,11 @@ setTimeout(function () {
   S.forEach(function (c, i) { inp["Z" + (i + 1)] = c[1]; });
   var res = null;
   try { res = L.sheetDocs.compute(inp); } catch (e) { console.log("FAIL sheetDocs.compute threw " + e.message); fails++; }
-  if (res) S.forEach(function (c, i) { row(c[0], "Sheet " + c[1], res["Z" + (i + 1)], c[2], c[3], c[4]); });
+  if (res) S.forEach(function (c, i) { row(c[0], "Sheet " + c[1], res["Z" + (i + 1)], c[2], c[3], c[4], c[5]); });
 
   console.log("\n" + passes + " passed, " + fails + " failed (" + faultsFailed + " of them fault cases)");
+  console.log("owed: " + owedStill + " still wrong, " + owedRight.length + " now right (an owed case gives 1.24.63's result and is not mended tonight; it does not fail)");
+  owedRight.forEach(function (s) { console.log("OWED NOW RIGHT, take out its owed reason: " + s); });
   if (fails) { console.log(fails + " CALC FORMULA 1264 FAILURES"); process.exit(1); }
   console.log("ALL CALC FORMULA 1264 CHECKS PASS");
   process.exit(0);

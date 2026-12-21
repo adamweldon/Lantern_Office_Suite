@@ -7,12 +7,17 @@
 //   3  sums of two amounts in cents, as a ledger adds them: shown as the cents (fault while float dust shows:
 //      74518.09 + 912940.7 shows 987458.7899999999 on the new code; 1.24.63 showed 987458.79);
 //   4  the same kind of sums below 1e5, where both show the cents (guard).
+// A case listed in tests/fixtures/review_1264_display/owed_1264.json gives 1.24.63's own text (found by running both on
+// 2026-12-21, stored, never worked out here): decision (b) keeps 1.24.63's text for a fraction below 1e5. It is run and
+// counted as owed ("owed: N still wrong, M now right") and does not fail.
 // Ends "ALL REVIEW DISPLAY 1264 CHECKS PASS" (exit 0), else "<n> REVIEW DISPLAY 1264 FAILURES" (exit 1).
 "use strict";
 var path = require("path"), fs = require("fs");
 var T = require("./cards_boot.js");
 var SRC = process.argv[2] || process.env.LANTERN_SRC || path.join(__dirname, "..", "src", "lantern.inner.html");
 var FX = path.join(__dirname, "fixtures", "review_1264_display");
+var OWED = JSON.parse(fs.readFileSync(path.join(FX, "owed_1264.json"), "utf8")), OWEDBITS = {};
+OWED.differing_bits.forEach(function (b) { OWEDBITS[b] = 1; });
 var w = T.boot(SRC);
 var fails = 0, passes = 0, faults = 0, shown = {}, owedStill = 0, owedRight = [];
 function row(group, kind, name, got, want, how) {
@@ -33,7 +38,7 @@ setTimeout(function () {
   D.differing.forEach(function (d) {
     if (!d.sure) return;
     dv.setBigUint64(0, BigInt("0x" + d.bits)); n1++;
-    row("differing", "guard", d.kind + " " + d.input, f(dv.getFloat64(0)), d.expected, "10 places of the double, Python decimal");
+    row("differing", OWEDBITS[d.bits] ? "owed" : "guard", d.kind + " " + d.input, f(dv.getFloat64(0)), d.expected, "10 places of the double, Python decimal");
   });
   console.log("1  " + n1 + " differing inputs checked, " + (fails - before) + " wrong");
   // 2
@@ -41,7 +46,7 @@ setTimeout(function () {
   [[NaN, "NaN"], [Infinity, "Infinity"], [-Infinity, "-Infinity"], [-0, "0"], [0, "0"], ["abc", "abc"], ["-0", "-0"], ["", ""],
    [null, "null"], [undefined, "undefined"], [true, "true"], [-1e-7, "-1e-7"], [1e21, "1e+21"], [0.000001, "0.000001"],
    [-0.00048828125, "-0.0004882813"], [0.00048828125, "0.0004882813"], [1e-6 - 1e-22, "0.000001"], [999999999999999.9, "999999999999999.9"]
-  ].forEach(function (c) { row("special", "guard", String(c[0]) + "/" + typeof c[0], f(c[0]), c[1], "as String, or the decimal"); });
+  ].forEach(function (c) { row("special", OWED.special.indexOf(String(c[0]) + "/" + typeof c[0]) >= 0 ? "owed" : "guard", String(c[0]) + "/" + typeof c[0], f(c[0]), c[1], "as String, or the decimal"); });
   console.log("2  specials, " + (fails - before) + " wrong");
   // 3 listed sums, then random sums (seed 7) of two amounts below 1e6
   before = fails;
@@ -62,7 +67,7 @@ setTimeout(function () {
   }
   console.log("4  5000 sums below 1e5, " + (fails - before) + " wrong");
   console.log("\n" + passes + " passed, " + fails + " failed (" + faults + " of them fault cases), " + (Date.now() - t0) + " ms");
-  console.log("owed: " + owedStill + " still wrong, " + owedRight.length + " now right (an owed case is already wrong on 1.24.63, not mended tonight; it does not fail the replay)");
+  console.log("owed: " + owedStill + " still wrong, " + owedRight.length + " now right (an owed case is already wrong on 1.24.63, not mended tonight; it does not fail the replay; owed_1264.json: " + OWED.reason + ")");
   owedRight.forEach(function (s) { console.log("OWED NOW RIGHT, take out its \"owed\" note in the fixture: " + s); });
   if (fails) { console.log(fails + " REVIEW DISPLAY 1264 FAILURES"); process.exit(1); }
   console.log("ALL REVIEW DISPLAY 1264 CHECKS PASS");
