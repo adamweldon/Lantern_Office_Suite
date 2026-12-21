@@ -20,6 +20,8 @@
 // contents job of 2026-12-19 the contents list is in, its fact recorded always).
 // Facts recorded are stable ones (names, counts, booleans); timings never.
 // slides_tools (1.24.63: the slide sorter, and the notes strip, black and white screen, pointer and progress bar in Present).
+// calc_fixes (1.24.64: the calculation fixes of 1.25.0 as reviewed orders: fmtNum, FORMULA, SHEET_FN_CORE, relativistic KE,
+// sunrise clock, map scale, invoice cents, quorum, resistor entries; agent/orders/2026-12-20-calc).
 (async () => {
   const L = window.Lantern, out = { __fail: [] };
   const last = !window.__foreman || window.__foreman.wave >= window.__foreman.waves;
@@ -609,6 +611,91 @@
     held(r.pointer === true, 'L twice: ' + JSON.stringify(r.pointer));
     held(r.progress === 'Slide 1 of 3', 'G twice: ' + JSON.stringify(r.progress));
     held(r.step === 'B' && r.ended === true, 'Present after them: the right arrow and Escape: ' + JSON.stringify([r.step, r.ended]));
+    return r;
+  });
+  // (1.24.64) calc_fixes: the calculation fixes of 1.25.0 brought in as reviewed orders (agent/orders/2026-12-20-calc,
+  // orders c1 f1 s1 p1 k1 m1 t1; tests/calc_*_1264.js). One small value or short string per order, each worked out
+  // apart from Lantern (PLAN.md): display (c1, CORE), formula (f1, FORMULA), sheetfn (s1, SHEET_FN_CORE), relke (p1,
+  // PHYSICS_REL), sky and map (k1, SKY and EARTH), invoice (m1, INVOICE), quorum and ohms (t1, COMMUNITY, ENGINEERING).
+  // Strings and rounded numbers only; the tiles are opened by their hash and the probe's invoice is deleted after.
+  await section('calc_fixes', async () => {
+    const F = L.formula, r = {};
+    const fact = async (fn) => { try { return await fn(); } catch (e) { return 'threw: ' + msgOf(e).slice(0, 60); } };
+    const ev = (s) => { try { const v = F.evaluate(s, {}); return typeof v === 'number' ? String(v) : JSON.stringify(v); } catch (e) { return 'error'; } };
+    const go = async (h) => { location.hash = h; await sleep(150); };
+    const lab = (t) => document.querySelector('[aria-label="' + t + '"]');
+    const box = (el) => { while (el && !(el.classList && el.classList.contains('convbox'))) el = el.parentNode; return el; };
+    const put = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+    const was = location.hash;
+    r.display = await fact(() => [L.fmtNum(1000000001), L.fmtNum(426922.34)].join(' '));
+    r.formula = await fact(() => {
+      const s = L.sheetDocs && L.sheetDocs.compute ? L.sheetDocs.compute({ A1: '3', A2: '=1/0', A3: '5', Z1: '=SUM(IFERROR(A1:A3,0))' }).Z1 : null;
+      return [ev('1000000000001-1000000000000'), ev('FLOOR(1000000000.75,1)'), ev('ROUND(1E307,2)'), ev('IFERROR(SQRT(-1),7)'), String(s)].join(' ');
+    });
+    r.sheetfn = await fact(() => [ev('COMBIN(2000,1999)'), ev('ROUNDUP(1E300,10)')].join(' '));
+    r.relke = await fact(() => {
+      const f = (L.physicsFormulas || []).filter((x) => x && x.key === 'rel_ke')[0];
+      const v = f ? f.solve({ KE: NaN, m: 1200, v: 25, c: 299792458 }) : null;
+      return v ? String(Math.round(v.value)) : null;
+    });
+    r.sky = await fact(async () => {
+      if (!L.apps || !L.apps.astronomy) return null;
+      await go('astronomy');
+      const lat = lab('Latitude in degrees'), dt = lab('Date for day length');
+      if (!lat || !dt) return null;
+      dt.value = '2026-06-21'; dt.dispatchEvent(new Event('change', { bubbles: true })); put(lat, '31');
+      const m = (box(lat).textContent.match(/sunrise ~(\S+), sunset ~(\S+)/) || []);
+      return m.length ? m[1] + ' ' + m[2] : null;
+    });
+    r.map = await fact(async () => {
+      if (!L.apps || !L.apps.geography) return null;
+      await go('geography');
+      const sc = lab('Map scale denominator'), md = lab('Distance on map in cm');
+      if (!sc || !md) return null;
+      put(sc, '250'); put(md, '3');
+      const t = (box(sc).querySelector('.physresult') || {}).textContent || '';
+      return (t.match(/^\s*([\d.,]+\s*(?:km|cm|m))(?![a-z])/) || [])[1] || t.slice(0, 20);
+    });
+    r.invoice = await fact(async () => {
+      if (!L.apps || !L.apps.invoice) return null;
+      const col = L.store.collection('invoice.docs'), id = 'probe-calc-invoice';
+      col.put({ id, num: 999, date: '2026-12-20', customer: 'Probe calc', cdetails: '', items: [{ d: 'a', q: '1', p: '1.005' }, { d: 'b', q: '1', p: '0.005' }] });
+      try {
+        await go('home'); await go('invoice');
+        const it = [...document.querySelectorAll('.item')].filter((x) => x.textContent.indexOf('Probe calc') >= 0)[0];
+        return it ? ((it.textContent.match(/total\s+(-?[\d.,]+)/) || [])[1] || null) : null;
+      } finally { col.del(id); }
+    });
+    r.quorum = await fact(async () => {
+      if (!L.apps || !L.apps.civics) return null;
+      await go('civics');
+      const mem = lab('Total members'), quo = lab('Quorum');
+      if (!mem || !quo) return null;
+      const o = [...quo.options].filter((x) => /one third/i.test(x.textContent))[0];
+      if (o) { quo.value = o.value; quo.dispatchEvent(new Event('change', { bubbles: true })); }
+      put(mem, '3');
+      return (box(mem).textContent.match(/Quorum:\s*(\d+\s+of\s+\d+)/) || [])[1] || null;
+    });
+    r.ohms = await fact(async () => {
+      if (!L.apps || !L.apps.engineering) return null;
+      await go('engineering');
+      const inp = lab('Resistor values');
+      if (!inp) return null;
+      put(inp, '4.7k, 220');
+      const t = (box(inp).querySelector('.physresult') || {}).textContent || '';
+      return (t.match(/Series:\s*([\d.e+-]+)/) || [])[1] || 'none';
+    });
+    location.hash = was || '';
+    await sleep(50);
+    held(r.display === '1000000001 426922.34', 'fmtNum(1000000001) and fmtNum(426922.34): ' + r.display);
+    held(r.formula === '1 1000000000 1e+307 7 8', 'difference, FLOOR, ROUND, IFERROR in Chat and SUM(IFERROR) in a sheet: ' + r.formula);
+    held(r.sheetfn === '2000 1e+300', 'COMBIN(2000,1999) and ROUNDUP(1E300,10): ' + r.sheetfn);
+    held(r.relke === '375000', 'relativistic KE of 1200 kg at 25 m/s: ' + r.relke);
+    held(r.sky === '05:00 19:00', 'sunrise and sunset at latitude 31 on 21 June: ' + r.sky);
+    held(r.map === '7.5 m', '3 cm on a 1:250 map: ' + r.map);
+    held(r.invoice === '1.02', 'an invoice of 1 x 1.005 and 1 x 0.005: ' + r.invoice);
+    held(r.quorum === '1 of 3', 'a third of 3 members: ' + r.quorum);
+    held(r.ohms === 'none', '"4.7k, 220" in the resistor box: ' + r.ohms);
     return r;
   });
   return out;
