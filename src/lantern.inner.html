@@ -7186,17 +7186,21 @@ Lantern.drawShapes = (function () {
 
   S.onDelete(function (e) {
     if (!has(KINDS, e.name) || !e.doc) return;
-    // Sheets throws its own empty sheets away: no deletion of a person's
-    if (e.name === "sheet.docs" && !e.doc.title && !Object.keys(e.doc.cells || {}).length) return;
     var tile = KINDS[e.name][0], box = document.getElementById("del-undo");
     var before = soon || (box && box.lanternOffers) || [];
     if (before.length && before[0].name !== e.name) before = [];
-    var offers = [{ name: e.name, id: e.id, doc: e.doc }].concat(before);
+    // an empty sheet is no loss (Sheets throws its own away): not offered, but
+    // the list is drawn again, so the offers there were are shown again
+    var empty = e.name === "sheet.docs" && !e.doc.title && !Object.keys(e.doc.cells || {}).length;
+    if (empty && !before.length) return;
+    var offers = (empty ? [] : [{ name: e.name, id: e.id, doc: e.doc }]).concat(before);
     soon = offers;
     setTimeout(function () {
       if (soon !== offers) return; // a later deletion shows them all
       soon = null;
-      show(tile, offers, "Deleted " + nameOf(offers[0]) + (e.ok === false ? ", but only on this screen: with no room to save the change, the saved copy stays until there is room. "
+      // a refused deletion leaves a saved copy only of what was ever saved
+      var map = e.ok === false && S.onDisk ? S.onDisk(e.name) : null;
+      show(tile, offers, "Deleted " + nameOf(offers[0]) + (map && has(map, offers[0].id) ? ", but only on this screen: with no room to save the change, the saved copy stays until there is room. "
         : ". ") + "Undo works until you leave this list.");
     }, 0);
   });
@@ -10720,41 +10724,40 @@ Lantern.drawSymbols = (function () {
 // Depends: CORE, DRAW_SHAPES
 // Exports: NONE
 // ===========================================================================
-// Lantern.drawMoves: the pure geometry of Draw's Select (no page).
+// Lantern.drawMoves: the geometry of Draw's Select (no page).
 //   map(o, k, dx, dy)  a deep copy scaled by k, then moved; w stays
-//   box(list, bare)    [x0, y0, x1, y1] round the shapes, or null; bare: the
-//                      thickness of their lines left out
+//   box(list, bare)  [x0, y0, x1, y1] round it, or null; bare: lines without width
 //   clamp(d, a, b, size, grid)  the move d of what stands from a to b, held so
-//                      that 10 of it (all of it, if thinner) stay in 0..size
-//   order(scene, sel, front)    sel drawn last or first; null: already so
-//   top(scene, x, y, tol)       the topmost shape there, or null
-//   within(scene, f)   the shapes wholly inside f = [x0, y0, x1, y1]
-// and the steps Select takes with them:
+//     that 10 (all, if thinner) stay in 0..size
+//   order(scene, sel, front)  sel drawn last or first; null: already so
+//   top(scene, x, y, tol)  the topmost shape there, or null
+//   within(scene, f)  the shapes wholly inside the box f
 //   inside(b, p, pad)  the point p in the box b, pad wider
 //   held(list, dx, dy, w, h, grid)  [dx, dy], clamped on a canvas w by h
-//   sight(list, w, h, grid)  the list itself, or copies moved just far enough
-//                      that clamp's 10 of it are in sight
-//   middle(list, grid)  the middle of its box, on the grid (or to 1; a label or
-//                      a dot alone: its own)
-//   turn(list, c)      copies turned a quarter turn about c
-//   wordy(o)           a symbol with words on a filled ground, or lines of words
-//                      one under another that would, turned, lie on one another
-//   turned(list, last, w, h, grid)  one press of Turn: { of, say, ... }, of the
-//                      list after it (the same list: nothing changed), say the
-//                      words for it. Wordy ones stay. last: what the press before
-//                      gave; the turns are then counted from where that one
-//                      began, so that four bring it back, held in sight or not
-//   resize(list, k, max)  copies k times as big about their middle, or null
-//                      when that is under 10, over max, or no change
+//   seen(o, w, h, any)  is its ink on the paper, enough to see (any: at all)?
+//     Over a corner its box may be, and no ink
+//   sight(list, w, h, grid, was)  the list, or copies moved so that 10 of its box
+//     are on the paper, and (was: the list before) each shape seen then is
+//     seen; null: not done
+//   middle(list, grid)  of its box, on the grid (or to 1; a label or dot: its own)
+//   turn(list, c, q)  copies turned q (or 1) quarter turns about c
+//   wordy(o)  a symbol whose words, turned, would leave their filled ground or
+//     lie on one another
+//   turned(list, last, w, h, grid)  one press of Turn: { of, say, ... }, the list
+//     after it (the same: nothing changed) and its words. Wordy ones stay. last:
+//     what the press before gave: turns count from its start, so four end there
+//   resize(list, k, max)  copies k times as big about their middle; null: under
+//     10, over max, or no change
 //   swap(scene, sel, next)  the scene with each of sel replaced by its next
 //   point(x, y, w, h, r)  a point of the page on a canvas w by h shown at r
-//   place(b, pad, w, h, r)  [left, top, width, height] of b on it as shown,
-//                      pad wider and no further than its edges
-//   rect(a, p)         the box between two points
+//   place(b, pad, w, h, r)  [left, top, width, height] of b as shown, pad wider,
+//     within the canvas
+//   rect(a, p)  the box between two points
 // By hand only: owes the Draw door (agent/DOORS.md).
 (function () {
   var S = Lantern.drawShapes;
   if (!S) return;
+  var OUT = "Nothing changed: some of it would be out of sight.";
   function r2(n) { return Math.round(n * 100) / 100; }
 
   function map(o, k, dx, dy) {
@@ -10765,9 +10768,9 @@ Lantern.drawSymbols = (function () {
       else if (key === "pts") v = v.map(function (p) { return [r2(p[0] * k + dx), r2(p[1] * k + dy)]; });
       else if (v && v.slice && typeof v !== "string") v = v.slice();
       else if (typeof v === "number") {
-        if (key === "x" || key === "cx") v = r2(v * k + dx);
-        else if (key === "y" || key === "cy") v = r2(v * k + dy);
-        else if (key === "rw" || key === "rh" || key === "r") v = r2(v * k);
+        if (/^c?x$/.test(key)) v = r2(v * k + dx);
+        else if (/^c?y$/.test(key)) v = r2(v * k + dy);
+        else if (/^r[wh]?$/.test(key)) v = r2(v * k);
       }
       c[key] = v;
     }
@@ -10785,8 +10788,7 @@ Lantern.drawSymbols = (function () {
     var b = null;
     list.forEach(function (o) {
       var x = S.bbox(bare ? thin(o) : o);
-      if (!isFinite(x[0])) return;
-      b = b ? [Math.min(b[0], x[0]), Math.min(b[1], x[1]), Math.max(b[2], x[2]), Math.max(b[3], x[3])] : x;
+      if (isFinite(x[0])) b = x.map(function (v, i) { return b ? Math[i < 2 ? "min" : "max"](b[i], v) : v; });
     });
     return b;
   }
@@ -10814,26 +10816,52 @@ Lantern.drawSymbols = (function () {
   function inside(b, p, pad) {
     return !!b && p[0] >= b[0] - pad && p[0] <= b[2] + pad && p[1] >= b[1] - pad && p[1] <= b[3] + pad;
   }
-  // a direction not moved in is left alone, even for a shape out of sight
+  // a direction not moved in is left alone, even out of sight
   function held(list, dx, dy, w, h, grid) {
     var b = box(list);
     return b ? [dx && clamp(dx, b[0], b[2], w, grid), dy && clamp(dy, b[1], b[3], h, grid)] : [0, 0];
   }
-  function sight(list, w, h, grid) {
-    var b = box(list), x = b ? clamp(0, b[0], b[2], w, grid) : 0, y = b ? clamp(0, b[1], b[3], h, grid) : 0;
-    return x || y ? list.map(function (o) { return map(o, 1, x, y); }) : list;
+  function seen(o, w, h, any) {
+    if (o.t === "group") return o.shapes.some(function (s) { return seen(s, w, h, any); });
+    if (o.t === "curve") o = { t: "path", w: o.w, pts: S.sample(o.pts) };
+    var b = S.bbox(o), m = any ? 0 : 6, tol = any ? 5 + (o.w || 0) / 2 : o.t === "text" ? (o.fs || 16) / -4 : o.f ? 0 : 3, x, y;
+    if (within([o], [0, 0, w, h]).length) return true;
+    for (x = Math.max(m, b[0]); x <= Math.min(w - m, b[2]); x += 4)
+      for (y = Math.max(m, b[1]); y <= Math.min(h - m, b[3]); y += 4) if (S.hit(o, x, y, tol)) return true;
+    return false;
+  }
+  function sight(list, w, h, grid, was) {
+    var need = list.filter(function (o, i) { return was && seen(was[i], w, h, true); }), n = need.length;
+    var b = box(n ? need : list), g = grid || 1, down, d, done;
+    if (!b) return list;
+    function up(v) { return Math.ceil(v / g) * g; }
+    // as it stands, or an edge of it on the paper: the least move first.
+    // Several that do not all fit are not moved to keep one.
+    function ways(i, size) {
+      var v = clamp(0, b[i], b[i + 2], size, grid), p = up(3 - b[i]), q = -up(b[i + 2] + 3 - size);
+      return n > 1 && p > q ? [v] : [v, p, q].sort(function (a, b) { return Math.abs(a) - Math.abs(b); });
+    }
+    function put(o) { return map(o, 1, d[0], d[1]); }
+    function ok(o) { return seen(put(o), w, h); }
+    down = ways(1, h);
+    ways(0, w).some(function (x) { return down.some(function (y) {
+      d = [x, y];
+      return (done = n ? need.every(ok) : !was || list.some(ok));
+    }); });
+    return done ? list.map(put) : null;
   }
   function middle(list, grid) {
     var b = box(list), g = grid || 1, o = list[0];
-    if (!grid && list.length === 1 && (o.t === "text" || (o.pts && o.pts.length === 1))) return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
-    return b ? [Math.round((b[0] + b[2]) / 2 / g) * g, Math.round((b[1] + b[3]) / 2 / g) * g] : [0, 0];
+    if (!b) return [0, 0];
+    b = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+    if (!grid && list.length === 1 && (o.t === "text" || (o.pts || 0).length === 1)) return b;
+    return b.map(function (v) { return Math.round(v / g) * g; });
   }
-  function turn(list, c) {
-    return list.map(function (o) { return map(S.turn(o, 1, c[0], c[1]), 1, 0, 0); });
+  function turn(list, c, q) {
+    return list.map(function (o) { return map(S.turn(o, q == null ? 1 : q, c[0], c[1]), 1, 0, 0); });
   }
   function wordy(o) {
     var all = [], words;
-    if (o.t !== "group") return false;
     (function walk(s) { if (s.t === "group") s.shapes.forEach(walk); else all.push(s); })(o);
     words = all.filter(function (s) { return s.t === "text"; });
     return words.some(function (t) {
@@ -10845,19 +10873,22 @@ Lantern.drawSymbols = (function () {
   }
   function turned(list, last, w, h, grid) {
     var on = last && last.of === list, from = on ? last.from : list, q = on ? (last.q + 1) % 4 : 1;
-    var go = from.filter(function (o) { return !wordy(o); }), n = from.length - go.length;
+    var go = from.filter(turns), n = from.length - go.length;
     var c = on ? last.at : middle(go, grid), i = 0, next, all;
-    next = sight(go.map(function (o) { return map(S.turn(o, q, c[0], c[1]), 1, 0, 0); }), w, h, grid);
+    function turns(o, i) { return !wordy(from[i]); }
+    next = turn(go, c, q);
+    // the same turned: not moved
+    if (q > 1 || (q ? plain(next) !== plain(go) : !go.some(function (o) { return seen(o, w, h, true); }))) next = sight(next, w, h, grid, list.filter(turns));
+    if (!next) return { of: list, from: from, q: on ? last.q : 0, at: c, say: OUT };
     all = from.map(function (o) { return wordy(o) ? o : next[i++]; });
-    function plain(l) { return JSON.stringify(l.map(function (o) { return map(o, 1, 0, 0); })); }
+    function plain(l) { return JSON.stringify(turn(l, c, 0)); }
     if (plain(all) === plain(list)) return { of: list, from: list, q: 0, at: c, say:
       n ? "Not turned: a box with words in it stays upright." :
       list.every(function (o) { return o.t === "text"; }) ? "Nothing changed: words stay upright." : "Nothing changed: it looks the same turned." };
     return { of: all, from: from, q: q, at: c, say: "Turned a quarter turn" +
-      (n > 1 ? ", but for " + n + " boxes with words, which stay upright." : n ? ", but for 1 box with words, which stays upright." : ".") };
+      (n ? ", but for " + n + (n > 1 ? " boxes with words, which stay" : " box with words, which stays") + " upright." : ".") };
   }
-  // The smallest size is measured without the lines' thickness, which stays:
-  // a broad stroke would else shrink to a dot.
+  // smallest: without the lines' width, or a broad stroke would shrink to a dot
   function resize(list, k, max) {
     var b = box(list, true), next, n;
     if (!b) return null;
@@ -10874,14 +10905,14 @@ Lantern.drawSymbols = (function () {
   }
   function place(b, pad, w, h, r) {
     function lim(v, hi) { return Math.max(0, Math.min(hi, v)); }
-    var kx = r.width / w, ky = r.height / h, x = lim(b[0] * kx - pad, r.width), y = lim(b[1] * ky - pad, r.height);
-    return [x, y, lim(b[2] * kx + pad, r.width) - x, lim(b[3] * ky + pad, r.height) - y];
+    var W = r.width, H = r.height, x = lim(b[0] * W / w - pad, W), y = lim(b[1] * H / h - pad, H);
+    return [x, y, lim(b[2] * W / w + pad, W) - x, lim(b[3] * H / h + pad, H) - y];
   }
   function rect(a, p) {
     return [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[0], p[0]), Math.max(a[1], p[1])];
   }
   Lantern.drawMoves = { map: map, box: box, clamp: clamp, order: order, top: top, within: within,
-    inside: inside, held: held, sight: sight, middle: middle, turn: turn, wordy: wordy, turned: turned, resize: resize, swap: swap, point: point, place: place, rect: rect };
+    inside: inside, held: held, seen: seen, sight: sight, OUT: OUT, middle: middle, turn: turn, wordy: wordy, turned: turned, resize: resize, swap: swap, point: point, place: place, rect: rect };
 })();
 // MODULE: DRAW_MOVES - END
 
@@ -10906,7 +10937,7 @@ Lantern.drawSymbols = (function () {
 
     function el(tag, id, attrs) { var n = Lantern.el(tag, attrs); n.id = id; return n; }
     var bar = el("div", "dr-sel", { "class": "row", role: "toolbar", "aria-label": "Select and move", style: "gap:6px;margin:4px 0" });
-    // two lines high: the canvas must not jump under a finger
+    // two lines high: the canvas must not jump
     var say = el("div", "dr-sel-say", { role: "status", "aria-live": "polite", style: "flex:1 1 100%;height:3em;line-height:1.5;overflow:hidden" });
     bar.appendChild(say);
     var frame = el("div", "dr-sel-box", { style: "position:absolute;box-sizing:border-box;pointer-events:none;border:2px dashed #2563eb" });
@@ -10945,8 +10976,8 @@ Lantern.drawSymbols = (function () {
       else if (!press) lay(M.box(sel), 4);
     }
 
-    // next takes the selection's place (list: the whole drawing, when given;
-    // run: one step of Undo with the change before, if that had the same run)
+    // next takes the selection's place (list: the whole drawing; run: one
+    // step of Undo with the change before of the same run)
     function put(next, words, list, run) {
       if (list || JSON.stringify(next) !== JSON.stringify(sel)) {
         api.replace(list || M.swap(api.scene(), sel, next), run); sel = next;
@@ -10966,7 +10997,8 @@ Lantern.drawSymbols = (function () {
     }
     function resize(k, words, stop) {
       var next = M.resize(sel, k, 2 * Math.max(cv.width, cv.height));
-      if (next) put(M.sight(next, cv.width, cv.height, api.grid()), words); else show(stop);
+      if (next) { next = M.sight(next, cv.width, cv.height, api.grid(), sel); stop = M.OUT; }
+      if (next) put(next, words); else show(stop);
     }
     function order(front, words, already) {
       var list = M.order(api.scene(), sel, front);

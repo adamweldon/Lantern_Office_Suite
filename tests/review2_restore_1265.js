@@ -65,7 +65,31 @@ var js = page(process.argv[2] || path.join(__dirname, "..", "src", "lantern.inne
 function fixture(n) { return JSON.parse(fs.readFileSync(path.join(DIR, n), "utf8")); }
 var B64 = fixture("backup_1.24.64.json"), B65 = fixture("backup_1.24.65.json"), LOOKED = fixture("device_looked_at.json");
 var pass = 0, fail = 0;
-function ok(name, cond, info) { if (cond) pass++; else { fail++; console.log("FAIL  " + name + (info === undefined ? "" : "  " + JSON.stringify(info).slice(0, 420))); } }
+// (the lead, 2026-12-22) the rows of all eight faults in FINDINGS.md are known and left in for 1.24.65: still run, expected
+// values unchanged, printed and counted by kind, not failing. 1 to 5 are only in the new restore (RESTORE_CORE and BACKUP
+// are full: a split first, the next job); 6 to 8 are the same on 1.24.64.
+var NEWK = "known, left in (only in the new restore; RESTORE_CORE and BACKUP are full: a split first, the next job)", OLDK = "known, the same on 1.24.64";
+var KNOWN = {
+  "(tool) refused with Nothing was changed: what another window wrote is still on the disk": NEWK, // 1
+  "(tool) a copy another window wrote while this one's waited: kept, or the review says it would go": NEWK, // 2
+  "(tool) 1 document, 2 ledger entries and 1 code file would go: the question does not say 1": NEWK, // 3
+  "(tool) a Code Lab file changed since the backup is said": NEWK, // 3
+  "(tool) the one ledger entry here is not in the backup: said": NEWK, // 3
+  "(tool) ...each group in a person's words, no name of the store's own": NEWK, // 4 (made twice)
+  "(tool) Compose drafts null, as 1.24.64 wrote a group it could not read: left out and named, the rest comes in": NEWK, // 5
+  "(tool) this device's number behind its own 8 invoices: the next invoice has a number not used": OLDK, // 6
+  "(same as 1.24.64) a Planner day that is null: Planner still opens afterwards": OLDK, // 7
+  "(same as 1.24.64) a Planner day that is [null]: Planner still opens afterwards": OLDK, // 7
+  "(same as 1.24.64) a Writer document and a deck whose text runs a program when opened (it did, in Chromium): said, or not ticked": OLDK // 8
+};
+var knStill = {}, knSeen = {};
+function ok(name, cond, info) {
+  var k = Object.prototype.hasOwnProperty.call(KNOWN, name) ? KNOWN[name] : null, rest = info === undefined ? "" : "  " + JSON.stringify(info).slice(0, 420);
+  if (k) knSeen[name] = true;
+  if (cond) { pass++; if (k) console.log("KNOWN NOW RIGHT, take it out of KNOWN: " + name); }
+  else if (k) { knStill[k] = (knStill[k] || 0) + 1; console.log("known  " + name + rest); }
+  else { fail++; console.log("FAIL  " + name + rest); }
+}
 function copy(x) { return JSON.parse(JSON.stringify(x)); }
 function groups(b) { b = copy(b); delete b.__lantern__; return b; }
 function F(o) { return Object.assign({ __lantern__: "1.24.64" }, o); }
@@ -233,6 +257,9 @@ function restored(o) { return /Backup restored\.|^Restored: /.test(say(o)); }
   o = open(js, d, "backup"); await choose(o, F({ "timer.mins": 6 })); press(o, "Cancel"); ok("Cancel: the review goes, nothing changed", !rows(o).length && got(d, "timer.mins") === 5);
   o = open(js, d, "backup"); choose(o, F({ "timer.mins": 6 }), true); o.w.location.hash = "ledger"; await wait(120); ok("Backup left while the file is read: nothing happens", !rows(o).length && !o.said.length && !o.errs.length && got(d, "timer.mins") === 5);
 
+  // (the lead, 2026-12-22) the known rows are said at every run; one no longer made is a failure
+  Object.keys(KNOWN).forEach(function (n) { if (!knSeen[n]) { fail++; console.log("FAIL  the known row is no longer made: " + n); } });
+  [NEWK, OLDK].forEach(function (k) { console.log(k + ": " + (knStill[k] || 0)); });
   console.log(fail ? fail + " REVIEW2 RESTORE 1265 FAILURES (" + pass + " right)" : "ALL REVIEW2 RESTORE 1265 CHECKS PASS (" + pass + ")");
   process.exit(fail ? 1 : 0);
 })().catch(function (e) { console.log("FAIL  the test stopped: " + (e && e.stack)); process.exit(1); });

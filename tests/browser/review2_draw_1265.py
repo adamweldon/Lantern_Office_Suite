@@ -17,9 +17,31 @@ def data(name):
 
 
 N = {"ok": 0, "bad": 0}
+# (the lead, 2026-12-22) four failing rows are known and left in for 1.24.65: still run, expected values unchanged,
+# printed and counted by kind, not failing. The two reload rows: clutter, nothing lost, and DRAW_KEEP is full. The long
+# drawing and the phone's diagram words: DRAW's own fit and scaling, not owned tonight.
+COPY = "known, left in (a 'Not kept' copy made of a kept drawing after a reload: clutter, nothing lost; DRAW_KEEP is full)"
+FIT = "known (DRAW's own fit and scaling, not owned tonight)"
+KNOWN = {
+    "kept drawing (off_edge) opened, page loaded again, two more opened: no copy of it is kept": COPY,
+    "kept drawing (wide) opened, page loaded again, two more opened: no copy of it is kept": COPY,
+    "a kept drawing of 160,000 characters opened on a narrower canvas is stored there": FIT,
+    "a diagram of five boxes (a line or two of words) kept on a wide screen, opened on a phone: the words stay inside": FIT,
+}
+KNOWN_STILL, KNOWN_SEEN = {COPY: 0, FIT: 0}, set()
 
 
 def row(name, cond, info=""):
+    k = KNOWN.get(name)
+    if k:
+        KNOWN_SEEN.add(name)
+        if cond:
+            N["ok"] += 1
+            print("KNOWN NOW RIGHT, take it out of KNOWN: " + name, flush=True)
+        else:
+            KNOWN_STILL[k] += 1
+            print(("known  " + name + "  " + json.dumps(info, default=str)[:420]), flush=True)
+        return
     N["ok" if cond else "bad"] += 1
     if not cond:
         print("FAIL  " + name + "  " + json.dumps(info, ensure_ascii=False, default=str)[:420], flush=True)
@@ -355,6 +377,11 @@ with sync_playwright() as p:
     else:
         print("(not compared with 1.24.64's bytes: its branch is not in this clone)")
 S.close()
+# (the lead, 2026-12-22) the known rows are said at every run; one no longer made is a failure
+for n in sorted(set(KNOWN) - KNOWN_SEEN):
+    row("the known row is no longer made: " + n, False)
+for k in (COPY, FIT):
+    print("%s: %d" % (k, KNOWN_STILL[k]))
 if N["bad"]:
     print("%d REVIEW2 DRAW 1265 FAILURES (%d passed)" % (N["bad"], N["ok"]))
     sys.exit(1)

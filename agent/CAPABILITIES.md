@@ -19,6 +19,13 @@ chat "send me the capability list").
 One line each: the date, the version, the tile, what a person can do now, and
 how the AI reaches it ("by hand only" when it cannot yet).
 
+- 2026-12-21, 1.24.65, Backup (every tile's saved work): a backup is reviewed before anything changes, group by group in plain words; nothing made here is replaced unless ticked; it is restored whole or not at all, and the last words say what came in and what was left. The AI: by hand only (owes its door).
+- 2026-12-21, 1.24.65, every tile (saving): a change the browser refused for want of room is known, saved by itself when room is made, and the "Not saved" bar goes when nothing waits. The AI: `Lantern.store.pending()` and `retry()` for a module; no line of its own.
+- 2026-12-21, 1.24.65, Writer, Sheets, Slides, Invoice, Flashcards: Undo delete. A document deleted from the list is offered back until the list is left. The AI: by hand only.
+- 2026-12-21, 1.24.65, Draw: Select. One shape or several moved, copied, turned, resized, put in front or behind and deleted, each one step of Undo. The AI: by hand only (owes the Draw door).
+- 2026-12-21, 1.24.65, Draw: a Diagram mode. Flow-chart boxes that ask for their words and hold them inside, an arrow and a label. The AI: by hand only (a flow chart from a list of steps is the next idea).
+- 2026-12-21, 1.24.65, Draw: My drawings. Drawings kept by name with a small picture; a drawing not kept is never dropped by opening another. The AI: by hand only.
+- 2026-12-21, 1.24.65, Draw: Print, and Save SVG. One page without the grid; a file sharp at any size. The AI: by hand only.
 - 2026-12-20, 1.24.64, every tile that shows a number: a whole number is shown as its digits (1000000001, not 1000000000.9999999) and an amount from 100,000 up without float dust (426922.34). The AI's answers show the same.
 - 2026-12-20, 1.24.64, Sheets and Chat: FLOOR and CEILING right for large numbers; ROUND, ROUNDUP, ROUNDDOWN and TRUNC of very large numbers; COMBIN wherever the count can be held (COMBIN(2000,1999) is 2000); IFERROR catches SQRT(-1) and an overflow; in a sheet IF and IFERROR answer cell by cell over a range (=SUM(IFERROR(A1:A3,0))). The AI reaches them as functions.
 - 2026-12-20, 1.24.64, Invoice: each line rounded once to the cent on the digits as typed (1 x 1.005 is 1.01), the total the sum of the lines shown, the printout with every counted line and the price as entered. By hand only.
@@ -108,7 +115,7 @@ against, and says so in the tile's sheet.
 | Writer | Word, Google Docs, LibreOffice Writer | 1.24.62 (the products from memory, not read) | `agent/tiles/writer.md` |
 | Sheets | Excel, Google Sheets | 1.24.24 to 1.24.28 (functions, editing, Excel files) | the queue, "what commercial office software does" |
 | Slides | PowerPoint, Google Slides | 1.24.63 (the products from memory, not read; PowerPoint files open and save since 1.24.29) | `agent/tiles/slides.md` |
-| Draw | Visio, draw.io; for schematics, an electrical CAD's symbol and wire rules | never | |
+| Draw | Visio, draw.io; for schematics, an electrical CAD's symbol and wire rules | 1.24.65 (the products from memory, not read) | `agent/tiles/draw.md` |
 | PDF | Acrobat | 1.24.39 to 1.24.41 | the queue, the PDF track |
 | Photo | Photoshop, GIMP | 1.24.42 | the queue, the Photo track |
 | Video | Premiere, DaVinci Resolve | 1.24.43 | the queue, the Video track |
