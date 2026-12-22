@@ -270,7 +270,9 @@ def sweep(D, name, shapes, mode=None):
         if i == 0:
             b = D.ev("(l) => __rv.bb(l)", now); g = grid or 1
             ok1 = any(near(mid(s), turned(now, cx, cy), .03) for cx in [round((b[0] + b[2]) / 2 / g + e) * g for e in (-.01, .01)] for cy in [round((b[1] + b[3]) / 2 / g + e) * g for e in (-.01, .01)])
-            must("one turn is a quarter turn about its middle", ok1, mid(s)[0])
+            # (the lead, 2026-12-21) a Diagram box that holds words is not turned, and a turn that changes nothing is said:
+            # an unchanged shape is also right when Select's words begin "Not turned:" or "Nothing changed". Was: ok1 alone.
+            must("one turn is a quarter turn about its middle", ok1 or (mid(s) == now and D.say().startswith(("Not turned:", "Nothing changed"))), mid(s)[0])
     must("four turns bring it back", near(mid(s), now, .03), mid(s)[0])
     now = mid(s)
     # bigger, smaller

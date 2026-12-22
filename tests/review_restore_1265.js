@@ -11,7 +11,12 @@ var fs = require("fs"), path = require("path"), DIR = path.join(__dirname, "fixt
 var inner = fs.readFileSync(process.argv[2] || path.join(__dirname, "..", "src", "lantern.inner.html"), "utf8");
 var js = inner.match(/<script>\n([\s\S]*?)\n<\/script>/)[1];
 var fails = 0, passes = 0;
-function ok(name, cond, info) { if (cond) passes++; else { fails++; console.log("FAIL " + name + (info === undefined ? "" : "  " + JSON.stringify(info).slice(0, 380))); } }
+// (the lead, 2026-12-21) rows 4a and 4b (finding 4: one odd document refuses its whole group) are known and left in: run,
+// printed and counted at every run, never failing. Were: ordinary rows.
+var KNOWN = { "4a": 1, "4b": 1 }, knStill = 0, knRight = [], knSeen = {};
+function ok(name, cond, info) { var id = name.split(" ")[0];
+  if (KNOWN[id]) { knSeen[id] = 1; if (cond) knRight.push(name); else { knStill++; console.log("KNOWN " + name + (info === undefined ? "" : "  " + JSON.stringify(info).slice(0, 380))); } return; }
+  if (cond) passes++; else { fails++; console.log("FAIL " + name + (info === undefined ? "" : "  " + JSON.stringify(info).slice(0, 380))); } }
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 function fx(n) { return fs.readFileSync(path.join(DIR, n), "utf8"); }
 function big(n) { return new Array(n + 1).join("x"); }
@@ -190,6 +195,10 @@ var WORK = ["writer.docs", "sheet.docs", "slides.docs", "invoice.docs", "cards.d
     ok("6i a group here that cannot be read is replaced when ticked", a1.ok && !differ(raws(p), after).length, a1);
   } else console.log("skip 6 (Lantern.backupRestore is not in this page)");
 
+  // (the lead, 2026-12-21) the known rows are said at every run; one no longer made is a failure
+  console.log("known, left in (finding 4, one odd document refuses its whole group): " + knStill);
+  knRight.forEach(function (s) { console.log("KNOWN NOW RIGHT, take it out of KNOWN: " + s); });
+  Object.keys(KNOWN).forEach(function (id) { if (!knSeen[id]) { fails++; console.log("FAIL the known row " + id + " is no longer made"); } });
   console.log(fails ? fails + " FAILURES (" + passes + " passed)" : "ALL REVIEW RESTORE 1265 CHECKS PASS (" + passes + ")");
   process.exit(fails ? 1 : 0);
 })().catch(function (e) { console.log("FAIL the run stopped: " + (e && e.stack || e)); process.exit(1); });

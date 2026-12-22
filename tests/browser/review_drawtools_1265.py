@@ -13,6 +13,13 @@ from writer_tools_harness import ROOT
 with open(os.path.join(ROOT, "tests", "fixtures", "review_1265_drawtools", "inputs.json"), encoding="utf-8") as f:
     IN = json.load(f)
 COUNT, FAILS, T0 = {}, [], time.time()
+# (the lead, 2026-12-21) three rows of d3 fail from a cause the lead left in and says as known (DRAW's own `fit`: a frame
+# round the whole canvas, a stroke that touches the edge, a laptop chart's words on a phone): run, printed and counted at
+# every run, never failing. Were: ordinary rows.
+KNOWN = {("d3", "a frame round the whole canvas: loaded again and opened on the same canvas, it is as it was drawn"),
+         ("d3", "a stroke that touches the edge: loaded again and opened on the same canvas, it is as it was drawn"),
+         ("d3", "...its words still inside their boxes, no line on another")}
+KNOWN_STILL, KNOWN_RIGHT, KNOWN_SEEN = [], [], set()
 KEEP = "Keep this drawing by name, and open the ones you kept"
 PRINT = "Print the drawing on one page, without the grid"
 SVG = "Save the drawing as an .svg file: sharp at any size, and other drawing programs open it"
@@ -21,6 +28,12 @@ INK = "#1b2430"
 
 
 def ok(part, name, cond, info=""):
+    if (part, name) in KNOWN:  # (the lead, 2026-12-21) counted apart, see KNOWN above
+        KNOWN_SEEN.add((part, name))
+        (KNOWN_RIGHT if cond else KNOWN_STILL).append(name)
+        if not cond:
+            print(("KNOWN [%s] %s  %s" % (part, name, str(info)[:300])).encode("utf-8", "backslashreplace").decode("utf-8"), flush=True)
+        return bool(cond)
     c = COUNT.setdefault(part, [0, 0])
     c[1] += 1
     if cond:
@@ -227,7 +240,10 @@ def diagram(p):
         press(pg, "Undo"); press(pg, "Undo"); press(pg, "Undo")
         click(pg, 300, 200)
         press(pg, id="dr-sel-turn")
-        ok(P, "Select's Turn on a %s: its words can still be read" % kind, scene(pg) != one and not words_out(pg), words_out(pg))
+        # (the lead, 2026-12-21) a box that holds words is not turned, until DRAW_SHAPES.turn is mended: the box unchanged,
+        # its words readable, and Select's sentence beginning "Not turned:". Was: scene(pg) != one (a real turn).
+        told = pg.evaluate("() => __dt.text('dr-sel-say')")
+        ok(P, "Select's Turn on a %s: its words can still be read" % kind, scene(pg) == one and not words_out(pg) and told.startswith("Not turned:"), [words_out(pg), told])
         for _ in range(3):
             press(pg, id="dr-sel-turn")
         ok(P, "...four turns bring it back (to 0.01)", near(scene(pg), one, 0.02))
@@ -602,6 +618,12 @@ try:
 finally:
     S.close()
 print("  ".join("%s: %d of %d right" % (k, v[0], v[1]) for k, v in COUNT.items()) + "  (%d s)" % (time.time() - T0))
+# (the lead, 2026-12-21) the known rows are said at every run; one no longer made is a failure
+print("known, left in (DRAW's fit): %d" % len(KNOWN_STILL))
+for n in KNOWN_RIGHT:
+    print("KNOWN NOW RIGHT, take it out of KNOWN: " + n)
+for part, n in sorted(KNOWN - KNOWN_SEEN):
+    ok(part + " (known)", "a known row is no longer made: " + n, False)
 if FAILS:
     print("%d REVIEW DRAWTOOLS 1265 FAILURES" % len(FAILS))
     sys.exit(1)
