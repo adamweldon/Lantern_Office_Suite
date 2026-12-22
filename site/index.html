@@ -640,9 +640,8 @@ Lantern.store = (function () {
     try { localStorage.setItem(t, "1"); localStorage.removeItem(t); persistent = true; }
     catch (e1) {
       // full, not blocked (1.16.0): the test write is refused, but what is
-      // saved can still be read. Lantern used to start as if nothing had
-      // ever been saved -- every document seemed gone. (A browser that
-      // refuses every write and holds nothing stays in memory, as before.)
+      // saved can still be read. (A browser that refuses every write and
+      // holds nothing stays in memory.)
       if (localStorage.length > 0 && typeof localStorage.getItem === "function") { persistent = true; fullAtStart = true; }
     }
   } catch (e) { persistent = false; }
@@ -650,8 +649,7 @@ Lantern.store = (function () {
   // Full storage (1.16.0): when the browser refuses a save (its space for
   // this page is used up -- a few phone photos in Slides or Writer do it),
   // the value is kept in memory and read back first, set() returns false,
-  // ok() is false, and a bar says so. It used to keep the old saved copy
-  // without a word: apps said "saved", and the work was gone after closing.
+  // ok() is false, and a bar says so.
   var full = fullAtStart, bar = null, warnedAt = 0;
   function warn() {
     if (typeof document === "undefined" || !document.body) return;
@@ -668,12 +666,30 @@ Lantern.store = (function () {
     document.body.appendChild(bar);
   }
   // Waiting changes (1.24.65): a refused value stays in mem, and held[key] is
-  // what the disk held when it was first refused. As soon as something here
-  // makes room it is tried again; never over what another tab wrote since.
-  // It used to be forgotten: room was made, and the change still went at closing.
-  var held = {}, listeners = [];
+  // what the disk held when it was first refused. It is tried again when
+  // something here makes room; never over what another tab wrote since.
+  // What is saved so is the first to give way: auto[key] = {before, raw}, what
+  // the disk held and what it was given. When a set() is refused all of it goes
+  // back (the disk is as if nothing had been tried) and the set is tried again.
+  // With another Lantern tab open nothing is tried unasked: a save there could
+  // not make this tab's give way.
+  var held = {}, auto = Object.create(null), listeners = [], hearers = [], others = false;
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function disk(key) { try { return localStorage.getItem("lantern." + key); } catch (e) { return undefined; } }
+  // put(key, raw): true when the disk took it; null takes the key away
+  function put(key, raw, bare) {
+    if (!bare) key = "lantern." + key;
+    try { if (raw === null) localStorage.removeItem(key); else localStorage.setItem(key, raw); return true; }
+    catch (e) { return false; }
+  }
+  // (an opening tab writes and removes __lantern_test__, above: answered alike)
+  if (persistent && window.addEventListener) window.addEventListener("storage", function (e) {
+    var k = String(e.key), ours = k.indexOf("lantern.") === 0;
+    if (!ours && k.indexOf("__lantern_")) return;
+    others = true;
+    if (ours) delete auto[k.slice(8)];
+    if (k === "__lantern_test__" && e.newValue && put(k = "__lantern_here__", "1", 1)) put(k, null, 1);
+  });
   function pending() {
     var a = [], k;
     if (persistent) for (k in mem) a.push(k);
@@ -685,22 +701,52 @@ Lantern.store = (function () {
     full = false; warnedAt = 0;
     if (bar && bar.parentNode) bar.parentNode.removeChild(bar);
   }
+  function tell(keys, saved) {
+    keys.forEach(function (k) {
+      hearers.forEach(function (fn) { try { fn({ name: k, ok: saved }); } catch (e) { /* its own fault */ } });
+    });
+  }
+  function grows(raw, before) { return String(raw).length - String(before || "").length; }
   // retry(): each waiting key once, the one that needs least room first
   function retry() {
-    function more(k) { return String(mem[k]).length - String(held[k] || "").length; }
+    var done = [];
     if (!persistent) return [];
-    pending().sort(function (a, b) { return more(a) - more(b); }).forEach(function (k) {
-      var now = disk(k);
-      try {
-        if (now !== mem[k]) {
-          if (now !== held[k] || now === undefined) return;
-          localStorage.setItem("lantern." + k, mem[k]);
-        }
-        delete mem[k]; delete held[k];
-      } catch (e) { /* still no room: it waits */ }
+    pending().sort(function (a, b) { return grows(mem[a], held[a]) - grows(mem[b], held[b]); }).forEach(function (k) {
+      var now = disk(k), a = auto[k];
+      if (now !== mem[k]) {
+        if (now !== held[k] || now === undefined || !put(k, mem[k])) return; // it waits
+        auto[k] = { before: a && a.raw === now ? a.before : now, raw: mem[k] };
+      }
+      delete mem[k]; delete held[k]; done.push(k);
     });
     settle();
+    tell(done, true);
     return pending();
+  }
+  function room() { if (others) settle(); else retry(); }
+  // giveWay(): what was saved unasked waits again (never where another tab
+  // wrote since) -> what went back, for takeBack
+  function giveWay() {
+    var back = [];
+    Object.keys(auto).forEach(function (k) {
+      var a = auto[k], mine = disk(k) === a.raw;
+      if (mine && !put(k, a.before)) return;
+      delete auto[k];
+      if (!mine) return;
+      back.push({ key: k, a: a, waited: own(mem, k) });
+      if (!own(mem, k)) mem[k] = a.raw;
+      held[k] = a.before;
+    });
+    return back;
+  }
+  // takeBack(back): each saved again as it was, where there is still room
+  function takeBack(back) {
+    back.sort(function (x, y) { return grows(x.a.raw, x.a.before) - grows(y.a.raw, y.a.before); }).forEach(function (b) {
+      if (!put(b.key, b.a.raw)) return;
+      auto[b.key] = b.a;
+      if (b.waited) held[b.key] = b.a.raw;
+      else { delete mem[b.key]; delete held[b.key]; }
+    });
   }
   function get(key, fallback) {
     try {
@@ -710,28 +756,32 @@ Lantern.store = (function () {
     } catch (e) { return fallback; }
   }
   function set(key, value) {
-    var raw = JSON.stringify(value);
-    if (persistent) {
-      // the disk is read first only while another key waits (did this make room?)
-      var waited = own(mem, key), was = pending().length > (waited ? 1 : 0) ? disk(key) : null;
-      try { localStorage.setItem("lantern." + key, raw); delete mem[key]; full = false; }
-      catch (e) {
-        if (!waited) held[key] = disk(key);
+    var raw = JSON.stringify(value), waited, was, back = [], out;
+    if (!persistent) { mem[key] = raw; return true; }
+    // the disk is read first only while another key waits (did this make room?)
+    waited = own(mem, key); was = pending().length > (waited ? 1 : 0) ? disk(key) : null;
+    if (!put(key, raw)) {
+      back = giveWay();
+      if (!back.length || !put(key, raw)) {
+        takeBack(back);
+        if (!own(mem, key)) held[key] = disk(key);
         mem[key] = raw; full = true; warn(); return false;
       }
-      delete held[key];
-      if (was && String(raw).length < was.length) retry();
-      else if (waited) settle();
-      return true;
     }
-    mem[key] = raw;
+    delete mem[key]; delete held[key]; delete auto[key];
+    takeBack(back.filter(function (b) { return b.key !== key; }));
+    out = back.filter(function (b) { return !b.waited && own(mem, b.key); }).map(function (b) { return b.key; });
+    if (out.length) { warn(); tell(out, false); }
+    if (out.length || (was && String(raw).length < was.length)) room();
+    else if (waited) settle();
+    full = false;
     return true;
   }
   function remove(key) {
     var waits = pending().length;
-    if (persistent) { try { localStorage.removeItem("lantern." + key); } catch (e) {} }
-    delete mem[key]; delete held[key];
-    if (waits) retry();
+    if (persistent) put(key, null);
+    delete mem[key]; delete held[key]; delete auto[key];
+    if (waits) room();
   }
 
   // collection(name): a map of documents {id: doc}, each doc carries
@@ -780,7 +830,11 @@ Lantern.store = (function () {
     // (1.24.65) pending() -> the keys whose newest value is only in memory;
     // retry() -> tries them, returns those left; onDelete(fn) -> fn({name, id,
     // doc, ok}) after a collection's del took a document out
+    // onSaved(fn) -> fn({name, ok}): a key that waited was saved by itself, or
+    // (ok false) gave way and waits again; onDisk(key) -> what the disk holds
     pending: pending, retry: retry,
+    onSaved: function (fn) { if (typeof fn === "function") hearers.push(fn); },
+    onDisk: function (key) { try { return persistent ? JSON.parse(disk(key) || "null") : null; } catch (e) { return null; } },
     onDelete: function (fn) { if (typeof fn === "function") listeners.push(fn); } };
 })();
 // ===========================================================================
@@ -4181,8 +4235,14 @@ Lantern.drawShapes = (function () {
           persist: persist,
           render: render,
           // (1.24.65, for DRAW_SELECT) a new list of shapes as one step of Undo;
-          // the mode's grid; a tool chosen by name ("none": no tool), with its hint
-          replace: function (list) { record({ k: "all", before: scene, after: list }); scene = list.slice(); persist(); render(); },
+          // (each change made with the same run, one after another, is one step: a
+          // held key); the mode's grid; a tool chosen by name ("none": no tool), with its hint
+          replace: function (list, run) {
+            var a = undoList[undoList.length - 1];
+            if (run && a && a.run === run && !redoList.length) a.after = list;
+            else record({ k: "all", before: scene, after: list, run: run });
+            scene = list.slice(); persist(); render();
+          },
           grid: function () { return (mode && mode.grid) || 0; },
           tool: function (t, words) { selectTool(t); if (words) hint.textContent = words; },
           canvas: cv
@@ -4456,7 +4516,7 @@ Lantern.drawShapes = (function () {
           if (!prev) return;
           try { Lantern.store.set("draw.scene.prev", scene); } catch (e) {}
           record({ k: "all", before: scene, after: prev });
-          scene = prev; persist(); render(); paintAct();
+          scene = prev.slice(); persist(); render(); paintAct();
         } }));
         actRow.appendChild(Lantern.el("span", { style: "flex:1" }));
         actRow.appendChild(Lantern.el("button", { text: "Clear", onclick: function () {
@@ -6760,50 +6820,53 @@ Lantern.drawShapes = (function () {
 // MODULE: RESTORE_CORE - START
 // Depends: CORE, STORAGE
 // Exports: NONE
-// Boundary: Lantern.backupRestore = {label(key), read(text), apply(groups)}: reads a backup file against what is on this device, and writes the chosen groups whole or not at all; no screen (BACKUP draws it).
+// Boundary: Lantern.backupRestore = {label(key), words("key=label|..."), read(text), apply(groups)}: reads a backup file against what is on this device, and writes the chosen groups whole or not at all; no screen (BACKUP draws it).
 // ===========================================================================
-// A backup is one flat object: __lantern__ (the version) and a value for each
-// group Lantern.store keeps. A restore used to go through store.set, which
-// keeps a refused value in memory: "restored" was said, and the reload lost it.
+// A backup: {__lantern__: version, and a value for each group of Lantern.store}.
 (function () {
-  var L = window.Lantern, PRE = "lantern.", has = Object.prototype.hasOwnProperty;
-  // groups kept by store.collection, {id: document}, and the list each document must have ("" for none)
+  var L = window.Lantern, S = L.store, PRE = "lantern.", NUM = "invoice.nextnum", INV = "invoice.docs", has = Object.prototype.hasOwnProperty, isList = Array.isArray;
+  // {id: document}, and the list each document must have ("" for none)
   var DOCS = { "writer.docs": "", "sheet.docs": "", "slides.docs": "slides", "invoice.docs": "items", "cards.decks": "cards",
     "writer.snaps": "", "draw.kept": "shapes" };
   var LISTS = { "ledger.entries": 1, "codelab.files": 1 }, MAPS = { "planner.events": 1, "forge.overlays": 1 };
   var CARE = { "forge.overlays": "code", "assist.endpoint": "address", "library.endpoint": "address" };
-  var WORDS = {
-    "writer.docs": "Writer documents", "sheet.docs": "Sheets", "slides.docs": "Slides decks", "invoice.docs": "Invoices",
-    "cards.decks": "Flashcard decks", "writer.snaps": "Writer history", "ledger.entries": "Ledger entries",
-    "planner.events": "Planner events", "codelab.files": "Code Lab files", "forge.overlays": "Forge changes to Lantern itself",
-    "assist.endpoint": "The AI server\u2019s address", "library.endpoint": "The library server\u2019s address",
-    "assist.model": "The AI model\u2019s name", "ai.engine": "Which AI engine answers", "draw.kept": "Drawings kept by name",
-    "draw.scene": "The drawing in Draw", "draw.scene.prev": "The previous drawing in Draw",
-    "invoice.settings": "Your business name on invoices", "invoice.nextnum": "The next invoice number",
-    "compose.drafts": "Compose drafts", "compose.practice.log": "Writing practice log", "mathdone": "Math lessons done",
-    "drill.best": "Math Drill best scores", "typing.best": "Typing best scores", "code.last": "The Turtle Code program",
-    "calc.history": "Calculator history", "calc.mem": "Calculator memory", "calc.ans": "The calculator\u2019s last answer",
-    "calc.deg": "Calculator degrees or radians", "convert.currency": "Currency rate", "timer.mins": "Timer minutes",
-    "locale.lang": "Language", "music.song": "The song in Music", "video.project": "The project in Video",
-    "video.presets": "Video presets", "photo.actions": "Photo actions", "photo.swatches": "Photo swatches",
-    "textReader.words": "Words the text reader has learned", "givens.user": "Your own circuits for the AI",
-    "codes.practice": "Which electrical code to follow"
-  };
+  // the example a tile writes by being looked at, by its sum()
+  var MADE = { "code.last": 3455259116, "music.song": 1836238805, "rfbench.cfg": 1005763408, "codelab.files": 1058821958 };
+  var WORDS = {};
+  function words(list) { list.split("|").forEach(function (s) { s = s.split("="); WORDS[s[0]] = s[1]; }); }
+  words("writer.docs=Writer documents|sheet.docs=Sheets|slides.docs=Slides decks|invoice.docs=Invoices|cards.decks=Flashcard decks|writer.snaps=Writer history|ledger.entries=Ledger entries|planner.events=Planner events|" +
+    "codelab.files=Code Lab files|forge.overlays=Forge changes to Lantern itself|assist.endpoint=The AI server\u2019s address|library.endpoint=The library server\u2019s address|draw.kept=Drawings kept by name|" +
+    "draw.scene=The drawing in Draw|draw.scene.prev=The previous drawing in Draw|invoice.nextnum=The next invoice number|code.last=The Turtle Code program|calc.history=Calculator history|calc.mem=Calculator memory|" +
+    "calc.ans=The calculator\u2019s last answer|calc.deg=Calculator degrees or radians|music.song=The song in Music|ai.device.last=The AI model on this device|codelab.current=The file open in Code Lab");
 
   function label(key) { return has.call(WORDS, key) ? WORDS[key] : String(key); }
-  function isList(v) { return Object.prototype.toString.call(v) === "[object Array]"; }
   function isMap(v) { return !!v && typeof v === "object" && !isList(v); }
-  function parse(raw) { try { return raw === null ? null : JSON.parse(raw); } catch (e) { return null; } }
-  // the text on the disk; null when there is none, undefined when it cannot be asked
-  function disk(key) { try { return localStorage.getItem(PRE + key); } catch (e) { return undefined; } }
+  function parse(raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
+  function sum(t) { for (var i = 0, n = 5381; i < t.length; i++) n = (n * 33 + t.charCodeAt(i)) % 4294967296; return n; }
+  function pick(a, key) { return a.filter(function (g) { return g.key === key; })[0]; }
+  // the text on the disk, or null
+  function disk(key) { try { return localStorage.getItem(PRE + key); } catch (e) { return null; } }
   function put(key, raw) {
     if (disk(key) === raw) return true;
     try { if (raw === null) localStorage.removeItem(PRE + key); else localStorage.setItem(PRE + key, raw); } catch (e) {}
     return disk(key) === raw;
   }
+  // the newest text of a group that waits for room; else null
+  function waiting(key) { return S.pending().indexOf(key) >= 0 ? JSON.stringify(S.get(key, null)) : null; }
+  function number(v) { return v >= 1 && v < 1e15 ? Math.floor(v) : 1; }
+  function mine() { return number(S.get(NUM, 1)); }
+  // the next invoice number: none that n, the one here or these invoices used
+  function nextNum(docs, n) {
+    n = Math.max(n, mine());
+    for (var id in docs) n = Math.max(n, number(+(docs[id] || {}).num + 1));
+    return n;
+  }
+  // nothing in it, at any depth
+  function none(v) { return v === null || v === "" || (typeof v === "object" && Object.keys(v).every(function (k) { return none(v[k]); })); }
 
   // would the group's own tile open it?
   function whole(key, v) {
+    if (key === NUM) return v === null || typeof v === "number";
     if (has.call(MAPS, key)) return isMap(v);
     if (has.call(LISTS, key)) return isList(v) && v.every(isMap);
     if (!has.call(DOCS, key)) return true;
@@ -6813,74 +6876,100 @@ Lantern.drawShapes = (function () {
     });
   }
   // how many: documents in a document group, entries in a list, else null
-  function many(key, v) { return isList(v) ? v.length : has.call(DOCS, key) && isMap(v) ? Object.keys(v).length : null; }
-  function when(d) { return d && typeof d.updated === "number" ? d.updated : 0; }
+  function many(key, v) { return isList(v) || (has.call(DOCS, key) && isMap(v)) ? Object.keys(v).length : null; }
+  function when(d) { return (d && +d.updated) || 0; }
 
   function group(key, value) {
-    var raw = JSON.stringify(value), before = disk(key), now, g;
-    if (before === undefined) before = null;
-    now = parse(before);
-    g = { key: key, label: label(key), value: value, before: before, state: "replace", count: many(key, value), here: null,
-      lost: 0, newer: 0, care: has.call(CARE, key) ? CARE[key] : "", tick: false };
-    if (before === null) { g.state = "new"; if (g.count !== null) g.here = 0; }
+    var raw = JSON.stringify(value), before = disk(key), wait = waiting(key), here, now, g;
+    here = wait === null ? before : wait;
+    now = parse(here);
+    // bare: nothing of a person's is here to lose
+    g = { key: key, label: label(key), value: value, before: before, wait: wait, state: "replace", count: many(key, value), here: null,
+      lost: 0, newer: 0, care: has.call(CARE, key) ? CARE[key] : "", bare: "", tick: false };
+    // AI_DEVICE would load its model from there
+    if (key === "ai.device.last" && value.kind === "url") g.care = "model";
+    if (here === null) { g.state = "new"; if (g.count !== null) g.here = 0; }
     else {
-      if (before === raw || (now !== null && JSON.stringify(now) === raw)) g.state = "same";
+      if (here === raw || (now !== null && JSON.stringify(now) === raw)) g.state = "same";
       if (g.count !== null) g.here = many(key, now);
+      if (now === null ? here === "null" : none(now)) g.bare = "none";
+      else if (has.call(MADE, key) && MADE[key] === sum(!isList(now) ? here : now.length === 1 ? now[0].name + now[0].text : "")) g.bare = "made";
       if (has.call(DOCS, key) && isMap(now)) Object.keys(now).forEach(function (id) {
         if (!has.call(value, id)) g.lost++;
         else if (when(now[id]) > when(value[id])) g.newer++;
       });
     }
-    g.tick = g.state === "new" && !g.care;
+    g.tick = (g.state === "new" || !!g.bare) && !g.care;
     return g;
   }
 
   function read(text) {
-    var data, out;
-    try { data = JSON.parse(text); } catch (e) { data = null; }
-    if (!isMap(data) || !has.call(data, "__lantern__") || !data.__lantern__) return { ok: false, why: "not-a-backup" };
+    var data = parse(text), out, inv, num, n;
+    if (!isMap(data) || !data.__lantern__) return { ok: false, why: "not-a-backup" };
     out = { ok: true, version: typeof data.__lantern__ === "object" ? "" : String(data.__lantern__), groups: [], left: [] };
     Object.keys(data).forEach(function (key) {
       if (key === "__lantern__") return;
       var v = data[key], g = null;
-      // a file from anywhere: one made to throw (nested without end) is damaged too
+      // made to throw (nested without end): damaged too
       if (v !== null) try { if (whole(key, v)) g = group(key, v); } catch (e) { g = null; }
       if (g) out.groups.push(g);
-      else out.left.push({ key: key, label: label(key), why: v === null ? "empty" : "damaged" });
+      // a setting may hold null
+      else if (v !== null || /^(draw\.scene|music\.song|video\.project)$/.test(key) || !whole(key, null))
+        out.left.push({ key: key, label: label(key), why: v === null ? "empty" : "damaged" });
     });
+    // Invoices bring the next number (inv.next, when it rises): no line of its own (num.off)
+    inv = pick(out.groups, INV); num = pick(out.groups, NUM); n = mine();
+    if (inv) {
+      inv.num = num ? number(num.value) : 1;
+      inv.next = nextNum(inv.value, inv.num);
+      if (inv.next === n) inv.next = 0;
+    }
+    if (num) num.off = !!inv && inv.state !== "same" || num.state === "replace" && num.value <= n;
     return out;
   }
 
+  // What waits for room goes in with the restore, or the restore does not: the reload would lose it.
   function apply(groups) {
-    var S = L.store, jobs, wait, i, stuck = [], all = [];
-    function no(reason, keys) { return { ok: false, reason: reason, keys: keys }; }
+    var jobs, rest, seq, i, n, inv, num, why, stuck;
+    function no(reason, a) { return { ok: false, reason: reason, keys: a.map(keyOf) }; }
     function keyOf(j) { return j.key; }
-    jobs = (groups || []).map(function (g) {
-      var raw = JSON.stringify(g.value), before = typeof g.before === "string" ? g.before : null;
-      all.push(g.key);
-      return { key: g.key, raw: raw, before: before, grows: raw.length - (before === null ? -(PRE + g.key).length : before.length) };
-    });
-    if (!S.persistent) return no("blocked", all);
-    wait = S.pending ? S.pending() : null;
-    if (wait ? wait.length : !S.ok()) return no("unsaved", wait || []);
-    i = jobs.filter(function (j) { return disk(j.key) !== j.before; }).map(keyOf);
+    function less(a, b) { return a.grows - b.grows; }
+    function job(key, raw, g) {
+      var before = g ? g.before : disk(key);
+      return { key: key, raw: raw, before: before, wait: g ? g.wait : waiting(key), grows: raw.length - (before === null ? -key.length : before.length) };
+    }
+    // in reverse each step is a state there was room for a moment ago
+    function back() { return seq.slice().reverse().filter(function (j) { return !put(j.key, j.before); }); }
+    if (!S.persistent) return no("blocked", groups);
+    inv = pick(groups, INV); num = pick(groups, NUM);
+    n = nextNum(inv ? inv.value : S.get(INV, {}), Math.max(number(num && num.value), number(inv && inv.num)));
+    jobs = groups.map(function (g) { return job(g.key, g === num ? String(n) : JSON.stringify(g.value), g); });
+    i = jobs.filter(function (j) { return disk(j.key) !== j.before || waiting(j.key) !== j.wait; });
     if (i.length) return no("changed", i);
-    // what shrinks goes first, so that its room is there for what grows
-    jobs.sort(function (a, b) { return a.grows - b.grows; });
-    for (i = 0; i < jobs.length && put(jobs[i].key, jobs[i].raw); i++) { /* written and read back */ }
-    if (i === jobs.length) return { ok: true, written: all };
-    var refused = jobs[i].key;
-    // back in the reverse order: each step is then a state this browser had room for a moment ago
-    for (; i >= 0; i--) if (!put(jobs[i].key, jobs[i].before)) stuck.push(jobs[i]);
-    // refused on the way back: once more, now that the others are back; then the store keeps the old copy in
-    // memory, where every tile and Export read it before the disk
-    stuck = stuck.filter(function (j) { return !put(j.key, j.before); });
-    stuck.forEach(function (j) { j.old = parse(j.before); if (j.old !== null) S.set(j.key, j.old); });
-    stuck = stuck.filter(function (j) { return j.old === null || disk(j.key) !== JSON.stringify(j.old); });
-    return stuck.length ? no("partial", stuck.map(keyOf)) : no("room", [refused]);
+    if (inv && !num && n > mine()) jobs.push(job(NUM, String(n)));
+    rest = S.pending().filter(function (k) { return !pick(jobs, k); }).map(function (k) { return job(k, waiting(k)); });
+    // what shrinks goes first
+    seq = jobs.sort(less).concat(rest.sort(less));
+    for (i = 0; i < seq.length && put(seq[i].key, seq[i].raw); i++) {}
+    why = i < jobs.length ? no("room", [seq[i]]) : no("unsaved", rest);
+    if (i === seq.length) {
+      // it fits; the store saves what waited: it knows what another window wrote
+      while (i > jobs.length) { i--; put(seq[i].key, seq[i].before); }
+      jobs.forEach(function (j) { if (j.wait !== null) S.set(j.key, JSON.parse(j.raw)); });
+      if (rest.length) S.retry();
+      if (rest.every(function (j) { return waiting(j.key) === null; })) return { ok: true, written: groups.map(keyOf) };
+    }
+    // still refused: the store keeps the old copy (or the newer one that waited) in memory, where Export reads it first
+    back(); stuck = back();
+    seq.forEach(function (j) {
+      var keep = j.wait !== null ? j.wait : stuck.indexOf(j) >= 0 ? j.before : null, old = parse(keep);
+      if (old !== null && waiting(j.key) !== keep) S.set(j.key, old);
+    });
+    stuck = stuck.filter(function (j) { return disk(j.key) !== j.before && disk(j.key) !== j.wait; });
+    return stuck.length ? no("partial", stuck) : why;
   }
 
-  L.backupRestore = { label: label, read: read, apply: apply };
+  L.backupRestore = { label: label, words: words, read: read, apply: apply };
 })();
 // ===========================================================================
 // MODULE: RESTORE_CORE - END
@@ -6890,145 +6979,147 @@ Lantern.drawShapes = (function () {
 // Depends: CORE, STORAGE, SHELL, RESTORE_CORE
 // Exports: (registers "backup" app)
 // ===========================================================================
-// Everything in one JSON file: back up to a USB stick, or move all your
-// documents to a new phone/computer in two taps. This matters most where
-// devices are shared, borrowed, or fail.
+// Everything in one JSON file, for where devices are shared, borrowed, or fail.
 // A chosen file is shown group by group first; RESTORE_CORE reads and writes it.
 (function () {
-  var el = Lantern.el;
-  function names(keys) {
-    var R = Lantern.backupRestore;
-    return keys.map(function (k) { return R ? R.label(k) : k; }).join(", ");
+  var L = Lantern, S = L.store, R = L.backupRestore, el = L.el;
+  if (R) R.words("assist.model=The AI model\u2019s name|ai.engine=Which AI engine answers|invoice.settings=Your business name on invoices|compose.drafts=Compose drafts|compose.practice.log=Writing practice log|mathdone=Math lessons done|" +
+    "drill.best=Math Drill best scores|typing.best=Typing best scores|convert.currency=Currency rate|timer.mins=Timer minutes|locale.lang=Language|video.project=The project in Video|video.presets=Video presets|" +
+    "photo.actions=Photo actions|photo.swatches=Photo swatches|textReader.words=Words the text reader has learned|givens.user=Your own circuits for the AI|codes.practice=Which electrical code to follow");
+  // of keys, or of groups
+  function names(a) {
+    return a.slice(0, 20).map(function (k) { return k.label || (R ? R.label(k) : k); }).join(", ") + (a[20] ? ", \u2026" : "");
   }
+  function p(text, id) { return el("p", id ? { id: id, text: text, role: "status" } : { text: text }); }
+  function row(kids, gap) { return el("div", { "class": "row", style: "margin:10px 0 " + (gap || 22) + "px" }, kids); }
   function are(n) { return n + (n === 1 ? " here is" : " here are") + " not in the backup and would be gone."; }
   function line(g) {
-    var s = g.label;
-    if (g.state === "new") s += (g.count === null ? "" : " (" + g.count + ")") + ": new here.";
+    var s = g.label, count = g.count === null ? "" : " (" + g.count + ")";
+    if (g.state === "new") s += count + ": new here.";
+    else if (g.bare) s += count + (g.bare === "none" ? ": nothing is here now." : ": only Lantern\u2019s own example is here.");
     else if (g.count === null || g.here === null) s += ": replaces what is here.";
     else s += ": replaces the " + g.here + " here with the " + g.count + " in the backup.";
     if (g.lost) s += " " + are(g.lost);
     if (g.newer) s += " " + g.newer + " here changed after the backup was made.";
+    if (g.wait) s += " What is not saved yet here would be gone.";
+    if (g.next) s += " The next invoice number then becomes " + g.next + ".";
     if (g.care === "code") s += " This is program code that runs inside Lantern: tick it only if you trust where this file came from.";
-    if (g.care === "address") s += " Lantern would send its questions there: tick it only if you know this address.";
+    if (g.care === "address") s += " Lantern would send its questions there";
+    if (g.care === "model") s += " When the AI on this device is next asked, Lantern would fetch a model file from " + g.value.url;
+    if (g.care && g.care !== "code") s += ": tick it only if you know this address.";
     return s;
   }
   function whyNot(a) {
     var n = names(a.keys);
-    if (a.reason === "blocked") return "Not restored: this browser is not keeping what Lantern saves, so a restore would be gone when Lantern closes. Nothing was changed.";
-    if (a.reason === "unsaved") return "Not restored: some of your work is not saved yet" + (n ? " (" + n + ")" : "") + ". Export a backup of it first. Nothing was changed.";
-    if (a.reason === "changed") return "Not restored: " + n + " changed since you opened this file. Choose the file again. Nothing was changed.";
     if (a.reason === "partial") return "Not restored, and " + n + " could not be put back on this device: the copy from before is only in this window. Do not close Lantern: press Export backup file now.";
-    return "Not restored: there is no room in this browser for " + n + ". Nothing was changed.";
+    return "Not restored: " + {
+      blocked: "this browser is not keeping what Lantern saves, so a restore would be gone when Lantern closes.",
+      changed: n + " changed since you opened this file. Choose the file again.",
+      room: "there is no room in this browser for " + n + ". Tick less, or delete what you do not need and choose the file again.",
+      unsaved: "some of your work is not saved yet (" + n + ") and could not be saved beside this restore. Press Export backup file to keep it in a file. " +
+        "Then tick it here too, if this backup has it, to take the backup\u2019s copy instead; or close Lantern, open it again and choose this backup."
+    }[a.reason] + " Nothing was changed.";
   }
 
-  Lantern.register("backup", {
+  L.register("backup", {
     name: "Backup", glyph: "\u21c5", color: "#52525b",
     desc: "Save or move all your data",
     mount: function (ws) {
       var fileIn = el("input", { type: "file", accept: ".json,application/json", style: "display:none" });
-      var state = el("p", { id: "bk-state", role: "status" }), left = el("p", { id: "bk-export-say", role: "status" });
+      var state = p("", "bk-state"), left = p("", "bk-export-say");
       var review = el("div", { id: "bk-review", style: "overflow-wrap:anywhere;word-break:break-word" });
-      var retry = el("button", { id: "bk-retry", text: "Try saving again", onclick: function () { Lantern.store.retry(); sayState(); } });
-      var turn = 0;
+      var retry = el("button", { id: "bk-retry", text: "Try saving again", onclick: function () { S.retry(); sayState(); } }), turn = 0;
 
+      function clear() { review.innerHTML = ""; }
       function sayState() {
-        var S = Lantern.store, wait = S.persistent && S.pending ? S.pending() : [];
+        var wait = S.persistent ? S.pending() : [];
         state.textContent = !S.persistent ? "This browser is not keeping what Lantern saves: your work is gone when Lantern closes. Export a backup before you close it."
           : wait.length ? "Not saved, only in this window: " + names(wait) + ". Export a backup now, or make room and try again." : "";
-        retry.style.display = wait.length && S.retry ? "" : "none";
+        retry.style.display = wait.length ? "" : "none";
       }
 
       fileIn.addEventListener("change", function () {
-        var f = fileIn.files && fileIn.files[0], mine;
+        var f = fileIn.files[0], mine = f && ++turn, reader = new FileReader();
         if (!f) return;
-        mine = ++turn;
-        review.innerHTML = "";
-        var reader = new FileReader();
+        clear();
         reader.onload = function () {
-          // another file chosen since, or Backup left: this one is no longer asked for
+          // another file chosen since, or Backup left
           if (mine !== turn || !document.body.contains(review)) return;
-          var R = Lantern.backupRestore, r;
+          var r;
           if (!R) { alert("This copy of Lantern cannot restore a backup."); return; }
           r = R.read(reader.result);
-          if (r.ok) show(R, r); else alert("That file is not a Lantern backup.");
+          if (r.ok) show(r); else alert("That file is not a Lantern backup.");
         };
         reader.readAsText(f);
         fileIn.value = "";
       });
 
-      function show(R, r) {
-        var rows = r.groups.filter(function (g) { return g.state !== "same"; }), same = r.groups.length - rows.length;
-        var say = el("p", { id: "bk-say", role: "status" }), boxes = [];
-        review.innerHTML = "";
+      function show(r) {
+        var rows = r.groups.filter(function (g) { return g.state !== "same" && !g.off; }), say = p("", "bk-say");
+        var same = r.groups.filter(function (g) { return g.state === "same"; }).length;
         review.appendChild(el("h3", { text: "What is in this backup" }));
         rows.forEach(function (g) {
-          var box = el("input", { type: "checkbox", style: "flex:none;width:22px;min-height:22px;height:22px;margin-top:2px" });
+          var box = g.box = el("input", { type: "checkbox", style: "flex:none;width:22px;min-height:22px;height:22px;margin-top:2px" });
           box.checked = g.tick;
-          boxes.push(box);
           review.appendChild(el("label", { "class": "bk-group", "data-key": g.key,
             style: "display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:9px 0;cursor:pointer" },
             [box, el("span", { text: line(g), style: "flex:1;min-width:0" })]));
         });
-        if (same) review.appendChild(el("p", { id: "bk-same", text: same + " already the same here." }));
-        if (r.left.length) review.appendChild(el("p", { id: "bk-left", text: "Not restored, because the file\u2019s copy is empty or damaged: " +
-          r.left.map(function (x) { return x.label; }).join(", ") + "." }));
-        review.appendChild(el("div", { "class": "row", style: "margin:10px 0" }, [
+        if (same) review.appendChild(p(same + " already the same here.", "bk-same"));
+        if (r.left.length) review.appendChild(p("Not restored, because the file\u2019s copy is empty or damaged: " + names(r.left) + ".", "bk-left"));
+        review.appendChild(row([
           el("button", { id: "bk-apply", "class": "primary", text: "Restore what is ticked", onclick: function () {
-            var on = rows.filter(function (g, i) { return boxes[i].checked; }), over = [], gone = 0, a;
+            var on = [], off = r.left.slice(), over = [], gone = 0, a;
+            rows.forEach(function (g) {
+              if (!g.box.checked) { off.push(g); return; }
+              on.push(g); gone += g.lost;
+              if (g.state === "replace" && g.bare !== "none") over.push(g);
+            });
             if (!on.length) { say.textContent = "Nothing is ticked."; return; }
-            on.forEach(function (g) { if (g.state === "replace") over.push(g.label); gone += g.lost; });
             // the number first: a browser cuts a long question short
-            if (!window.confirm("Restore what is ticked? " + (gone ? are(gone) + " " : "") +
-              (over.length ? "This replaces what is here: " + over.join(", ") + "." : "Nothing here is replaced."))) return;
+            if (!confirm("Restore what is ticked? " + (gone ? are(gone) + " " : "") +
+              (over.length ? "This replaces what is here: " + names(over) + "." : "Nothing here is replaced."))) return;
             a = R.apply(on);
             if (!a.ok) { say.textContent = whyNot(a); sayState(); return; }
-            review.innerHTML = "";
-            alert("Backup restored. The suite will now reload.");
+            clear();
+            alert((off.length ? "Restored: " + on.length + " (" + names(on) + "). Left in the file: " + off.length + " (" + names(off) + ")."
+              : "Backup restored.") + " The suite will now reload.");
             location.reload();
           } }),
-          el("button", { id: "bk-cancel", text: "Cancel", onclick: function () { review.innerHTML = ""; } })
-        ]));
+          el("button", { id: "bk-cancel", text: "Cancel", onclick: clear })
+        ], 10));
         review.appendChild(say);
       }
 
       function doExport() {
-        var keys = Lantern.store.keys(), data = { __lantern__: Lantern.version }, none = {}, bad = [], i, v;
-        for (i = 0; i < keys.length; i++) {
-          v = Lantern.store.get(keys[i], none);
-          // null is how a group that cannot be read used to be written: one that holds nothing is not written either
-          if (v === none) bad.push(keys[i]); else if (v !== null) data[keys[i]] = v;
-        }
-        Lantern.download("lantern-backup-" + Lantern.today() + ".json",
-          JSON.stringify(data), "application/json");
+        var data = { __lantern__: L.version }, none = {}, bad = [];
+        S.keys().forEach(function (k) {
+          var v = S.get(k, none);
+          // null is how a group that cannot be read used to be written
+          if (v === none) bad.push(k); else if (v !== null) data[k] = v;
+        });
+        L.download("lantern-backup-" + L.today() + ".json", JSON.stringify(data), "application/json");
         left.textContent = bad.length ? "Left out, because it cannot be read on this device: " + names(bad) + "." : "";
       }
       function doErase() {
-        if (!window.confirm("Erase ALL Lantern data on this device? Documents, sheets, ledger, everything.")) return;
-        if (!window.confirm("Are you sure? This cannot be undone. Export a backup first if unsure.")) return;
-        var keys = Lantern.store.keys();
-        for (var i = 0; i < keys.length; i++) Lantern.store.remove(keys[i]);
+        if (!confirm("Erase ALL Lantern data on this device? Documents, sheets, ledger, everything.")) return;
+        if (!confirm("Are you sure? This cannot be undone. Export a backup first if unsure.")) return;
+        S.keys().forEach(function (k) { S.remove(k); });
         alert("All data erased. The suite will now reload.");
         location.reload();
       }
 
-      var n = Lantern.store.keys().length;
       ws.appendChild(el("div", { "class": "prose" }, [
         el("h2", { text: "Back up everything" }),
-        el("p", { text: "One file holds all your documents, sheets, slides, ledger entries, invoices, flashcards, events and settings (" + n + " stored items right now). Keep a copy on a USB stick or SD card." }),
+        p("One file holds all your documents, sheets, slides, ledger entries, invoices, flashcards, events and settings (" + S.keys().length + " stored items right now). Keep a copy on a USB stick or SD card."),
         state, retry,
-        el("div", { "class": "row", style: "margin:10px 0 22px" }, [
-          el("button", { "class": "primary", text: "Export backup file", onclick: doExport })
-        ]), left,
+        row([el("button", { "class": "primary", text: "Export backup file", onclick: doExport })]), left,
         el("h2", { text: "Restore / move to a new device" }),
-        el("p", { text: "Copy Lantern and your backup file to the new device, open Lantern there, and import the file. Everything comes back exactly as it was." }),
-        el("div", { "class": "row", style: "margin:10px 0 22px" }, [
-          el("button", { text: "Import backup file", onclick: function () { fileIn.click(); } }), fileIn
-        ]), review,
+        p("Copy Lantern and your backup file to the new device, open Lantern there, and import the file. Everything comes back exactly as it was."),
+        row([el("button", { text: "Import backup file", onclick: function () { fileIn.click(); } }), fileIn]), review,
         el("h2", { text: "Shared device?" }),
-        el("p", { text: "If this computer or phone is shared, you can export your backup, erase everything here, and restore it next time." }),
-        el("div", { "class": "row", style: "margin:10px 0" }, [
-          el("button", { text: "Erase all my data", style: "color:var(--bad)", onclick: doErase })
-        ])
+        p("If this computer or phone is shared, you can export your backup, erase everything here, and restore it next time."),
+        row([el("button", { text: "Erase all my data", style: "color:var(--bad)", onclick: doErase })], 10)
       ]));
       sayState();
     }
@@ -7040,7 +7131,7 @@ Lantern.drawShapes = (function () {
 // MODULE: DELETE_UNDO - START
 // Depends: CORE, STORAGE, SHELL
 // Exports: NONE
-// Boundary: Listens on Lantern.store.onDelete and offers a document deleted from the list of Writer, Sheets, Slides, Invoice or Flashcards back (#del-undo, #del-undo-btn) until the list is left; exports nothing.
+// Boundary: Listens on Lantern.store.onDelete and offers a document deleted from the list of Writer, Sheets, Slides, Invoice or Flashcards back (#del-undo, #del-undo-btn) until the list is left; on Lantern.store.onSaved it makes the saved line under Writer's page true again (through Lantern.writerEditHooks); exports nothing.
 // ===========================================================================
 // A document deleted by mistake was gone at once (before 1.24.65). Now the
 // list says what was deleted, with an Undo beside it, until the list is left.
@@ -7062,19 +7153,27 @@ Lantern.drawShapes = (function () {
     return none ? "\u201c" + (o.doc.title || none) + "\u201d" : "Invoice #" + o.doc.num;
   }
 
+  // the disk holds it as it was deleted (the deletion itself was refused)
+  function onDisk(o) {
+    var map = S.onDisk ? S.onDisk(o.name) : null;
+    return !!map && has(map, o.id) && JSON.stringify(map[o.id]) === JSON.stringify(o.doc);
+  }
+
   // show(offers, words): the bar, just before the list of the tile they are of
   function show(tile, offers, words) {
-    var list = document.querySelector("main > .list"), old = document.getElementById("del-undo"), btn = null;
+    var list = document.querySelector("main > .list"), old = document.getElementById("del-undo"), btn = null, tools = document.querySelector("main > .toolbar");
     if (old && old.parentNode) old.parentNode.removeChild(old);
     if (!list || document.body.getAttribute("data-app") !== tile) return;
     if (offers.length) btn = el("button", { id: "del-undo-btn", text: "Undo delete", style: "min-height:40px;flex:none",
       onclick: function () { undo(tile, offers); } });
-    var box = el("div", { "class": "row", role: "status", style: "max-width:640px;margin:16px auto 0;padding:0 12px" }, [
+    var box = el("div", { "class": "row", role: "status",
+      // in sight under the tile's toolbar (which stays at 56px) wherever the list is scrolled to
+      style: "max-width:640px;margin:16px auto 0;padding:6px 12px;position:sticky;top:" + (56 + (tools ? tools.offsetHeight : 0)) + "px;z-index:8;background:var(--paper)" }, [
       el("span", { text: words, style: "flex:1 1 200px;min-width:0;overflow-wrap:anywhere" }), btn]);
     box.id = "del-undo";
     box.lanternOffers = offers;
     list.parentNode.insertBefore(box, list);
-    if (btn) btn.focus();
+    if (btn) btn.focus({ preventScroll: true });
   }
 
   // undo: the newest offer, put back as it was (its date too, so not put());
@@ -7084,7 +7183,7 @@ Lantern.drawShapes = (function () {
     if (has(map, o.id)) words += " is already in the list.";
     else {
       map[o.id] = o.doc;
-      words += S.set(o.name, map) && S.persistent ? " is back."
+      words += S.set(o.name, map) && S.persistent || onDisk(o) ? " is back."
         : " is back, but only until Lantern is closed: this browser did not save it. Export a backup now.";
     }
     // the tile draws its list again (as CODELAB_FILES does)
@@ -7104,9 +7203,25 @@ Lantern.drawShapes = (function () {
     setTimeout(function () {
       if (soon !== offers) return; // a later deletion shows them all
       soon = null;
-      show(tile, offers, "Deleted " + nameOf(offers[0]) + ". Undo works until you leave this list.");
+      show(tile, offers, "Deleted " + nameOf(offers[0]) + (e.ok === false ? ", but only on this screen: with no room to save the change, the saved copy stays until there is room. "
+        : ". ") + "Undo works until you leave this list.");
     }, 0);
   });
+
+  // Writer's line under the page said "NOT saved" of a letter that STORAGE had
+  // saved by itself since. Only that line is mended, and put back if the letter
+  // gives way again.
+  var line = null, was = "", ours = "";
+  if (S.onSaved) {
+    (Lantern.writerEditHooks = Lantern.writerEditHooks || []).push(function (api) { line = api.page.nextElementSibling; ours = ""; });
+    S.onSaved(function (e) {
+      if (e.name !== "writer.docs" || !line) return;
+      var now = line.textContent;
+      if (e.ok && /NOT saved: /.test(now)) {
+        was = now; ours = line.textContent = now.replace(/NOT saved: .*$/, "saved"); line.style.color = "";
+      } else if (!e.ok && ours && now === ours) { line.textContent = was; line.style.color = "var(--bad,#b91c1c)"; }
+    });
+  }
 })();
 // ===========================================================================
 // MODULE: DELETE_UNDO - END
@@ -10343,8 +10458,13 @@ Lantern.drawSymbols = (function () {
   var L = window.Lantern, D = L && L.drawSymbols;
   if (!D) return;
   var LIMIT = 200, LEAN = 20, ROUND = 20, WAVE = 6, pen;
-  // marks that stay with the character before them when a word is split
-  var JOINS = /[\u0300-\u036F\u0591-\u05C7\u064B-\u065F\u200D\uFE0F\uDC00-\uDFFF]/;
+  // for a browser with no Intl.Segmenter: marks that stay with the character
+  // before them (accents, Indic, Thai, Lao, Burmese, Khmer, variation
+  // selectors, joiners, skin tones), and what a virama joins to the next letter
+  var JOINS = /^([\u0300-\u036F\u0483-\u0489\u0591-\u05C7\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06DC\u06DF-\u06E4\u06E7-\u06ED\u0900-\u0903\u093A-\u093C\u093E-\u094F\u0951-\u0957\u0962\u0963\u0981-\u0983\u09BC\u09BE-\u09CD\u09D7\u09E2\u09E3\u0A01-\u0A03\u0A3C-\u0A51\u0A70\u0A71\u0A75\u0A81-\u0A83\u0ABC\u0ABE-\u0ACD\u0AE2\u0AE3\u0B01-\u0B03\u0B3C\u0B3E-\u0B57\u0B62\u0B63\u0B82\u0BBE-\u0BCD\u0BD7\u0C00-\u0C04\u0C3C\u0C3E-\u0C56\u0C62\u0C63\u0C81-\u0C83\u0CBC\u0CBE-\u0CD6\u0CE2\u0CE3\u0D00-\u0D03\u0D3B\u0D3C\u0D3E-\u0D4D\u0D57\u0D62\u0D63\u0D81-\u0D83\u0DCA-\u0DDF\u0DF2\u0DF3\u0E31\u0E33-\u0E3A\u0E47-\u0E4E\u0EB1\u0EB3-\u0EBC\u0EC8-\u0ECE\u102B-\u103E\u17B4-\u17D3\u200C\u200D\u20D0-\u20F0\u3099\u309A\uFE00-\uFE0F\uFE20-\uFE2F\uDC00-\uDFFF]|\uD83C[\uDFFB-\uDFFF]|\uDB40)/;
+  var TIES = /([\u094D\u09CD\u0ACD\u0B4D\u0C4D\u0D4D\u1039\u17D2]\u200D?|\u200D)$/;
+  var FLAG = /^\uD83C[\uDDE6-\uDDFF]$/, seg = null;
+  try { if (window.Intl && Intl.Segmenter) seg = new Intl.Segmenter(undefined, { granularity: "grapheme" }); } catch (e) {}
 
   function width(s, fs) {
     if (pen === undefined) {
@@ -10357,11 +10477,19 @@ Lantern.drawSymbols = (function () {
     }
     return 0.64 * fs * s.length;
   }
+  // the characters of s as a reader sees them
   function chars(s) {
-    var out = [], i, ch;
-    for (i = 0; i < s.length; i++) {
+    var out = [], i, ch, all, g, last;
+    if (seg) {
+      all = seg.segment(s);
+      for (i = 0; i < s.length; i += g.length) { g = all.containing(i).segment; out.push(g); }
+      return out;
+    }
+    for (i = 0; i < s.length; i += ch.length) {
       ch = s.charAt(i);
-      if (out.length && (JOINS.test(ch) || /\u200D$/.test(out[out.length - 1]))) out[out.length - 1] += ch;
+      if (/^[\uD800-\uDBFF][\uDC00-\uDFFF]/.test(s.substr(i, 2))) ch = s.substr(i, 2);
+      last = out.length ? out[out.length - 1] : "";
+      if (last && (JOINS.test(ch) || TIES.test(last) || (FLAG.test(ch) && FLAG.test(last)))) out[out.length - 1] += ch;
       else out.push(ch);
     }
     return out;
@@ -10480,12 +10608,13 @@ Lantern.drawSymbols = (function () {
   }
 
   function ask() {
-    var s = window.prompt("Words in it (leave empty for none)"), n = LIMIT - 1;
+    var s = window.prompt("Words in it (leave empty for none)"), c, t = "", i;
     if (s === null || s === undefined) return null;
     s = String(s).replace(/\s+/g, " ").replace(/^ | $/g, "");
     if (s.length > LIMIT) {
-      if (/[\uD800-\uDBFF]/.test(s.charAt(n - 1))) n--;
-      s = s.slice(0, n) + "\u2026";
+      c = chars(s.slice(0, 2 * LIMIT));
+      for (i = 0; i < c.length && t.length + c[i].length < LIMIT; i++) t += c[i];
+      s = t + "\u2026";
     }
     return s;
   }
@@ -10610,8 +10739,18 @@ Lantern.drawSymbols = (function () {
 // and the steps Select takes with them:
 //   inside(b, p, pad)  the point p in the box b, pad wider
 //   held(list, dx, dy, w, h, grid)  [dx, dy], clamped on a canvas w by h
-//   middle(list, grid)  the middle of its box, on the grid (or to 1)
+//   sight(list, w, h, grid)  the list itself, or copies moved just far enough
+//                      that clamp's 10 of it are in sight
+//   middle(list, grid)  the middle of its box, on the grid (or to 1; a label or
+//                      a dot alone: its own)
 //   turn(list, c)      copies turned a quarter turn about c
+//   wordy(o)           a symbol with words on a filled ground, or lines of words
+//                      one under another that would, turned, lie on one another
+//   turned(list, last, w, h, grid)  one press of Turn: { of, say, ... }, of the
+//                      list after it (the same list: nothing changed), say the
+//                      words for it. Wordy ones stay. last: what the press before
+//                      gave; the turns are then counted from where that one
+//                      began, so that four bring it back, held in sight or not
 //   resize(list, k, max)  copies k times as big about their middle, or null
 //                      when that is under 10, over max, or no change
 //   swap(scene, sel, next)  the scene with each of sel replaced by its next
@@ -10687,12 +10826,42 @@ Lantern.drawSymbols = (function () {
     var b = box(list);
     return b ? [dx && clamp(dx, b[0], b[2], w, grid), dy && clamp(dy, b[1], b[3], h, grid)] : [0, 0];
   }
+  function sight(list, w, h, grid) {
+    var b = box(list), x = b ? clamp(0, b[0], b[2], w, grid) : 0, y = b ? clamp(0, b[1], b[3], h, grid) : 0;
+    return x || y ? list.map(function (o) { return map(o, 1, x, y); }) : list;
+  }
   function middle(list, grid) {
-    var b = box(list), g = grid || 1;
+    var b = box(list), g = grid || 1, o = list[0];
+    if (!grid && list.length === 1 && (o.t === "text" || (o.pts && o.pts.length === 1))) return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
     return b ? [Math.round((b[0] + b[2]) / 2 / g) * g, Math.round((b[1] + b[3]) / 2 / g) * g] : [0, 0];
   }
   function turn(list, c) {
     return list.map(function (o) { return map(S.turn(o, 1, c[0], c[1]), 1, 0, 0); });
+  }
+  function wordy(o) {
+    var all = [], words;
+    if (o.t !== "group") return false;
+    (function walk(s) { if (s.t === "group") s.shapes.forEach(walk); else all.push(s); })(o);
+    words = all.filter(function (s) { return s.t === "text"; });
+    return words.some(function (t) {
+      return all.some(function (s) {
+        if (s.t !== "text") return s.f && S.hit(s, t.x, t.y, 0);
+        return s !== t && Math.abs(s.x - t.x) < 2 && Math.abs(s.y - t.y) < 0.32 * (t.fs || 16) * (String(s.s).length + String(t.s).length);
+      });
+    });
+  }
+  function turned(list, last, w, h, grid) {
+    var on = last && last.of === list, from = on ? last.from : list, q = on ? (last.q + 1) % 4 : 1;
+    var go = from.filter(function (o) { return !wordy(o); }), n = from.length - go.length;
+    var c = on ? last.at : middle(go, grid), i = 0, next, all;
+    next = sight(go.map(function (o) { return map(S.turn(o, q, c[0], c[1]), 1, 0, 0); }), w, h, grid);
+    all = from.map(function (o) { return wordy(o) ? o : next[i++]; });
+    function plain(l) { return JSON.stringify(l.map(function (o) { return map(o, 1, 0, 0); })); }
+    if (plain(all) === plain(list)) return { of: list, from: list, q: 0, at: c, say:
+      n ? "Not turned: a box with words in it stays upright." :
+      list.every(function (o) { return o.t === "text"; }) ? "Nothing changed: words stay upright." : "Nothing changed: it looks the same turned." };
+    return { of: all, from: from, q: q, at: c, say: "Turned a quarter turn" +
+      (n > 1 ? ", but for " + n + " boxes with words, which stay upright." : n ? ", but for 1 box with words, which stays upright." : ".") };
   }
   // The smallest size is measured without the lines' thickness, which stays:
   // a broad stroke would else shrink to a dot.
@@ -10719,7 +10888,7 @@ Lantern.drawSymbols = (function () {
     return [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[0], p[0]), Math.max(a[1], p[1])];
   }
   Lantern.drawMoves = { map: map, box: box, clamp: clamp, order: order, top: top, within: within,
-    inside: inside, held: held, middle: middle, turn: turn, resize: resize, swap: swap, point: point, place: place, rect: rect };
+    inside: inside, held: held, sight: sight, middle: middle, turn: turn, wordy: wordy, turned: turned, resize: resize, swap: swap, point: point, place: place, rect: rect };
 })();
 // MODULE: DRAW_MOVES - END
 
@@ -10740,7 +10909,7 @@ Lantern.drawSymbols = (function () {
   function open(api) {
     var cv = api.canvas, wrap = cv.parentNode, ctx = cv.getContext && cv.getContext("2d");
     var rows = [wrap.children[0], wrap.children[1]], wasPos = wrap.style.position;
-    var sel = [], press = null, pivot = null, btns = [], me = { canvas: cv, end: end };
+    var sel = [], press = null, last = null, hold = null, btns = [], me = { canvas: cv, end: end };
 
     function el(tag, id, attrs) { var n = Lantern.el(tag, attrs); n.id = id; return n; }
     var bar = el("div", "dr-sel", { "class": "row", role: "toolbar", "aria-label": "Select and move", style: "gap:6px;margin:4px 0" });
@@ -10773,7 +10942,7 @@ Lantern.drawSymbols = (function () {
       for (var i = 0; i < 7; i++) btns[i].disabled = !sel.length;
       lay(M.box(sel), 4);
     }
-    function select(list) { sel = list; show(); }
+    function select(list) { sel = list; hold = null; show(); }
     function cancel() { press = null; api.render(); lay(M.box(sel), 4); }
     // what is no longer in the drawing (Undo, Clear, erased) is let go of
     function sync() {
@@ -10783,29 +10952,28 @@ Lantern.drawSymbols = (function () {
       else if (!press) lay(M.box(sel), 4);
     }
 
-    // next takes the selection's place (list: the whole drawing, when given)
-    function put(next, words, list) {
+    // next takes the selection's place (list: the whole drawing, when given;
+    // run: one step of Undo with the change before, if that had the same run)
+    function put(next, words, list, run) {
       if (list || JSON.stringify(next) !== JSON.stringify(sel)) {
-        api.replace(list || M.swap(api.scene(), sel, next)); sel = next;
+        api.replace(list || M.swap(api.scene(), sel, next), run); sel = next;
       }
       show(words);
     }
     function held(dx, dy) { return M.held(sel, dx, dy, cv.width, cv.height, api.grid()); }
     function moved(d) { return function (o) { return M.map(o, 1, d[0], d[1]); }; }
-    function shift(d) { if (d[0] || d[1]) put(sel.map(moved(d)), "Moved."); }
+    function shift(d, run) { if (d[0] || d[1]) put(sel.map(moved(d)), "Moved.", null, run); }
     function copy() {
       var s = api.scene(), next = s.filter(has).map(moved(held(20, 20)));
       put(next, "Copied. Drag the copy where you want it.", s.concat(next));
     }
-    // again: about the same point, so that four turns bring it back
     function turn() {
-      var c = pivot && pivot.of === sel ? pivot.at : M.middle(sel, api.grid());
-      put(M.turn(sel, c), "Turned a quarter turn.");
-      pivot = { of: sel, at: c };
+      last = M.turned(sel, last, cv.width, cv.height, api.grid());
+      put(last.of, last.say);
     }
     function resize(k, words, stop) {
       var next = M.resize(sel, k, 2 * Math.max(cv.width, cv.height));
-      if (next) put(next, words); else show(stop);
+      if (next) put(M.sight(next, cv.width, cv.height, api.grid()), words); else show(stop);
     }
     function order(front, words, already) {
       var list = M.order(api.scene(), sel, front);
@@ -10868,17 +11036,21 @@ Lantern.drawSymbols = (function () {
       if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable || document.querySelector(".guide-overlay")) return;
       if (k === "Escape") { if (press) cancel(); else if (sel.length) select([]); else end(); }
       else if (press || !sel.length) return;
-      else if (DIRS[k]) shift(held(DIRS[k][0] * n, DIRS[k][1] * n));
+      else if (DIRS[k]) {
+        if (!e.repeat || !hold) hold = { key: k };   // held down: one step of Undo
+        shift(held(DIRS[k][0] * n, DIRS[k][1] * n), hold);
+      }
       else if (k === "Delete" || k === "Backspace") del();
       else return;
       e.preventDefault();
     }
+    function release(e) { if (hold && hold.key === e.key) hold = null; }
     // another tool, symbol or mode: ended before Draw's own handler runs
     function leave(e) {
       if ((rows[0].contains(e.target) || rows[1].contains(e.target)) && (e.type === "change" || e.target.tagName === "BUTTON")) end();
     }
     var ears = [[wrap, "mousedown", down], [wrap, "touchstart", down], [wrap, "touchmove", move], [wrap, "touchend", up], [wrap, "touchcancel", up],
-      [wrap, "click", leave], [wrap, "change", leave], [window, "mousemove", move], [window, "mouseup", up], [window, "keydown", key],
+      [wrap, "click", leave], [wrap, "change", leave], [window, "mousemove", move], [window, "mouseup", up], [window, "keydown", key], [window, "keyup", release],
       [window, "click", sync, false], [window, "contextmenu", sync, false], [window, "keydown", sync, false], [window, "resize", sync, false]];
     function hear(how) { ears.forEach(function (x) { x[0][how](x[1], x[2], x[3] !== false); }); }
     function gone() { if (document.contains(cv)) return false; end(); return true; }
@@ -10910,14 +11082,16 @@ Lantern.drawSymbols = (function () {
 // MODULE: DRAW_KEEP - START
 // Depends: CORE, STORAGE, SHELL, DRAW_SHAPES, DRAW
 // Exports: NONE
-// Boundary: Adds the button 'My drawings' to Lantern.drawTools (the dialog #dr-keep; the collection draw.kept). Exports nothing. By hand only: owes the Draw door.
-// By hand only: owes the Draw door (agent/DOORS.md).
+// Boundary: Adds the button 'My drawings' to Lantern.drawTools (the dialog #dr-keep; the collection draw.kept). By hand only: owes the Draw door.
 (function () {
-  var KEY = "draw.kept", MAX = 80, BIG = 400000;
+  var KEY = "draw.kept", PREV = "draw.scene.prev", MAX = 80, BIG = 400000, TITLE = "Keep this drawing by name, and open the ones you kept";
+  var S = Lantern.store, FULL = "There is no room to keep it. Nothing was changed.";
+  var fitted = []; // [as Draw fitted it to the canvas, as it is kept], the last three opened
   var last = ""; // the name last kept or opened since the page was loaded
   var T = window.Lantern.drawTools = window.Lantern.drawTools || [];
+  function text(v) { return JSON.stringify(v); }
   function quote(s) { return "\u201c" + s + "\u201d"; }
-  function col() { return Lantern.store.collection(KEY); }
+  function col() { return S.collection(KEY); }
   function tidy(s) {
     s = String(s).replace(/\s+/g, " ").trim().slice(0, MAX);
     // never half of a two-part character
@@ -10930,43 +11104,57 @@ Lantern.drawSymbols = (function () {
       if (all[i].id !== but && String(all[i].title).toLowerCase() === low) return all[i];
     return null;
   }
-  // write(change): false, with everything as it was, when there is no room
-  function write(change) {
-    var before = Lantern.store.get(KEY, {});
-    change();
-    if (!Lantern.store.ok || Lantern.store.ok()) return true;
-    Lantern.store.set(KEY, before);
+  // save(map): false, with everything as it was, when there is no room
+  function save(map) {
+    var before = S.get(KEY, {});
+    if (S.set(KEY, map) !== false) return true;
+    S.set(KEY, before);
     return false;
   }
-  // thumb(shapes): a small picture, the whole drawing inside 120 by 80
-  function thumb(shapes) {
-    var S = Lantern.drawShapes, cv = document.createElement("canvas");
-    cv.width = 120; cv.height = 80;
-    cv.setAttribute("style", "flex:none;background:#fff;border:1px solid var(--line);border-radius:6px");
-    var ctx = cv.getContext ? cv.getContext("2d") : null;
-    if (!ctx || !S || !S.render || !S.bbox) return cv;
-    try {
-      var b = [Infinity, Infinity, -Infinity, -Infinity];
-      shapes.forEach(function (o) {
-        var x = S.bbox(o);
-        b = [Math.min(b[0], x[0]), Math.min(b[1], x[1]), Math.max(b[2], x[2]), Math.max(b[3], x[3])];
-      });
-      if (!isFinite(b[0])) return cv;
-      var w = Math.max(1, b[2] - b[0]), h = Math.max(1, b[3] - b[1]), k = Math.min(1, 116 / w, 76 / h);
-      ctx.translate((120 - w * k) / 2, (80 - h * k) / 2);
-      ctx.scale(k, k);
-      ctx.translate(-b[0], -b[1]);
-      shapes.forEach(function (o) { S.render(ctx, o); });
-    } catch (e) { /* a shape that cannot be drawn: the row still stands */ }
-    return cv;
+  // DRAW_SVG's, as Lantern.drawThumb is: a curve still being tapped is finished first, as by a double-click
+  function nothing(api) {
+    return Lantern.drawNothing ? Lantern.drawNothing(api) : api.scene().length ? "" : "Nothing is drawn yet.";
   }
-  function show(api) {
+  // spare(api): before an Open, which puts Draw's stored drawing in PREV. What
+  // that would drop (the one in PREV; a canvas another page wrote over) and is
+  // not kept is kept here. Its names; null, nothing changed, when there is no room.
+  function spare(api) {
+    var before = S.get(KEY, {}), map = S.get(KEY, {}), prev = S.get(PREV, null), now = S.get("draw.scene", []);
+    var have = { "[]": 1, "null": 1 }, names = [], id, aside = text(now), ok;
+    for (id in before) have[text(before[id].shapes)] = 1;
+    fitted.forEach(function (f) { if (have[f[1]]) have[f[0]] = 1; });
+    var move = !have[aside];
+    have[aside === "[]" ? text(prev) : aside] = 1;
+    [prev, api.scene()].forEach(function (s) {
+      var d = new Date(), at = "Not kept, " + d.getDate() + " " + "JanFebMarAprMayJunJulAugSepOctNovDec".substr(d.getMonth() * 3, 3) + d.toTimeString().replace(/^(\d+:\d+).*/, " $1"), name = at, n = 1;
+      if (have[text(s)]) return;
+      have[text(s)] = 1;
+      while (names.indexOf(name) >= 0 || named(name)) name = at + " (" + ++n + ")";
+      names.push(name);
+      id = Lantern.uid();
+      map[id] = { id: id, title: name, shapes: s, updated: +d };
+    });
+    ok = !names.length || save(map);
+    if (ok && (!move || S.set(PREV, now) !== false)) return names;
+    if (ok && names.length) S.set(KEY, before);
+    if (prev) S.set(PREV, prev); else S.remove(PREV);
+    return null;
+  }
+  function show(api, words) {
     var el = Lantern.el, old = document.getElementById("dr-keep");
     if (old) old.parentNode.removeChild(old);
     function close() {
       window.removeEventListener("hashchange", close);
+      window.removeEventListener("keydown", hush, true);
       if (ov.parentNode) ov.parentNode.removeChild(ov);
     }
+    // Draw's keys (undo, redo, turn) do nothing behind the dialog
+    function hush(e) {
+      if (!document.contains(ov)) close();
+      else if (e.target !== input && /^[zyr]$/i.test(e.key)) e.stopPropagation();
+    }
+    var brief = S.persistent === false; // storage blocked
+    var till = brief ? " Only until Lantern is closed: this browser does not let it save." : "";
     var input = el("input", { type: "text", placeholder: "Name of this drawing", "aria-label": "Name of this drawing",
       maxlength: MAX, style: "flex:1;min-width:0;min-height:40px",
       onkeydown: function (e) { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); keep(); } } });
@@ -10975,65 +11163,63 @@ Lantern.drawSymbols = (function () {
     var add = el("button", { "class": "primary", text: "Keep this drawing", style: "min-height:40px", onclick: keep });
     add.id = "dr-keep-add";
     var say = el("div", { role: "status", "aria-live": "polite", "class": "muted", style: "margin:10px 0;overflow-wrap:anywhere",
-      text: "Kept on this device, and in Backup. Opening one puts the drawing on the canvas aside: Restore previous drawing brings it back." });
+      text: words || (brief ? "Kept" + till.replace(" Only", " only") : "Kept on this device, and in Backup.") + " Opening one puts the drawing on the canvas aside: Restore previous drawing brings it back." });
     say.id = "dr-keep-say";
     var list = el("div");
     function tell(s) { say.textContent = s; }
     function gone() { tell("That kept drawing is no longer there."); paint(); }
     function keep() {
-      var shapes = api.scene(), name = tidy(input.value);
-      if (!shapes || !shapes.length) { tell("Nothing is drawn yet."); return; }
+      var none = nothing(api), shapes = api.scene(), name = tidy(input.value);
+      if (none) { tell(none); return; }
       if (!name) { tell("Type a name for it first."); return; }
-      var json = JSON.stringify(shapes);
-      if (json.length >= BIG) { tell("This drawing is too big to keep here. Save PNG keeps its picture."); return; }
+      if (text(shapes).length >= BIG) { tell("This drawing is too big to keep here. Save PNG keeps its picture."); return; }
       var had = named(name);
       if (had && !window.confirm("Replace the kept drawing " + quote(had.title) + " with the one on the canvas?")) { tell("Not kept."); return; }
-      if (!write(function () { col().put({ id: had ? had.id : Lantern.uid(), title: name, shapes: JSON.parse(json) }); })) {
-        tell("There is no room to keep it. Nothing was changed."); return;
-      }
+      var map = S.get(KEY, {}), id = had ? had.id : Lantern.uid();
+      map[id] = { id: id, title: name, shapes: shapes, updated: Date.now() };
+      if (!save(map)) { tell(FULL); return; }
       last = name; input.value = name;
-      tell("Kept " + quote(name) + ".");
+      tell("Kept " + quote(name) + "." + till);
       paint();
     }
-    function open(id) {
-      var d = col().get(id);
-      if (!d) { gone(); return; }
+    function open(d) {
       if (!Lantern.drawDocs || !Lantern.drawDocs.open) return;
+      nothing(api);
+      var names = spare(api), was = text(S.get("draw.scene", [])), now;
+      if (!names) { paint(); tell("Not opened: a drawing you have not kept would be lost, and there is no room to keep it. Nothing was changed."); return; }
       last = d.title;
       close();
       Lantern.drawDocs.open(d.shapes, d.title);
+      now = text(S.get("draw.scene", []));
+      if (now !== was) fitted = [[now, text(d.shapes)]].concat(fitted).slice(0, 3);
+      if (names.length) again("Opened " + quote(d.title) + ". So that nothing is lost, what you had not kept is now kept as " + names.map(quote).join(" and ") + "." + till);
     }
-    function rename(id) {
-      var d = col().get(id);
-      if (!d) { gone(); return; }
+    function rename(d) {
       var name = window.prompt("New name", d.title);
       if (name === null) return;
       name = tidy(name);
       if (!name) { tell("A drawing needs a name."); return; }
-      if (named(name, id)) { tell("Another kept drawing has that name."); return; }
-      var map = Lantern.store.get(KEY, {}), was;
+      if (named(name, d.id)) { tell("Another kept drawing has that name."); return; }
+      var map = S.get(KEY, {}), id = d.id, was = d.title;
       if (!map[id]) { gone(); return; }
-      was = map[id].title;
       map[id].title = name; // its date stays: the drawing did not change
-      if (!write(function () { Lantern.store.set(KEY, map); })) { tell("There is no room to keep it. Nothing was changed."); return; }
+      if (!save(map)) { tell(FULL); return; }
       if (last === was) { last = name; input.value = name; }
       tell("Renamed " + quote(name) + ".");
       paint();
     }
-    function drop(id) {
-      var d = col().get(id);
-      if (!d) { gone(); return; }
+    function drop(d) {
       var what = "the kept drawing " + quote(d.title);
       if (!(Lantern.confirmDel ? Lantern.confirmDel(what) : window.confirm("Delete " + what + "?"))) return;
-      var map = Lantern.store.get(KEY, {});
-      delete map[id];
-      Lantern.store.set(KEY, map);
+      var map = S.get(KEY, {});
+      delete map[d.id];
+      S.set(KEY, map);
       tell("Deleted " + quote(d.title) + ".");
       paint();
     }
     function button(words, d, act) {
       return el("button", { text: words, "aria-label": words + " " + d.title, style: "min-height:36px",
-        onclick: function () { act(d.id); } });
+        onclick: function () { var now = col().get(d.id); if (now) act(now); else gone(); } });
     }
     function paint() {
       var all = col().all();
@@ -11041,7 +11227,7 @@ Lantern.drawSymbols = (function () {
       if (!all.length) { list.appendChild(el("p", { "class": "muted", text: "No drawings kept yet." })); return; }
       all.forEach(function (d) {
         list.appendChild(el("div", { "class": "dr-keep-row", style: "display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)" }, [
-          thumb(d.shapes || []),
+          Lantern.drawThumb ? Lantern.drawThumb(d.shapes || []) : el("span"),
           el("div", { style: "flex:1;min-width:120px;overflow-wrap:anywhere" }, [
             el("div", { "class": "dr-keep-title", text: d.title }),
             el("div", { "class": "muted", text: new Date(d.updated).toLocaleString() })
@@ -11063,17 +11249,25 @@ Lantern.drawSymbols = (function () {
     ]);
     ov.id = "dr-keep";
     paint();
+    window.addEventListener("keydown", hush, true);
     window.addEventListener("hashchange", close); // Back leaves no dialog behind
     document.body.appendChild(ov);
   }
-  T.push({ label: "My drawings", title: "Keep this drawing by name, and open the ones you kept", run: show });
+  // the dialog once more, saying this, on the canvas Draw made anew
+  var next = "";
+  function again(words) {
+    next = words;
+    Array.prototype.some.call(document.querySelectorAll(".dwrap button"), function (b) { if (b.title !== TITLE) return false; b.click(); return true; });
+    if (next) { next = ""; window.alert(words); }
+  }
+  T.push({ label: "My drawings", title: TITLE, run: function (api) { var w = next; next = ""; show(api, w); } });
 })();
 // MODULE: DRAW_KEEP - END
 
 // MODULE: DRAW_SVG - START
 // Depends: CORE, DRAW_SHAPES, DRAW
 // Exports: NONE
-// Boundary: Lantern.drawSvg(shapes) -> the drawing as SVG text, '' for nothing; adds the buttons 'Print' and 'Save SVG' to Lantern.drawTools. By hand only: owes the Draw door.
+// Boundary: Lantern.drawSvg(shapes) -> the drawing as SVG text, '' for nothing; Lantern.drawNothing(api) -> why there is nothing to save, '' when there is Lantern.drawThumb(shapes) -> a small canvas (DRAW_KEEP uses both); adds the buttons 'Print' and 'Save SVG' to Lantern.drawTools. By hand only: owes the Draw door.
 // ===========================================================================
 // Print and Save SVG (1.24.65). The file draws each shape as
 // Lantern.drawShapes.render draws it on the canvas, on white, with no grid,
@@ -11158,10 +11352,40 @@ Lantern.drawSymbols = (function () {
       "<rect x=\x22" + x + "\x22 y=\x22" + y + size + " fill=\x22#ffffff\x22/>" + out.join("") + "</svg>";
   };
 
+  // drawThumb(shapes) -> a canvas with a small picture, the whole drawing inside 120 by 80
+  Lantern.drawThumb = function (shapes) {
+    var S = Lantern.drawShapes, cv = document.createElement("canvas");
+    cv.width = 120; cv.height = 80;
+    cv.setAttribute("style", "flex:none;background:#fff;border:1px solid var(--line);border-radius:6px");
+    try {
+      var ctx = cv.getContext("2d"), b = [Infinity, Infinity, -Infinity, -Infinity];
+      shapes.forEach(function (o) {
+        var x = S.bbox(o);
+        b = [Math.min(b[0], x[0]), Math.min(b[1], x[1]), Math.max(b[2], x[2]), Math.max(b[3], x[3])];
+      });
+      if (!isFinite(b[0])) return cv;
+      var w = Math.max(1, b[2] - b[0]), h = Math.max(1, b[3] - b[1]), k = Math.min(1, 116 / w, 76 / h);
+      ctx.translate((120 - w * k) / 2, (80 - h * k) / 2);
+      ctx.scale(k, k);
+      ctx.translate(-b[0], -b[1]);
+      shapes.forEach(function (o) { S.render(ctx, o); });
+    } catch (e) { /* a shape that cannot be drawn: the row still stands */ }
+    return cv;
+  };
+  // drawNothing(api): why there is nothing to save, or "". A curve still being
+  // tapped is finished first, as Draw does for a double-click (one Undo).
+  Lantern.drawNothing = function (api) {
+    var cv = api.canvas, ev = document.createEvent("Event"), row = cv.parentNode && cv.parentNode.querySelector(".widthctl");
+    ev.initEvent("dblclick", false, false);
+    cv.dispatchEvent(ev);
+    if (api.scene().length) return "";
+    // Draw paints its buttons anew only when Curve is the tool
+    return row && !document.contains(row) ? "A curve needs two points or more: tap them, then press Finish." : "Nothing is drawn yet.";
+  };
   // the drawing as SVG text, or '' after saying that there is none
   function picture(api) {
-    var svg = Lantern.drawSvg(api.scene());
-    if (!svg) window.alert("Nothing is drawn yet.");
+    var none = Lantern.drawNothing(api), svg = Lantern.drawSvg(api.scene());
+    if (!svg) window.alert(none || "Nothing is drawn yet.");
     return svg;
   }
   var T = Lantern.drawTools = Lantern.drawTools || [];
