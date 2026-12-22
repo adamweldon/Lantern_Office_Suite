@@ -22,6 +22,10 @@
 // slides_tools (1.24.63: the slide sorter, and the notes strip, black and white screen, pointer and progress bar in Present).
 // calc_fixes (1.24.64: the calculation fixes of 1.25.0 as reviewed orders: fmtNum, FORMULA, SHEET_FN_CORE, relativistic KE,
 // sunrise clock, map scale, invoice cents, quorum, resistor entries; agent/orders/2026-12-20-calc).
+// restore_undo (1.24.65: a refused save kept and tried again, a restore whole or not at all, a deleted document put back).
+//
+// draw_tools (1.24.65: Draw's Select, the Diagram mode, My drawings, Print and Save SVG).
+//
 (async () => {
   const L = window.Lantern, out = { __fail: [] };
   const last = !window.__foreman || window.__foreman.wave >= window.__foreman.waves;
@@ -697,6 +701,127 @@
     held(r.invoice === '1.02', 'an invoice of 1 x 1.005 and 1 x 0.005: ' + r.invoice);
     held(r.quorum === '1 of 3', 'a third of 3 members: ' + r.quorum);
     held(r.ohms === 'none', '"4.7k, 220" in the resistor box: ' + r.ohms);
+    return r;
+  });
+  // (1.24.65) restore_undo: orders r1 (STORAGE, DELETE_UNDO) and r2 (RESTORE_CORE, BACKUP) of 2026-12-21
+  // (tests/storage_retry_1265.js, delete_undo_1265.js, restore_core_1265.js, browser/restore_undo_1265.py). Keys of the
+  // probe's own ('probe.ru.*') and one deck of flashcards; both are taken away after. The browser's refusal is played
+  // by a setItem that throws for the probe's keys. Booleans and short words only.
+  await section('restore_undo', async () => {
+    const S = L.store, P = Storage.prototype, real = P.setItem, was = location.hash, ask = window.confirm, disk = (k) => localStorage.getItem('lantern.' + k);
+    const r = { retry: null, core: !!(L.backupRestore && L.backupRestore.apply), whole: null, back: null, offered: null, undone: null, words: null };
+    const refuse = (re) => { P.setItem = function (k) { if (re.test(k)) { const e = new Error('QuotaExceededError'); e.name = 'QuotaExceededError'; throw e; } return real.apply(this, arguments); }; };
+    if (!S.persistent) return 'no storage in this page';
+    const cards = disk('cards.decks');
+    try {
+      // a save refused, then room made by another
+      S.set('probe.ru.big', 'xxxxxxxxxxxxxxxxxxxx'); S.set('probe.ru.a', 1);
+      refuse(/probe\.ru\.a$/); S.set('probe.ru.a', 2); P.setItem = real;
+      const waits = S.pending ? S.pending().join() : 'no pending()';
+      S.set('probe.ru.big', 'x');
+      r.retry = waits + ' then ' + disk('probe.ru.a');
+      // a restore whose second write is refused
+      if (r.core) {
+        S.set('probe.ru.a', 1); S.remove('probe.ru.big');
+        const g = L.backupRestore.read(JSON.stringify({ __lantern__: 'probe', 'probe.ru.a': 9, 'probe.ru.zz': 'yyyyyyyyyy' }));
+        refuse(/probe\.ru\.zz$/); const a = L.backupRestore.apply(g.groups); P.setItem = real;
+        r.back = a.ok + ' ' + a.reason + ' ' + disk('probe.ru.a') + ' ' + disk('probe.ru.zz');
+        const b = L.backupRestore.apply(L.backupRestore.read(JSON.stringify({ __lantern__: 'probe', 'probe.ru.a': 9, 'probe.ru.zz': 'y' })).groups);
+        r.whole = b.ok + ' ' + disk('probe.ru.a') + ' ' + disk('probe.ru.zz');
+      }
+      // a deck deleted by its button and put back
+      localStorage.setItem('lantern.cards.decks', JSON.stringify({ probe: { id: 'probe', title: 'Probe deck', cards: [], updated: 5 } }));
+      location.hash = 'cards'; await sleep(150);
+      window.confirm = () => true;
+      const del = Array.prototype.filter.call(document.querySelectorAll('main > .list .item button'), (b) => b.textContent === 'Delete')[0];
+      if (del) del.click();
+      await sleep(80);
+      const u = document.getElementById('del-undo-btn'); r.offered = !!u;
+      if (u) { u.click(); await sleep(120); }
+      const now = JSON.parse(disk('cards.decks') || '{}'); r.undone = !!(now.probe && now.probe.updated === 5);
+      const box = document.querySelector('#del-undo span'); r.words = box ? box.textContent : null;
+    } finally {
+      P.setItem = real; window.confirm = ask;
+      if (cards === null) localStorage.removeItem('lantern.cards.decks'); else localStorage.setItem('lantern.cards.decks', cards);
+      ['a', 'big', 'zz'].forEach((k) => S.remove('probe.ru.' + k));
+      location.hash = was; await sleep(150);
+    }
+    held(r.retry === 'probe.ru.a then 2', 'a refused save is known and saved when there is room: ' + r.retry);
+    held(r.core && r.back === 'false room 1 null', 'a restore whose second write is refused leaves all as it was: ' + r.back);
+    held(r.whole === 'true 9 "y"', 'a restore that fits is whole: ' + r.whole);
+    held(r.offered && r.undone, `a deleted deck: Undo offered ${r.offered}, put back as it was ${r.undone}`);
+    return r;
+  });
+  // (1.24.65) draw_tools: the four Draw orders of 2026-12-21 (d1 DRAW_MOVES and DRAW_SELECT, d2 DRAW_DIAGRAM,
+  // d3 DRAW_KEEP, d4 DRAW_SVG; tests/browser/draw_*_1265.py; agent/orders/2026-12-21-draw/PLAN.md): the buttons by
+  // name; a drawing of the probe's own selected whole, turned and put back by Draw's Undo; a Decision placed through
+  // the mode while Turn is on, its words one above the other (d1 and d2 together); a drawing kept, read from the
+  // store and deleted; the picture as text. The drawing on the device, the one before it and the ones kept are put
+  // back. Names, short strings and booleans only.
+  await section('draw_tools', async () => {
+    const r = { buttons: null, mode: null, turned: null, undone: null, upright: null, kept: null, svg: null };
+    if (!L.apps || !L.apps.draw || !L.store) return notBuilt('draw_tools');
+    const keys = ['draw.scene', 'draw.scene.prev', 'draw.kept'], was = keys.map((k) => L.store.get(k, null)), hash = location.hash;
+    const fact = async (fn) => { try { return await fn(); } catch (e) { return 'threw: ' + msgOf(e).slice(0, 80); } };
+    const bs = () => [...document.querySelectorAll('.dwrap button')];
+    const btn = (t) => bs().filter((b) => b.textContent === t)[0] || null;
+    const open = async (shapes) => {
+      location.hash = ''; await sleep(60); L.store.set('draw.scene', shapes); location.hash = '#draw';
+      await until(() => document.querySelector('canvas.pad'), 5000); await sleep(60);
+    };
+    const RECT = { t: 'rect', c: '#1b2430', w: 4, f: false, o: 1, x: 100, y: 100, rw: 80, rh: 40 };
+    const one = () => { const o = L.store.get('draw.scene', [])[0] || {}; return [o.x, o.y, o.rw, o.rh].join(' '); };
+    const ask = window.prompt;
+    try {
+      await open([RECT]);
+      r.buttons = ['Select', 'My drawings', 'Print', 'Save SVG'].filter((t) => btn(t)).join(',');
+      r.turned = await fact(async () => {
+        const b = btn('Select'); if (!b) return null;
+        b.click(); await sleep(20);
+        const all = document.querySelector('#dr-sel-all'), turn = document.querySelector('#dr-sel-turn'), done = document.querySelector('#dr-sel-done');
+        if (!all || !turn || !done) return 'no bar';
+        all.click(); turn.click(); await sleep(20);
+        const t = one(); btn('Undo').click(); await sleep(20); r.undone = one(); done.click(); await sleep(20);
+        return t;
+      });
+      r.kept = await fact(async () => {
+        const b = btn('My drawings'); if (!b) return null;
+        L.store.remove('draw.kept'); b.click(); await sleep(20);
+        const n = document.querySelector('#dr-keep-name'), k = document.querySelector('#dr-keep-add'), d = document.querySelector('#dr-keep-done');
+        if (!n || !k || !d) return 'no dialog';
+        n.value = 'Probe'; k.click(); await sleep(20);
+        const m = L.store.get('draw.kept', {}), ids = Object.keys(m); d.click(); await sleep(20);
+        return ids.length === 1 ? m[ids[0]].title + ' ' + (JSON.stringify(m[ids[0]].shapes) === JSON.stringify([RECT])) : ids.length + ' kept';
+      });
+      r.svg = await fact(() => (L.drawSvg ? (L.drawSvg([RECT]).match(/viewBox=\x22([^\x22]*)\x22/) || [])[1] || 'none' : null));
+      const m = (L.drawModes || []).filter((x) => x.id === 'diagram')[0];
+      r.mode = m ? m.symbols.map((s) => s.label).join(',') : null;
+      r.upright = await fact(async () => {
+        if (!m) return null;
+        await open([]);
+        const s = document.querySelector('.dwrap select'); s.value = String(L.drawModes.indexOf(m)); s.dispatchEvent(new Event('change', { bubbles: true })); await sleep(20);
+        bs().filter((b) => /^Turn /.test(b.textContent))[0].click();
+        btn('Decision').click(); await sleep(20);
+        window.prompt = () => 'Is the oil level right?';
+        const cv = document.querySelector('canvas.pad'), q = cv.getBoundingClientRect();
+        cv.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: q.left + 200 * q.width / cv.width, clientY: q.top + 200 * q.height / cv.height }));
+        window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); await sleep(20);
+        const t = ((L.store.get('draw.scene', [])[0] || {}).shapes || []).filter((o) => o.t === 'text');
+        return t.length > 1 && t.every((o, i) => o.x === t[0].x && (!i || o.y > t[i - 1].y));
+      });
+    } finally {
+      window.prompt = ask;
+      const o = document.querySelector('#dr-keep'); if (o) o.parentNode.removeChild(o);
+      location.hash = ''; await sleep(60);
+      keys.forEach((k, i) => { if (was[i] === null) L.store.remove(k); else L.store.set(k, was[i]); });
+      location.hash = hash || ''; await sleep(50);
+    }
+    held(r.buttons === 'Select,My drawings,Print,Save SVG', 'the buttons of Draw: ' + r.buttons);
+    held(r.turned === '120 80 40 80' && r.undone === '100 100 80 40', 'Select all, Turn, then Undo: ' + JSON.stringify([r.turned, r.undone]));
+    held(r.mode === 'Start / End,Step,Decision,Input / Output,Document,Arrow \u2192,Label', 'the Diagram mode: ' + r.mode);
+    held(r.upright === true, 'a Decision placed while Turn is at 90, its lines one above the other: ' + r.upright);
+    held(r.kept === 'Probe true', 'a drawing kept: ' + r.kept);
+    held(r.svg === '88 88 104 64', 'the frame of the picture as text: ' + r.svg);
     return r;
   });
   return out;

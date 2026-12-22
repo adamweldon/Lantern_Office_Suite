@@ -1,0 +1,57 @@
+// For foreman.probe.js: one line for the header's list of keys, and one section, put after the section
+// 'calc_fixes' and before "  return out;". Written by the sub-lead of 2026-12-21 (restore and undo); tried in Chromium
+// on the untouched 1.24.64 and on a scratch stand-in of both orders, twice each (agent/orders/2026-12-21-restore/PLAN.md).
+//
+// --- header line (after the lines for calc_fixes) ---
+// restore_undo (1.24.65: a refused save kept and tried again, a restore whole or not at all, a deleted document put back).
+//
+// --- section ---
+  // (1.24.65) restore_undo: orders r1 (STORAGE, DELETE_UNDO) and r2 (RESTORE_CORE, BACKUP) of 2026-12-21
+  // (tests/storage_retry_1265.js, delete_undo_1265.js, restore_core_1265.js, browser/restore_undo_1265.py). Keys of the
+  // probe's own ('probe.ru.*') and one deck of flashcards; both are taken away after. The browser's refusal is played
+  // by a setItem that throws for the probe's keys. Booleans and short words only.
+  await section('restore_undo', async () => {
+    const S = L.store, P = Storage.prototype, real = P.setItem, was = location.hash, ask = window.confirm, disk = (k) => localStorage.getItem('lantern.' + k);
+    const r = { retry: null, core: !!(L.backupRestore && L.backupRestore.apply), whole: null, back: null, offered: null, undone: null, words: null };
+    const refuse = (re) => { P.setItem = function (k) { if (re.test(k)) { const e = new Error('QuotaExceededError'); e.name = 'QuotaExceededError'; throw e; } return real.apply(this, arguments); }; };
+    if (!S.persistent) return 'no storage in this page';
+    const cards = disk('cards.decks');
+    try {
+      // a save refused, then room made by another
+      S.set('probe.ru.big', 'xxxxxxxxxxxxxxxxxxxx'); S.set('probe.ru.a', 1);
+      refuse(/probe\.ru\.a$/); S.set('probe.ru.a', 2); P.setItem = real;
+      const waits = S.pending ? S.pending().join() : 'no pending()';
+      S.set('probe.ru.big', 'x');
+      r.retry = waits + ' then ' + disk('probe.ru.a');
+      // a restore whose second write is refused
+      if (r.core) {
+        S.set('probe.ru.a', 1); S.remove('probe.ru.big');
+        const g = L.backupRestore.read(JSON.stringify({ __lantern__: 'probe', 'probe.ru.a': 9, 'probe.ru.zz': 'yyyyyyyyyy' }));
+        refuse(/probe\.ru\.zz$/); const a = L.backupRestore.apply(g.groups); P.setItem = real;
+        r.back = a.ok + ' ' + a.reason + ' ' + disk('probe.ru.a') + ' ' + disk('probe.ru.zz');
+        const b = L.backupRestore.apply(L.backupRestore.read(JSON.stringify({ __lantern__: 'probe', 'probe.ru.a': 9, 'probe.ru.zz': 'y' })).groups);
+        r.whole = b.ok + ' ' + disk('probe.ru.a') + ' ' + disk('probe.ru.zz');
+      }
+      // a deck deleted by its button and put back
+      localStorage.setItem('lantern.cards.decks', JSON.stringify({ probe: { id: 'probe', title: 'Probe deck', cards: [], updated: 5 } }));
+      location.hash = 'cards'; await sleep(150);
+      window.confirm = () => true;
+      const del = Array.prototype.filter.call(document.querySelectorAll('main > .list .item button'), (b) => b.textContent === 'Delete')[0];
+      if (del) del.click();
+      await sleep(80);
+      const u = document.getElementById('del-undo-btn'); r.offered = !!u;
+      if (u) { u.click(); await sleep(120); }
+      const now = JSON.parse(disk('cards.decks') || '{}'); r.undone = !!(now.probe && now.probe.updated === 5);
+      const box = document.querySelector('#del-undo span'); r.words = box ? box.textContent : null;
+    } finally {
+      P.setItem = real; window.confirm = ask;
+      if (cards === null) localStorage.removeItem('lantern.cards.decks'); else localStorage.setItem('lantern.cards.decks', cards);
+      ['a', 'big', 'zz'].forEach((k) => S.remove('probe.ru.' + k));
+      location.hash = was; await sleep(150);
+    }
+    check(r.retry === 'probe.ru.a then 2', 'a refused save is known and saved when there is room: ' + r.retry);
+    check(r.core && r.back === 'false room 1 null', 'a restore whose second write is refused leaves all as it was: ' + r.back);
+    check(r.whole === 'true 9 "y"', 'a restore that fits is whole: ' + r.whole);
+    check(r.offered && r.undone, `a deleted deck: Undo offered ${r.offered}, put back as it was ${r.undone}`);
+    return r;
+  });
