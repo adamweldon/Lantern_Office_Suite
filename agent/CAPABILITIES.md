@@ -19,6 +19,12 @@ chat "send me the capability list").
 One line each: the date, the version, the tile, what a person can do now, and
 how the AI reaches it ("by hand only" when it cannot yet).
 
+- 2026-12-22, 1.24.66, Backup (every tile’s documents): a restore can join. Everything here is kept, a document only in the backup is added, one that differs in both is kept twice with the backup’s named "(copy from backup)"; Join is the choice ticked where there is work here, and the review says the counts first. The AI: by hand only (owes its door).
+- 2026-12-22, 1.24.66, Turtle Code: colours, pen width, sums, numbers with names and words of one’s own (TO ... END); a mistake said with its line, the line selected; a drawing at once, fast, slow or a step at a time, and Stop. The AI: `Lantern.turtleTools` for a module; no line of its own (owes its door).
+- 2026-12-22, 1.24.66, Turtle Code: My programs (kept by name, opened, renamed, deleted, in a backup) and Save picture (a PNG). The AI: by hand only.
+- 2026-12-22, 1.24.66, Code Lab: Go to line; a list of the program’s parts in Arduino, JavaScript, Python and Structured Text; letters larger and smaller; the bracket’s other half said by its line. The AI: `Lantern.codeOutline`, `Lantern.codeBracket` for a module; no line of its own (owes the Code Lab door).
+- 2026-12-22, 1.24.66, Code Lab: Tidy. The indents of an Arduino, JavaScript or Structured Text program put right; only white space at the edges of lines changes, and where it is not sure it changes nothing and says why. The AI: `Lantern.codeTidy` for a module; no line of its own.
+- 2026-12-22, 1.24.66, Chat (the small models): a number typed under a recipe card’s own line (a trip, a store, dozens, a running cost) is not questioned when it agrees, and when it differs the model is handed its own line and the ANSWER line to write, once; a right ORS answer is no longer questioned. The AI: by itself, in every reply.
 - 2026-12-21, 1.24.65, Backup (every tile's saved work): a backup is reviewed before anything changes, group by group in plain words; nothing made here is replaced unless ticked; it is restored whole or not at all, and the last words say what came in and what was left. The AI: by hand only (owes its door).
 - 2026-12-21, 1.24.65, every tile (saving): a change the browser refused for want of room is known, saved by itself when room is made, and the "Not saved" bar goes when nothing waits. The AI: `Lantern.store.pending()` and `retry()` for a module; no line of its own.
 - 2026-12-21, 1.24.65, Writer, Sheets, Slides, Invoice, Flashcards: Undo delete. A document deleted from the list is offered back until the list is left. The AI: by hand only.
@@ -119,7 +125,7 @@ against, and says so in the tile's sheet.
 | PDF | Acrobat | 1.24.39 to 1.24.41 | the queue, the PDF track |
 | Photo | Photoshop, GIMP | 1.24.42 | the queue, the Photo track |
 | Video | Premiere, DaVinci Resolve | 1.24.43 | the queue, the Video track |
-| Code Lab, Turtle Code | the Arduino IDE, VS Code, Scratch | never | |
+| Code Lab, Turtle Code | the Arduino IDE, VS Code, Scratch | 1.24.66 (the products from memory, not read) | `agent/tiles/codelab.md` |
 | Music, Compose | a notation program and a simple multitrack recorder (MuseScore, GarageBand); a grammar and style checker | never | |
 | Planner, Clock | a calendar with reminders (Outlook, Google Calendar); a task board | never | |
 | Ledger, Invoice | small-business bookkeeping (QuickBooks, Wave) | never | |

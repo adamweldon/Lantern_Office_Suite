@@ -25,6 +25,9 @@
 // restore_undo (1.24.65: a refused save kept and tried again, a restore whole or not at all, a deleted document put back).
 //
 // draw_tools (1.24.65: Draw's Select, the Diagram mode, My drawings, Print and Save SVG).
+// restoreJoin (1.24.66: a backup's documents joined to those here, the review's two lines, the split's names).
+// codelabTools (1.24.66: Turtle Code's new words, Step and My programs; Code Lab's Go to line, parts and Tidy).
+// cardLine (1.24.66: a number typed under a recipe card's own line: agreed with, sent back with the line, or left as before).
 //
 (async () => {
   const L = window.Lantern, out = { __fail: [] };
@@ -822,6 +825,128 @@
     held(r.upright === true, 'a Decision placed while Turn is at 90, its lines one above the other: ' + r.upright);
     held(r.kept === 'Probe true', 'a drawing kept: ' + r.kept);
     held(r.svg === '88 88 104 64', 'the frame of the picture as text: ' + r.svg);
+    return r;
+  });
+  // (1.24.66) restoreJoin: orders j1 (RESTORE_GROUPS, RESTORE_JOIN, RESTORE_CORE) and j2 (BACKUP_WORDS, BACKUP) of
+  // 2026-12-22 (tests/restore_split_1266.js, restore_join_1266.js). Flashcards' and Invoice's groups are borrowed and put
+  // back; nothing is pressed that reloads the page. Counts and short words only.
+  await section('restoreJoin', async () => {
+    const S = L.store, was = location.hash, keys = ['cards.decks', 'invoice.docs', 'invoice.nextnum'], raw = (k) => localStorage.getItem('lantern.' + k);
+    const r = { names: null, counts: null, joined: null, next: null, again: null, lines: null, ticks: null };
+    if (!S.persistent) return 'no storage in this page';
+    const B = L.backupRestore, saved = keys.map(raw);
+    const deck = (id, title, f, updated) => ({ id, title, cards: [{ id: '1', f, b: 'b', box: 1, due: 0 }], updated });
+    const bill = (id, num) => ({ id, num, date: '2026-12-01', customer: 'C' + num, cdetails: '', items: [{ d: 'x', q: 1, p: 1 }], updated: num });
+    const file = JSON.stringify({ __lantern__: 'probe', 'cards.decks': { a: deck('a', 'A', 'old', 1), b: deck('b', 'B', 'new', 1) }, 'invoice.docs': { i: bill('i', 1), j: bill('j', 6) } });
+    try {
+      r.names = ['chart.values', 'compose.tab', 'writer.docs', 'ai.engine'].map((k) => B.label(k)).join('; ');
+      localStorage.setItem('lantern.cards.decks', JSON.stringify({ a: deck('a', 'A', 'mine', 5), c: deck('c', 'C', 'mine', 5) }));
+      localStorage.setItem('lantern.invoice.docs', JSON.stringify({ i: bill('i', 1) })); localStorage.setItem('lantern.invoice.nextnum', '2');
+      // the screen first: chosen, looked at, not pressed
+      location.hash = 'backup'; await sleep(150);
+      const inp = document.querySelector('main input[type=file]'), d = new DataTransfer(); d.items.add(new File([file], 'b.json', { type: 'application/json' }));
+      inp.files = d.files; inp.dispatchEvent(new Event('change'));
+      for (let i = 0; i < 50 && !document.getElementById('bk-apply'); i++) await sleep(20);
+      const at = (c, k) => document.querySelector('#bk-review .' + c + '[data-key="' + k + '"]'), box = (e) => (e && e.querySelector('input') ? e.querySelector('input').checked : null);
+      const jl = at('bk-join', 'cards.decks'), rl = at('bk-group', 'cards.decks');
+      r.lines = jl ? jl.textContent : null; r.ticks = [box(jl), box(rl)].join();
+      if (rl) { rl.querySelector('input').click(); r.ticks += ' then ' + [box(jl), box(rl)].join(); }
+      // then the logic, on the disk
+      const g = B.read(file).groups.filter((x) => x.state === 'replace' && x.join);
+      r.counts = g.map((x) => x.key + ' ' + [x.join.add, x.join.copy, x.join.same].join('/')).join('; ');
+      g.forEach((x) => { x.how = 'join'; });
+      const a = g.length ? B.apply(g) : { ok: null }, now = JSON.parse(raw('cards.decks'));
+      r.joined = a.ok + ' ' + Object.keys(now).map((k) => k + '=' + now[k].title + ':' + now[k].cards[0].f).join('; ');
+      r.next = raw('invoice.nextnum');
+      r.again = B.read(file).groups.filter((x) => x.join).map((x) => [x.join.add, x.join.copy, x.join.same].join('/')).join('; ');
+    } finally {
+      keys.forEach((k, i) => { if (saved[i] === null) S.remove(k); else S.set(k, JSON.parse(saved[i])); });
+      location.hash = was; await sleep(150);
+    }
+    held(r.names === 'The last chart\u2019s values; The tab open in Compose; Writer documents; Which AI engine answers', 'groups in a person\u2019s words: ' + r.names);
+    held(r.counts === 'cards.decks 1/1/0; invoice.docs 1/0/1', 'what a Join would add, copy and find the same: ' + r.counts);
+    held(r.joined === 'true a=A:mine; c=C:mine; b=B:new; abk1=A (copy from backup):old', 'decks joined: ' + r.joined);
+    held(r.next === '7', 'the next invoice number after a Join: ' + r.next);
+    held(r.again === '0/0/2', 'the same backup again: ' + r.again);
+    held(r.ticks === 'true,false then false,true', 'Join ticked, Replace not; one tick takes the other: ' + r.ticks);
+    held(/^Flashcard decks: keeps the 2 here and adds 1 that is only in the backup\. 1 is in both but differs: /.test(r.lines || ''), 'the Join line: ' + r.lines);
+    return r;
+  });
+  // (1.24.66) codelabTools: the four orders of 2026-12-22 (k1 CODE, TURTLE_LANG and TURTLE_PLAY, k2 TURTLE_KEEP,
+  // k3 CODELAB_APP, CODELAB_PANELS and CODELAB_TOOLS, k4 CODELAB_TIDY; tests/browser/*_1266.py;
+  // agent/orders/2026-12-22-codelab/PLAN.md): a program with a word of its own planned; a mistake's line; the first Step
+  // in words; a program kept; the buttons of both rows; the parts of a sketch; a sketch tidied by the button and put
+  // back by Ctrl+Z's own undo. What is stored on the device is put back. Names, short strings and booleans only.
+  await section('codelabTools', async () => {
+    const r = { plan: null, mistake: null, turtle: null, step: null, kept: null, lab: null, parts: null, tidy: null, undone: null };
+    if (!L.apps || !L.apps.code || !L.apps.codelab || !L.store) return notBuilt('codelabTools');
+    const keys = ['code.last', 'code.kept', 'codelab.files', 'codelab.current', 'codelab.size'], was = keys.map((k) => L.store.get(k, null)), hash = location.hash;
+    const fact = async (fn) => { try { return await fn(); } catch (e) { return 'threw: ' + msgOf(e).slice(0, 80); } };
+    const btn = (t) => [...document.querySelectorAll('button')].filter((b) => b.textContent === t)[0] || null;
+    const names = (list) => list.filter((t) => btn(t)).join(',');
+    const open = async (id, css) => { location.hash = ''; await sleep(60); location.hash = '#' + id; await until(() => document.querySelector(css), 5000); await sleep(60); };
+    const SRC = 'TO SIDE :N\nFD :N * 2\nRT 90\nEND\nSIDE 10 SIDE 20', MESS = 'void setup() {\nif (a) {\nb();\n}\n}\nvoid loop() {}\n';
+    try {
+      r.plan = await fact(() => { if (!L.turtle) return null; const p = L.turtle.plan(SRC), m = p.moves[p.moves.length - 1]; return [p.moves.length, Math.round(m.x1), Math.round(m.y1), m.h1, p.error].join(' '); });
+      r.mistake = await fact(() => (L.turtle ? L.turtle.plan('FD 5\nFLY 5').error.line : null));
+      L.store.set('code.last', SRC); L.store.remove('code.kept');
+      await open('code', '[aria-label="Turtle drawing"]');
+      r.turtle = names(['Step', 'Stop', 'My programs', 'Save picture']);
+      r.step = await fact(async () => { const b = btn('Step'); if (!b) return null; b.click(); await sleep(20); return document.querySelector('[aria-label="Turtle drawing"]').nextSibling.textContent; });
+      r.kept = await fact(async () => {
+        const b = btn('My programs'); if (!b) return null;
+        b.click(); await sleep(20);
+        const n = document.querySelector('#tc-keep-name'), k = document.querySelector('#tc-keep-add'), d = document.querySelector('#tc-keep-done');
+        if (!n || !k || !d) return 'no dialog';
+        n.value = 'Probe'; k.click(); await sleep(20);
+        const m = L.store.get('code.kept', {}), ids = Object.keys(m); d.click(); await sleep(20);
+        return ids.length === 1 ? m[ids[0]].title + ' ' + (m[ids[0]].text === SRC) : ids.length + ' kept';
+      });
+      L.store.set('codelab.files', [{ id: 'probe', name: 'Probe', lang: 'arduino', text: MESS, updated: 1 }]); L.store.set('codelab.current', 'probe');
+      await open('codelab', 'textarea.cl-ta');
+      r.lab = names(['Go to line', 'A+', 'Tidy']);
+      r.parts = await fact(() => (L.codeOutline ? L.codeOutline(MESS, 'arduino').map((x) => x.name + ' ' + x.line).join(',') : null));
+      r.tidy = await fact(async () => {
+        const b = btn('Tidy'), t = document.querySelector('textarea.cl-ta'); if (!b) return null;
+        b.click(); await sleep(20);
+        const now = t.value.split('\n').map((l) => l.length - l.trim().length).join(' ');
+        t.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true })); await sleep(20);
+        r.undone = t.value === MESS;
+        return now;
+      });
+    } finally {
+      const o = document.querySelector('#tc-keep'); if (o) o.parentNode.removeChild(o);
+      location.hash = ''; await sleep(800);   // Code Lab saves 600 ms after the last change
+      keys.forEach((k, i) => { if (was[i] === null) L.store.remove(k); else L.store.set(k, was[i]); });
+      location.hash = hash || ''; await sleep(50);
+    }
+    held(r.plan === '4 40 -20 180 ', 'a word of one\u2019s own planned: ' + r.plan);
+    held(r.mistake === 2, 'the line of a mistake: ' + r.mistake);
+    held(r.turtle === 'Step,Stop,My programs,Save picture', 'the buttons of Turtle Code: ' + r.turtle);
+    held(r.step === 'Step 1 of 4: FD :N * 2 (line 2)', 'the first Step: ' + r.step);
+    held(r.kept === 'Probe true', 'a program kept: ' + r.kept);
+    held(r.lab === 'Go to line,A+,Tidy', 'the tools of Code Lab: ' + r.lab);
+    held(r.parts === 'setup 1,loop 6', 'the parts of a sketch: ' + r.parts);
+    held(r.tidy === '0 2 4 2 0 0 0' && r.undone === true, 'a sketch tidied and put back: ' + JSON.stringify([r.tidy, r.undone]));
+    return r;
+  });
+  // (1.24.66) cardLine: a number typed under a recipe card's own line (order h1, AI_CARD_LINE; tests/card_line_1266.js).
+  // Rounds, a value and three booleans only.
+  await section('cardLine', async () => {
+    const ask = async (q, reply) => {
+      const sent = [];
+      const o = await L.assist.solve(q, { lookup: false, call: async (m) => { sent.push(String(m[m.length - 1].content)); return reply; } });
+      return { rounds: o.rounds, back: sent[1] || '' };
+    };
+    const line = '=CONVERT(90,"mile","km")/60';
+    const wrong = await ask('How many hours does it take to drive 90 miles at 60 km/h?', line + '\n=8.2\nANSWER: 8.2 hours');
+    const agree = await ask('How many level teaspoons of sugar do I need to make 3 litres of oral rehydration solution (ORS)?', '=6*3\n=18\nANSWER: 18 level teaspoons');
+    const trip = await ask('The town is 26 miles away. How many km is it there and back?', '=CONVERT(26,"mile","km")\n=83.69\nANSWER: 83.69 km');
+    const tail = 'Reply with these two lines and nothing else:\n';
+    const r = { handed: wrong.back.endsWith(tail + line + '\nANSWER: {result} hours'), need: /NEED/.test(wrong.back), agreeRounds: agree.rounds, tripHanded: trip.back.indexOf(tail) >= 0 };
+    held(r.handed && !r.need, 'a wrong number under the right line: ' + wrong.back.slice(0, 160));
+    held(r.agreeRounds === 1, 'a number that agrees with the line took ' + r.agreeRounds + ' rounds');
+    held(!r.tripHanded, 'a round trip done in the head was handed the one-way line');
     return r;
   });
   return out;

@@ -16,7 +16,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.65 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.66 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -220,7 +220,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.65",
+  version: "1.24.66",
   apps: {},
   order: []
 };
@@ -6817,14 +6817,13 @@ Lantern.drawShapes = (function () {
 // ===========================================================================
 // MODULE: TIMER - END
 
-// MODULE: RESTORE_CORE - START
-// Depends: CORE, STORAGE
+// MODULE: RESTORE_GROUPS - START
+// Depends: CORE
 // Exports: NONE
-// Boundary: Lantern.backupRestore = {label(key), words("key=label|..."), read(text), apply(groups)}: reads a backup file against what is on this device, and writes the chosen groups whole or not at all; no screen (BACKUP draws it).
+// Boundary: Lantern.backupGroups = {label(key), words("key=label|..."), isMap(v), isDocs(key), whole(key, v), many(key, v), bare(key, here, now), care(key)}: what each group of Lantern.store is (its name for a person, its shape, its care); no disk, no screen.
 // ===========================================================================
-// A backup: {__lantern__: version, and a value for each group of Lantern.store}.
 (function () {
-  var L = window.Lantern, S = L.store, PRE = "lantern.", NUM = "invoice.nextnum", INV = "invoice.docs", has = Object.prototype.hasOwnProperty, isList = Array.isArray;
+  var L = window.Lantern, NUM = "invoice.nextnum", has = Object.prototype.hasOwnProperty, isList = Array.isArray;
   // {id: document}, and the list each document must have ("" for none)
   var DOCS = { "writer.docs": "", "sheet.docs": "", "slides.docs": "slides", "invoice.docs": "items", "cards.decks": "cards",
     "writer.snaps": "", "draw.kept": "shapes" };
@@ -6838,11 +6837,183 @@ Lantern.drawShapes = (function () {
     "codelab.files=Code Lab files|forge.overlays=Forge changes to Lantern itself|assist.endpoint=The AI server\u2019s address|library.endpoint=The library server\u2019s address|draw.kept=Drawings kept by name|" +
     "draw.scene=The drawing in Draw|draw.scene.prev=The previous drawing in Draw|invoice.nextnum=The next invoice number|code.last=The Turtle Code program|calc.history=Calculator history|calc.mem=Calculator memory|" +
     "calc.ans=The calculator\u2019s last answer|calc.deg=Calculator degrees or radians|music.song=The song in Music|ai.device.last=The AI model on this device|codelab.current=The file open in Code Lab");
+  words("assist.model=The AI model\u2019s name|ai.engine=Which AI engine answers|invoice.settings=Your business name on invoices|compose.drafts=Compose drafts|compose.practice.log=Writing practice log|mathdone=Math lessons done|" +
+    "drill.best=Math Drill best scores|typing.best=Typing best scores|convert.currency=Currency rate|timer.mins=Timer minutes|locale.lang=Language|video.project=The project in Video|video.presets=Video presets|" +
+    "photo.actions=Photo actions|photo.swatches=Photo swatches|textReader.words=Words the text reader has learned|givens.user=Your own circuits for the AI|codes.practice=Which electrical code to follow");
+  words("chart.values=The last chart\u2019s values|chart.labels=The last chart\u2019s labels|compose.tab=The tab open in Compose|rfbench.cfg=The RF Bench settings");
 
   function label(key) { return has.call(WORDS, key) ? WORDS[key] : String(key); }
   function isMap(v) { return !!v && typeof v === "object" && !isList(v); }
-  function parse(raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
   function sum(t) { for (var i = 0, n = 5381; i < t.length; i++) n = (n * 33 + t.charCodeAt(i)) % 4294967296; return n; }
+  // nothing in it, at any depth
+  function none(v) { return v === null || v === "" || (typeof v === "object" && Object.keys(v).every(function (k) { return none(v[k]); })); }
+  // would the group's own tile open it?
+  function whole(key, v) {
+    if (key === NUM) return v === null || typeof v === "number";
+    if (has.call(MAPS, key)) return isMap(v);
+    if (has.call(LISTS, key)) return isList(v) && v.every(isMap);
+    if (!has.call(DOCS, key)) return true;
+    return isMap(v) && Object.keys(v).every(function (id) {
+      var d = v[id], list = DOCS[key];
+      return isMap(d) && String(d.id) === id && (!list || (isList(d[list]) && d[list].every(isMap)));
+    });
+  }
+  // how many: documents in a document group, entries in a list, else null
+  function many(key, v) { return isList(v) || (has.call(DOCS, key) && isMap(v)) ? Object.keys(v).length : null; }
+  // here: the text here, now: its value -> "none" (nothing in it), "made" (only the tile's own example), "" (a person's)
+  function bare(key, here, now) {
+    if (now === null ? here === "null" : none(now)) return "none";
+    return has.call(MADE, key) && MADE[key] === sum(!isList(now) ? here : now.length === 1 ? now[0].name + now[0].text : "") ? "made" : "";
+  }
+
+  L.backupGroups = { label: label, words: words, isMap: isMap, whole: whole, many: many, bare: bare,
+    isDocs: function (key) { return has.call(DOCS, key); },
+    care: function (key) { return has.call(CARE, key) ? CARE[key] : ""; } };
+})();
+// ===========================================================================
+// MODULE: RESTORE_GROUPS - END
+
+// MODULE: RESTORE_JOIN - START
+// Depends: CORE
+// Exports: NONE
+// Boundary: Lantern.backupJoin = {plan(key, here, file) -> {value, add, copy, same, renamed, twice} | null}: the group that holds everything here and what is only in the backup; pure, no disk, no screen.
+// ===========================================================================
+// The same id is the same document. Nothing here is changed or left out; where the two differ the backup's
+// stands beside it as a copy. No date and no random id: the same two groups always give the same result,
+// so a second Join knows the copies of the first. Two computers that join each other's backups give one id to
+// different documents, so a content is looked for under every id that began as the same one.
+(function () {
+  var L = window.Lantern, has = Object.prototype.hasOwnProperty, KEPT = "draw.kept", MAX = 80;
+  // the field a person knows the document by
+  var NAMED = { "writer.docs": "title", "sheet.docs": "title", "slides.docs": "title", "cards.decks": "title", "draw.kept": "title",
+    "invoice.docs": "customer", "writer.snaps": "label" };
+  // what a Join puts after the name and after the id of a copy
+  var COPY = /\(copy from backup(?: \d+)?\)$/;
+  var COPIES = /(?: ?\(copy from backup(?: \d+)?\))+$/;
+  var BK = /(?:bk[1-9]\d*)+$/;
+
+  // an id may be "__proto__": a plain o[id] = v would lose the document
+  function put(o, id, v) { Object.defineProperty(o, id, { value: v, enumerable: true, writable: true, configurable: true }); }
+  // equal by value, whatever the order of the fields; skip: fields of the top level that do not count
+  function equal(a, b, skip) {
+    var k, n = 0;
+    if (a === b) return true;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+    function counts(k) { return !skip || skip.indexOf(k) < 0; }
+    for (k in a) if (has.call(a, k) && counts(k)) {
+      if (!has.call(b, k) || !equal(a[k], b[k])) return false;
+      n++;
+    }
+    return n === Object.keys(b).filter(counts).length;
+  }
+  function text(v) { return typeof v === "string" || typeof v === "number" ? String(v) : ""; }
+  // a document of the file under another name (and id): a new object, its fields in their order
+  function renew(doc, id, field, name) {
+    var o = {};
+    Object.keys(doc).forEach(function (k) { put(o, k, doc[k]); });
+    put(o, "id", id); put(o, field, name);
+    return o;
+  }
+
+  function plan(key, here, file) {
+    if (!has.call(NAMED, key)) return null;
+    var field = NAMED[key], out = { value: {}, add: 0, copy: 0, same: 0, renamed: 0, twice: 0 }, value = out.value;
+    var names = Object.create(null), nums = Object.create(null), hereIds = Object.keys(here), both = [];
+
+    function add(id, doc) { put(value, id, doc); names["n" + text(doc[field]).toLowerCase()] = 1; }
+    function taken(name) { return names["n" + name.toLowerCase()] === 1; }
+    // the document's name with this ending
+    function ended(doc, end) {
+      var name = text(doc[field]) || (field === "title" ? "Untitled" : ""), room = MAX - end.length - 1;
+      if (key === KEPT && name.length > room) {
+        // never half of a two-part character
+        if (/[\uD800-\uDBFF]/.test(name.charAt(room - 1))) room--;
+        name = name.slice(0, room);
+      }
+      return name + (name ? " " : "") + end;
+    }
+    function free(doc) {
+      var n = 1, name = ended(doc, "(copy from backup)");
+      while (taken(name)) name = ended(doc, "(copy from backup " + (++n) + ")");
+      return name;
+    }
+    // the name a document had before any Join ("Untitled" is what one with no title is called)
+    function bare(doc) {
+      var name = text(doc[field]).replace(COPIES, "");
+      return field === "title" && name === "Untitled" ? "" : name;
+    }
+    // is a's name b's, as a copy of a long kept drawing has it, cut short?
+    function cut(a, b) {
+      var name = text(a[field]), end = COPY.exec(name);
+      return key === KEPT && !!end && name === ended({ title: bare(b) }, end[0]);
+    }
+    // is the file's document here already, under an id that began as its own did? Where only the id is its own,
+    // it has to be named as a copy
+    function held(id, doc) {
+      var first = id.replace(BK, ""), copied = COPY.test(text(doc[field]));
+      return hereIds.some(function (k) {
+        var old = here[k];
+        return k.replace(BK, "") === first && (k !== id || copied) &&
+          (bare(old) === bare(doc) || cut(old, doc) || cut(doc, old)) && equal(old, doc, ["id", "updated", field]);
+      });
+    }
+    // is this one, here, what an earlier Join made of the file's?
+    function made(old, doc) {
+      var name = text(old[field]), end = COPY.exec(name);
+      return !!end && name === ended(doc, end[0]) && equal(old, doc, ["id", "updated", field]);
+    }
+    function joined(id, doc) {
+      // a kept drawing added under its own id may have been given such a name
+      if (key === KEPT && made(here[id], doc)) return true;
+      if (held(id, doc)) return true;
+      return hereIds.some(function (k) {
+        return k.indexOf(id + "bk") === 0 && /^[1-9]\d*$/.test(k.slice(id.length + 2)) && made(here[k], doc);
+      });
+    }
+    function count(doc) { if (key === "invoice.docs" && nums["n" + text(doc.num)]) out.twice++; }
+
+    hereIds.forEach(function (id) {
+      add(id, here[id]);
+      if (text(here[id].num)) nums["n" + text(here[id].num)] = 1;
+    });
+    Object.keys(file).forEach(function (id) {
+      var doc = file[id];
+      if (has.call(here, id)) {
+        if (equal(here[id], doc, ["updated"]) || joined(id, doc)) out.same++; else both.push(id);
+        return;
+      }
+      // a copy the other computer made, of what is here
+      if (BK.test(id) && COPY.test(text(doc[field])) && held(id, doc)) { out.same++; return; }
+      // My drawings opens and replaces by name: there a name is used once
+      if (key === KEPT && taken(text(doc[field]))) { doc = renew(doc, id, field, free(doc)); out.renamed++; }
+      add(id, doc); count(doc); out.add++;
+    });
+    both.forEach(function (id) {
+      var n = 1, doc = file[id];
+      while (has.call(value, id + "bk" + n)) n++;
+      add(id + "bk" + n, renew(doc, id + "bk" + n, field, free(doc))); count(doc); out.copy++;
+    });
+    return out;
+  }
+
+  L.backupJoin = { plan: plan };
+})();
+// ===========================================================================
+// MODULE: RESTORE_JOIN - END
+
+// MODULE: RESTORE_CORE - START
+// Depends: CORE, STORAGE, RESTORE_GROUPS, RESTORE_JOIN
+// Exports: NONE
+// Boundary: Lantern.backupRestore = {label(key), words("key=label|..."), read(text), apply(groups)}: reads a backup file against what is on this device, and writes the chosen groups (each in place of what is here, or, how "join", joined with it) whole or not at all; no screen (BACKUP draws it).
+// ===========================================================================
+// A backup: {__lantern__: version, and a value for each group of Lantern.store}.
+(function () {
+  var L = window.Lantern, S = L.store, G = L.backupGroups, PRE = "lantern.", NUM = "invoice.nextnum", INV = "invoice.docs", has = Object.prototype.hasOwnProperty;
+  // what a group is, RESTORE_GROUPS knows: without it nothing is restored
+  if (!G) return;
+  var label = G.label, words = G.words, isMap = G.isMap;
+
+  function parse(raw) { try { return JSON.parse(raw); } catch (e) { return null; } }
   function pick(a, key) { return a.filter(function (g) { return g.key === key; })[0]; }
   // the text on the disk, or null
   function disk(key) { try { return localStorage.getItem(PRE + key); } catch (e) { return null; } }
@@ -6861,22 +7032,6 @@ Lantern.drawShapes = (function () {
     for (var id in docs) n = Math.max(n, number(+(docs[id] || {}).num + 1));
     return n;
   }
-  // nothing in it, at any depth
-  function none(v) { return v === null || v === "" || (typeof v === "object" && Object.keys(v).every(function (k) { return none(v[k]); })); }
-
-  // would the group's own tile open it?
-  function whole(key, v) {
-    if (key === NUM) return v === null || typeof v === "number";
-    if (has.call(MAPS, key)) return isMap(v);
-    if (has.call(LISTS, key)) return isList(v) && v.every(isMap);
-    if (!has.call(DOCS, key)) return true;
-    return isMap(v) && Object.keys(v).every(function (id) {
-      var d = v[id], list = DOCS[key];
-      return isMap(d) && String(d.id) === id && (!list || (isList(d[list]) && d[list].every(isMap)));
-    });
-  }
-  // how many: documents in a document group, entries in a list, else null
-  function many(key, v) { return isList(v) || (has.call(DOCS, key) && isMap(v)) ? Object.keys(v).length : null; }
   function when(d) { return (d && +d.updated) || 0; }
 
   function group(key, value) {
@@ -6884,23 +7039,34 @@ Lantern.drawShapes = (function () {
     here = wait === null ? before : wait;
     now = parse(here);
     // bare: nothing of a person's is here to lose
-    g = { key: key, label: label(key), value: value, before: before, wait: wait, state: "replace", count: many(key, value), here: null,
-      lost: 0, newer: 0, care: has.call(CARE, key) ? CARE[key] : "", bare: "", tick: false };
+    g = { key: key, label: label(key), value: value, before: before, wait: wait, state: "replace", count: G.many(key, value), here: null,
+      lost: 0, newer: 0, care: G.care(key), bare: "", tick: false, join: null, noJoin: "" };
     // AI_DEVICE would load its model from there
     if (key === "ai.device.last" && value.kind === "url") g.care = "model";
     if (here === null) { g.state = "new"; if (g.count !== null) g.here = 0; }
     else {
       if (here === raw || (now !== null && JSON.stringify(now) === raw)) g.state = "same";
-      if (g.count !== null) g.here = many(key, now);
-      if (now === null ? here === "null" : none(now)) g.bare = "none";
-      else if (has.call(MADE, key) && MADE[key] === sum(!isList(now) ? here : now.length === 1 ? now[0].name + now[0].text : "")) g.bare = "made";
-      if (has.call(DOCS, key) && isMap(now)) Object.keys(now).forEach(function (id) {
+      if (g.count !== null) g.here = G.many(key, now);
+      g.bare = G.bare(key, here, now);
+      if (G.isDocs(key) && isMap(now)) Object.keys(now).forEach(function (id) {
         if (!has.call(value, id)) g.lost++;
         else if (when(now[id]) > when(value[id])) g.newer++;
       });
     }
     g.tick = (g.state === "new" || !!g.bare) && !g.care;
+    if (L.backupJoin && g.state === "replace" && !g.bare) join(g, now);
     return g;
+  }
+  // g.join: everything here kept, what is only in the backup added; or g.noJoin, why not
+  function join(g, now) {
+    if (!G.isDocs(g.key)) g.noJoin = "group";
+    // another window may have written there since: a Join on this window's copy would go over it
+    else if (g.wait !== null) g.noJoin = "unsaved";
+    else {
+      if (isMap(now) && Object.keys(now).every(function (id) { return isMap(now[id]); }))
+        try { g.join = L.backupJoin.plan(g.key, now, g.value) || null; } catch (e) { g.join = null; }
+      if (!g.join) g.noJoin = "unread";
+    }
   }
 
   function read(text) {
@@ -6911,10 +7077,10 @@ Lantern.drawShapes = (function () {
       if (key === "__lantern__") return;
       var v = data[key], g = null;
       // made to throw (nested without end): damaged too
-      if (v !== null) try { if (whole(key, v)) g = group(key, v); } catch (e) { g = null; }
+      if (v !== null) try { if (G.whole(key, v)) g = group(key, v); } catch (e) { g = null; }
       if (g) out.groups.push(g);
       // a setting may hold null
-      else if (v !== null || /^(draw\.scene|music\.song|video\.project)$/.test(key) || !whole(key, null))
+      else if (v !== null || /^(compose\.drafts|draw\.scene|music\.song|video\.project)$/.test(key) || !G.whole(key, null))
         out.left.push({ key: key, label: label(key), why: v === null ? "empty" : "damaged" });
     });
     // Invoices bring the next number (inv.next, when it rises): no line of its own (num.off)
@@ -6923,6 +7089,10 @@ Lantern.drawShapes = (function () {
       inv.num = num ? number(num.value) : 1;
       inv.next = nextNum(inv.value, inv.num);
       if (inv.next === n) inv.next = 0;
+      if (inv.join) {
+        inv.join.next = nextNum(inv.join.value, inv.num);
+        if (inv.join.next === n) inv.join.next = 0;
+      }
     }
     if (num) num.off = !!inv && inv.state !== "same" || num.state === "replace" && num.value <= n;
     return out;
@@ -6940,10 +7110,15 @@ Lantern.drawShapes = (function () {
     }
     // in reverse each step is a state there was room for a moment ago
     function back() { return seq.slice().reverse().filter(function (j) { return !put(j.key, j.before); }); }
+    function joins(g) { return g.how === "join"; }
+    function goesIn(g) { return joins(g) ? g.join.value : g.value; }
     if (!S.persistent) return no("blocked", groups);
+    // never a Replace instead
+    i = groups.filter(function (g) { return joins(g) && !g.join; });
+    if (i.length) return no("changed", i);
     inv = pick(groups, INV); num = pick(groups, NUM);
-    n = nextNum(inv ? inv.value : S.get(INV, {}), Math.max(number(num && num.value), number(inv && inv.num)));
-    jobs = groups.map(function (g) { return job(g.key, g === num ? String(n) : JSON.stringify(g.value), g); });
+    n = nextNum(inv ? goesIn(inv) : S.get(INV, {}), Math.max(number(num && num.value), number(inv && inv.num)));
+    jobs = groups.map(function (g) { return job(g.key, g === num ? String(n) : JSON.stringify(goesIn(g)), g); });
     i = jobs.filter(function (j) { return disk(j.key) !== j.before || waiting(j.key) !== j.wait; });
     if (i.length) return no("changed", i);
     if (inv && !num && n > mine()) jobs.push(job(NUM, String(n)));
@@ -6973,25 +7148,18 @@ Lantern.drawShapes = (function () {
 })();
 // ===========================================================================
 // MODULE: RESTORE_CORE - END
-// ===========================================================================
-// ===========================================================================
-// MODULE: BACKUP - START
-// Depends: CORE, STORAGE, SHELL, RESTORE_CORE
-// Exports: (registers "backup" app)
-// ===========================================================================
-// Everything in one JSON file, for where devices are shared, borrowed, or fail.
-// A chosen file is shown group by group first; RESTORE_CORE reads and writes it.
+
+// MODULE: BACKUP_WORDS - START
+// Depends: CORE, RESTORE_CORE
+// Exports: NONE
+// Boundary: Lantern.backupWords = {names(a), line(g), join(g), noJoin(groups), ask(over, joined, gone), done(on, joined, off), whyNot(answer)}: the sentences of the restore's review; text only, no page.
 (function () {
-  var L = Lantern, S = L.store, R = L.backupRestore, el = L.el;
-  if (R) R.words("assist.model=The AI model\u2019s name|ai.engine=Which AI engine answers|invoice.settings=Your business name on invoices|compose.drafts=Compose drafts|compose.practice.log=Writing practice log|mathdone=Math lessons done|" +
-    "drill.best=Math Drill best scores|typing.best=Typing best scores|convert.currency=Currency rate|timer.mins=Timer minutes|locale.lang=Language|video.project=The project in Video|video.presets=Video presets|" +
-    "photo.actions=Photo actions|photo.swatches=Photo swatches|textReader.words=Words the text reader has learned|givens.user=Your own circuits for the AI|codes.practice=Which electrical code to follow");
+  var L = Lantern, COPY = "\u201c(copy from backup)\u201d";
   // of keys, or of groups
   function names(a) {
+    var R = L.backupRestore;
     return a.slice(0, 20).map(function (k) { return k.label || (R ? R.label(k) : k); }).join(", ") + (a[20] ? ", \u2026" : "");
   }
-  function p(text, id) { return el("p", id ? { id: id, text: text, role: "status" } : { text: text }); }
-  function row(kids, gap) { return el("div", { "class": "row", style: "margin:10px 0 " + (gap || 22) + "px" }, kids); }
   function are(n) { return n + (n === 1 ? " here is" : " here are") + " not in the backup and would be gone."; }
   function line(g) {
     var s = g.label, count = g.count === null ? "" : " (" + g.count + ")";
@@ -7009,6 +7177,50 @@ Lantern.drawShapes = (function () {
     if (g.care && g.care !== "code") s += ": tick it only if you know this address.";
     return s;
   }
+  // a group that has a join: what would be kept and what would come in
+  function join(g) {
+    var j = g.join, s = g.label, n = g.count;
+    if (!(j.add + j.copy)) return s + ": nothing to join: " + (n === 0 ? "the backup has none." : n === 1 ? "the 1 in the backup is here already." : "all " + n + " in the backup are here already.");
+    s += ": keeps the " + g.here + " here" + (j.add ? " and adds " + j.add + " that " + (j.add > 1 ? "are" : "is") + " only in the backup" : "") + ".";
+    if (j.copy) s += " " + j.copy + (j.copy > 1 ? " are in both but differ: the backup\u2019s come in beside them" : " is in both but differs: the backup\u2019s comes in beside it") + ", named as " + COPY + ".";
+    if (j.same) s += " " + j.same + (j.same > 1 ? " are" : " is") + " here already.";
+    if (j.renamed) s += " " + j.renamed + (j.renamed > 1 ? " have a name already used here and come" : " has a name already used here and comes") + " in named as " + COPY + ".";
+    if (j.twice) s += " " + j.twice + " of those coming in " + (j.twice > 1 ? "have" : "has") + " a number an invoice here has too: no number is changed.";
+    if (j.next) s += " The next invoice number then becomes " + j.next + ".";
+    if (g.key === "writer.snaps") s += " Writer keeps the newest 8 for each document.";
+    return s;
+  }
+  function noJoin(groups) {
+    return [["group", "Only documents, sheets, slides, invoices, flashcard decks, Writer history and kept drawings can be joined. Replaced or left: ", "."],
+      ["unsaved", "Cannot be joined until what is here is saved: ", ". Make room, press Try saving again and choose the file again."],
+      ["unread", "Cannot be joined, because what is here cannot be read: ", "."]].map(function (w) {
+      var a = groups.filter(function (g) { return g.noJoin === w[0]; });
+      return a.length ? w[1] + names(a) + w[2] : "";
+    }).filter(Boolean).join(" ");
+  }
+  // the number first: a browser cuts a long question short
+  function ask(over, joined, gone) {
+    return "Restore what is ticked? " + (gone ? are(gone) + " " : "") +
+      (over.length ? "This replaces what is here: " + names(over) + "." : "Nothing here is replaced.") +
+      (joined.length ? " Joined, with everything here kept: " + names(joined) + "." : "");
+  }
+  function came(g) {
+    var j = g.join, n = [];
+    if (j.add) n.push(j.add + " added");
+    if (j.copy) n.push(j.copy + (j.copy > 1 ? " copies" : " copy"));
+    return g.label + " (" + n.join(", ") + ")";
+  }
+  // on: replaced or new
+  function done(on, joined, off) {
+    var say = [], left = "Left in the file: " + off.length + " (" + names(off) + ").", restored = "Restored: " + on.length + " (" + names(on) + ").";
+    if (!joined.length) say.push(off.length ? restored + " " + left : "Backup restored.");
+    else {
+      if (on.length) say.push(restored);
+      say.push("Joined: " + joined.map(came).join(", ") + ".");
+      if (off.length) say.push(left);
+    }
+    return say.join(" ") + " The suite will now reload.";
+  }
   function whyNot(a) {
     var n = names(a.keys);
     if (a.reason === "partial") return "Not restored, and " + n + " could not be put back on this device: the copy from before is only in this window. Do not close Lantern: press Export backup file now.";
@@ -7020,6 +7232,31 @@ Lantern.drawShapes = (function () {
         "Then tick it here too, if this backup has it, to take the backup\u2019s copy instead; or close Lantern, open it again and choose this backup."
     }[a.reason] + " Nothing was changed.";
   }
+  L.backupWords = { names: names, line: line, join: join, noJoin: noJoin, ask: ask, done: done, whyNot: whyNot };
+})();
+// MODULE: BACKUP_WORDS - END
+// ===========================================================================
+// ===========================================================================
+// MODULE: BACKUP - START
+// Depends: CORE, STORAGE, SHELL, RESTORE_CORE, BACKUP_WORDS
+// Exports: (registers "backup" app)
+// ===========================================================================
+// Everything in one JSON file, for where devices are shared, borrowed, or fail.
+// A chosen file is shown group by group first; RESTORE_CORE reads and writes it,
+// BACKUP_WORDS says it.
+(function () {
+  var L = Lantern, S = L.store, el = L.el;
+  var LINE = "display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:9px 0;cursor:pointer";
+  // without the words, names are the store's keys
+  function names(a) { var W = L.backupWords; return W ? W.names(a) : a.join(", "); }
+  function p(text, id) { return el("p", id ? { id: id, text: text, role: "status" } : { text: text }); }
+  function row(kids, gap) { return el("div", { "class": "row", style: "margin:10px 0 " + (gap || 22) + "px" }, kids); }
+  function tick(on) {
+    var box = el("input", { type: "checkbox", style: "flex:none;width:22px;min-height:22px;height:22px;margin-top:2px" });
+    box.checked = on;
+    return box;
+  }
+  function words(text) { return el("span", { text: text, style: "flex:1;min-width:0" }); }
 
   L.register("backup", {
     name: "Backup", glyph: "\u21c5", color: "#52525b",
@@ -7045,8 +7282,8 @@ Lantern.drawShapes = (function () {
         reader.onload = function () {
           // another file chosen since, or Backup left
           if (mine !== turn || !document.body.contains(review)) return;
-          var r;
-          if (!R) { alert("This copy of Lantern cannot restore a backup."); return; }
+          var r, R = L.backupRestore;
+          if (!R || !L.backupWords) { alert("This copy of Lantern cannot restore a backup."); return; }
           r = R.read(reader.result);
           if (r.ok) show(r); else alert("That file is not a Lantern backup.");
         };
@@ -7055,35 +7292,50 @@ Lantern.drawShapes = (function () {
       });
 
       function show(r) {
-        var rows = r.groups.filter(function (g) { return g.state !== "same" && !g.off; }), say = p("", "bk-say");
+        var R = L.backupRestore, W = L.backupWords, rows = r.groups.filter(function (g) { return g.state !== "same" && !g.off; }), say = p("", "bk-say");
         var same = r.groups.filter(function (g) { return g.state === "same"; }).length;
         review.appendChild(el("h3", { text: "What is in this backup" }));
         rows.forEach(function (g) {
-          var box = g.box = el("input", { type: "checkbox", style: "flex:none;width:22px;min-height:22px;height:22px;margin-top:2px" });
-          box.checked = g.tick;
-          review.appendChild(el("label", { "class": "bk-group", "data-key": g.key,
-            style: "display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:9px 0;cursor:pointer" },
-            [box, el("span", { text: line(g), style: "flex:1;min-width:0" })]));
+          var box = g.box = tick(g.tick), join = null, more;
+          if (g.join) {
+            more = g.join.add + g.join.copy;
+            if (more) join = tick(true);
+            review.appendChild(el(more ? "label" : "div", { "class": "bk-join", "data-key": g.key, style: LINE }, more ? [join, words(W.join(g))] : [words(W.join(g))]));
+          }
+          // one of the two by hand; a program that ticks both gets a replace
+          g.joinBox = join;
+          if (join) {
+            box.addEventListener("change", function () { if (box.checked) join.checked = false; });
+            join.addEventListener("change", function () { if (join.checked) box.checked = false; });
+          }
+          review.appendChild(el("label", { "class": "bk-group", "data-key": g.key, style: LINE }, [box, words(W.line(g))]));
         });
+        var no = W.noJoin(rows);
+        if (no) review.appendChild(p(no, "bk-nojoin"));
         if (same) review.appendChild(p(same + " already the same here.", "bk-same"));
         if (r.left.length) review.appendChild(p("Not restored, because the file\u2019s copy is empty or damaged: " + names(r.left) + ".", "bk-left"));
         review.appendChild(row([
           el("button", { id: "bk-apply", "class": "primary", text: "Restore what is ticked", onclick: function () {
-            var on = [], off = r.left.slice(), over = [], gone = 0, a;
+            var go = [], on = [], joined = [], off = r.left.slice(), over = [], gone = 0, a;
             rows.forEach(function (g) {
-              if (!g.box.checked) { off.push(g); return; }
-              on.push(g); gone += g.lost;
-              if (g.state === "replace" && g.bare !== "none") over.push(g);
+              delete g.how;
+              if (g.box.checked) {
+                on.push(g); gone += g.lost;
+                if (g.state === "replace" && g.bare !== "none") over.push(g);
+              } else if (g.joinBox && g.joinBox.checked) { g.how = "join"; joined.push(g); }
+              else {
+                // nothing to join is not left in the file
+                if (!g.join || g.join.add + g.join.copy) off.push(g);
+                return;
+              }
+              go.push(g);
             });
-            if (!on.length) { say.textContent = "Nothing is ticked."; return; }
-            // the number first: a browser cuts a long question short
-            if (!confirm("Restore what is ticked? " + (gone ? are(gone) + " " : "") +
-              (over.length ? "This replaces what is here: " + names(over) + "." : "Nothing here is replaced."))) return;
-            a = R.apply(on);
-            if (!a.ok) { say.textContent = whyNot(a); sayState(); return; }
+            if (!go.length) { say.textContent = "Nothing is ticked."; return; }
+            if (!confirm(W.ask(over, joined, gone))) return;
+            a = R.apply(go);
+            if (!a.ok) { say.textContent = W.whyNot(a); sayState(); return; }
             clear();
-            alert((off.length ? "Restored: " + on.length + " (" + names(on) + "). Left in the file: " + off.length + " (" + names(off) + ")."
-              : "Backup restored.") + " The suite will now reload.");
+            alert(W.done(on, joined, off));
             location.reload();
           } }),
           el("button", { id: "bk-cancel", text: "Cancel", onclick: clear })
@@ -17593,23 +17845,21 @@ Lantern.chem = (function () {
 // Depends: CORE, STORAGE, SHELL
 // Exports: (registers "code" app)
 // ===========================================================================
-// A first programming language: turtle graphics. FD/BK move, RT/LT turn,
-// REPEAT loops, PU/PD lift the pen. A tiny safe interpreter (no eval), a
-// canvas, and examples. Geometry becomes motion: a square is REPEAT 4
-// [ FD 80 RT 90 ] because exterior angles of any closed shape sum to 360.
+// A first programming language: turtle graphics. The interpreter here (no eval)
+// is for a page without TURTLE_LANG and TURTLE_PLAY.
 (function () {
   var TC = "#334155";
   var KNOWN = "FD, BK, RT, LT, REPEAT n [ ... ], PU, PD, HOME";
 
   function tokenize(src) {
-    src = src.replace(/;[^\n]*/g, " ");            // ; comments to end of line
+    src = src.replace(/;[^\n]*/g, " "); // comments
     src = src.replace(/\x5B/g, " [ ").replace(/\x5D/g, " ] ");
     var raw = src.split(/\s+/), out = [];
     for (var i = 0; i < raw.length; i++) if (raw[i]) out.push(raw[i]);
     return out;
   }
 
-  // parse(tokens) -> list of {op,n,body}. Throws kind Errors with hints.
+  // parse(tokens) -> list of {op,n,body}, or throws a hint
   function parse(toks) {
     var pos = 0;
     function needNum(word) {
@@ -17648,7 +17898,7 @@ Lantern.chem = (function () {
   }
 
   function run(prog, ctx, W, H) {
-    var t = { x: W / 2, y: H / 2, h: 0, pen: true }; // h: degrees, 0 = up
+    var t = { x: W / 2, y: H / 2, h: 0, pen: true }; // h: 0 = up
     var budget = 20000;
     ctx.clearRect(0, 0, W, H);
     ctx.lineWidth = 2; ctx.lineCap = "round"; ctx.strokeStyle = "#1d4ed8";
@@ -17672,7 +17922,7 @@ Lantern.chem = (function () {
       }
     }
     exec(prog);
-    // Draw the turtle: a small triangle pointing along its heading.
+    // the turtle
     var rad2 = (t.h - 90) * Math.PI / 180;
     ctx.fillStyle = "#16803c";
     ctx.beginPath();
@@ -17692,7 +17942,7 @@ Lantern.chem = (function () {
     ["Honeycomb", "REPEAT 6 [ REPEAT 6 [ FD 40 RT 60 ] RT 60 ]"]
   ];
 
-  // 1.13.0: the beginners' tile; Code Lab (CODELAB_APP) is the full editor
+  // the beginners' tile; Code Lab is the full editor
   Lantern.register("code", {
     name: "Turtle Code", glyph: ">_", color: TC,
     desc: "First programs for beginners and children: teach the turtle to draw",
@@ -17714,16 +17964,16 @@ Lantern.chem = (function () {
         style: "width:100%;max-width:480px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;display:block;margin:10px auto 0" });
       var msg = Lantern.el("p", { "class": "muted", style: "min-height:1.4em;margin:8px 0 0;text-align:center" });
 
+      var stage = null;
+      function say(words, bad) { msg.textContent = words; msg.style.color = bad ? "#b91c1c" : ""; }
+      function save() { Lantern.store.set("code.last", ta.value); }
       function runNow() {
-        Lantern.store.set("code.last", ta.value);
+        save();
+        if (stage) { stage.run(); return; }
         try {
           run(parse(tokenize(ta.value)), canvas.getContext("2d"), 480, 360);
-          msg.textContent = "Done. Change something and run again \u2014 predict first, then look.";
-          msg.style.color = "";
-        } catch (e) {
-          msg.textContent = e.message;
-          msg.style.color = "#b91c1c";
-        }
+          say("Done. Change something and run again \u2014 predict first, then look.");
+        } catch (e) { say(e.message, true); }
       }
 
       var sel = Lantern.el("select", { "aria-label": "Example programs" },
@@ -17732,12 +17982,12 @@ Lantern.chem = (function () {
         Lantern.el("button", { "class": "primary", text: "\u25b6 Run", "aria-label": "Run program", onclick: runNow }),
         sel,
         Lantern.el("button", { text: "Load example", onclick: function () { ta.value = EXAMPLES[parseInt(sel.value, 10)][1]; runNow(); } }),
-        Lantern.el("button", { text: "Clear", onclick: function () { ta.value = ""; canvas.getContext("2d").clearRect(0, 0, 480, 360); msg.textContent = ""; ta.focus(); } })
+        Lantern.el("button", { text: "Clear", onclick: function () { if (stage) stage.stop(); ta.value = ""; canvas.getContext("2d").clearRect(0, 0, 480, 360); msg.textContent = ""; ta.focus(); } })
       ]);
       ta.addEventListener("keydown", function (e) { if ((e.ctrlKey || e.metaKey) && (e.key === "Enter" || e.keyCode === 13)) runNow(); });
 
       var help = Lantern.el("div", { "class": "convbox", style: "max-width:640px;margin:14px auto 0" }, [
-        Lantern.el("h2", { text: "The whole language" }),
+        Lantern.el("h2", { text: "The first words" }),
         Lantern.el("div", { html:
           "<table class='data'><thead><tr><th>Word</th><th>Meaning</th></tr></thead><tbody>" +
           "<tr><td><code>FD 50</code></td><td>go forward 50 steps (draws a line)</td></tr>" +
@@ -17757,12 +18007,575 @@ Lantern.chem = (function () {
       wrap.appendChild(msg);
       wrap.appendChild(help);
       ws.appendChild(wrap);
+      if (Lantern.turtleStage && Lantern.turtle) stage = Lantern.turtleStage({ ta: ta, canvas: canvas, bar: bar, after: help, say: say, save: save });
+      // Lantern.turtleTools = [{label, title, run(api)}]: other modules' buttons
+      var api = { get: function () { return ta.value; }, set: function (t) { ta.value = t; runNow(); }, canvas: canvas, say: say };
+      (Lantern.turtleTools || []).forEach(function (t) {
+        bar.appendChild(Lantern.el("button", { text: t.label, title: t.title || "", onclick: function () { t.run(api); } }));
+      });
       runNow();
     }
   });
 })();
 // ===========================================================================
 // MODULE: CODE - END
+
+// MODULE: TURTLE_LANG - START
+// Depends: CORE
+// Exports: NONE
+// Boundary: Lantern.turtle = {plan(text) -> {moves, error}, colors: [names]}: Turtle Code's language worked out, no page.
+// By hand only: owes the Code Lab door (agent/DOORS.md).
+// Draws as CODE's own does, but for 80RT (a mistake) and 50-10 (40).
+// Keys start with a colon, for "constructor".
+(function () {
+  var COLORS = "BLACK GRAY RED ORANGE YELLOW GREEN BLUE PURPLE PINK BROWN WHITE".split(" ");
+  var HEX = "#0f172a #64748b #dc2626 #ea580c #eab308 #16a34a #1d4ed8 #7c3aed #db2777 #92400e #ffffff".split(" ");
+  var LONG = "That program is too long to draw (over 20,000 steps). Try smaller REPEAT counts.";
+  var WORDS = {}, now = 1; // now: the line being read or drawn
+  ("FD FORWARD=FD BK BACK=BK RT RIGHT=RT LT LEFT=LT PU PENUP=PU PD PENDOWN=PD HOME REPEAT " +
+    "COLOR COLOUR=COLOR WIDTH MAKE TO END").split(" ").forEach(function (w) {
+    var p = w.split("=");
+    WORDS[":" + p[0]] = p[1] || p[0];
+  });
+
+  function fail(msg, line) { throw { at: line = line || now, msg: "Line " + line + ": " + msg }; }
+  function fin(v) { return isFinite(v) ? v : fail("That number is too big."); }
+
+  // tokens {k: kind, s: as typed, i, e: its place, line, v: number, n: ":NAME"}
+  // kinds: word, num, bad (80RT; r: the RT), var (:N), name ("N), op, sign, [ ] ( )
+  function read(src) {
+    var RE = /(\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?=([^\s\x5B\x5D+*\/-][^\s\x5B\x5D]*)?)|[\x5B\x5D\x28\x29+*\/-]|[:\x22\u201c\u201d][^\s\x5B\x5D\x28\x29+*\/:,\x22\u201c\u201d-]+[\x22\u201c\u201d]?|[^\s\x5B\x5D\x28\x29:]+|:/gi;
+    var out = [], m, t, line = 1, seen = 0, deep = 0, last, rest, c;
+    while ((m = RE.exec(src))) {
+      line += src.slice(seen, seen = m.index).split("\n").length - 1;
+      t = { k: "word", s: m[0], i: seen, line: line };
+      c = t.s.charAt(0);
+      if (m[1]) {
+        t.k = "num"; t.v = parseFloat(t.s);
+        rest = m[2] || "";
+        if (deep) rest = rest.split(")")[0];
+        if (rest) {
+          // "50," still reads as 50, outside a sum
+          if (deep || last === "op" || rest.toLowerCase() !== rest.toUpperCase()) t.k = "bad";
+          t.s += t.r = rest;
+          RE.lastIndex += rest.length;
+        }
+      } else if ("[]()".indexOf(c) >= 0) {
+        t.k = c;
+        if (c === "(") deep++; else if (c === ")" && deep) deep--;
+      } else if ("+-*/".indexOf(c) >= 0) {
+        t.k = /[\s\x5B\x5D\x28+*\/-][+-][\d.:\x28]/.test(src.substr(t.i - 1, 3)) ? "sign" : "op";
+      } else if (t.s.length > 1 && /[:\x22\u201c\u201d]/.test(c)) {
+        t.k = c === ":" ? "var" : "name";
+        t.n = ":" + t.s.replace(/[:\x22\u201c\u201d]/g, "").toUpperCase();
+      }
+      t.e = RE.lastIndex;
+      last = t.k;
+      out.push(t);
+    }
+    return out;
+  }
+
+  function plan(text) {
+    var toks, src, pos = 0, defs = {}, all = {}, moves = [], error = null, left = 20000, rounds = left;
+    var at = { x1: 0, y1: 0, h1: 0, c: "#1d4ed8", w: 2 }, pen = true;
+
+    function is(k, i) { i = toks[i || pos]; return i && i.k === k; }
+    function up(i) { i = toks[i]; return i && i.k === "word" ? i.s.toUpperCase() : ""; }
+    function unknown(i) {
+      var k = toks[i];
+      fail("I don't know the word \"" + (k.k === "sign" ? k.s + toks[i + 1].s : k.s).toUpperCase() + "\". Words I know: FD, BK, RT, LT, REPEAT n [ ... ], " +
+        "PU, PD, HOME, COLOR, WIDTH, MAKE, TO ... END.", k.line);
+    }
+
+    // a sum is a function of the call's inputs
+    function both(op, a, b) {
+      return function (own) {
+        var x = a(own), y = b(own);
+        return fin(op === "+" ? x + y : op === "-" ? x - y : op === "*" ? x * y : y ? x / y : fail("This divides by zero."));
+      };
+    }
+    function chain(c, ops, next) {
+      var a = next(c);
+      while (is("op") && ops.indexOf(toks[pos].s) >= 0) a = both(toks[pos++].s, a, next(c));
+      return a;
+    }
+    function sum(c) { return chain(c, "+-", function () { return chain(c, "*/", one); }); }
+    function known(w) { return WORDS[":" + w] || defs[":" + w]; }
+    // the way out of 80RT; 80RT90 or 80,RT; 90deg
+    function mend(k) {
+      var r = (is("[") || is(")")) && !/\d$/.test(k.r) ? "" : k.r.toUpperCase(), p = /^[,.\u00b0]*([^\d.:,\x28\x29+*\/-]+)([\d.:\x28+-].*)?$/.exec(r);
+      return known(r) ? "Put a space after the number." :
+        p && known(p[1]) ? "Write \u201c" + k.s.slice(0, -k.r.length) + " " + p.slice(1).join(" ").trim() + "\u201d." :
+        "Take out \u201c" + k.r + "\u201d, or type the number again.";
+    }
+    function one(c) {
+      var k = toks[pos++] || {}, v;
+      if (k.k === "bad") fail("I can\u2019t read \u201c" + k.s + "\u201d as a number. " + mend(k), k.line);
+      if (k.k === "num") return function () { return fin(k.v); };
+      if (k.k === "sign") { v = one(c); return k.s === "-" ? function (own) { return -v(own); } : v; }
+      if (k.k === "(") {
+        v = sum(c);
+        if (is("num") || is("var") || is("sign")) unknown(pos);
+        if (!is(")")) fail("A ( was opened but never closed with ).", k.line);
+        pos++;
+        return v;
+      }
+      if (k.k === "var") return function (own) {
+        var m = k.n in own ? own : all;
+        return k.n in m ? m[k.n] : fail(k.n + " has no number yet. Give it one first: MAKE \"" + k.n.slice(1) + " 50");
+      };
+      v = toks[pos - 2];
+      fail(v.k === "op" ? "There is no number after the \"" + v.s + "\"." : c.word + " needs a number after it, like: " + c.like);
+    }
+
+    function taught() { // first: a word may be used above its TO
+      for (var i = 0; i < toks.length; i++) {
+        var n = up(i) === "TO" && up(i + 1), ins = [], j = i + 2;
+        if (!n || known(n)) continue;
+        while (is("var", j) && toks[j].line === toks[i].line) ins.push(toks[j++].n);
+        defs[":" + n] = ins;
+      }
+    }
+    function teach(open) {
+      var n = up(pos), d = defs[":" + n];
+      if (open) fail("TO can only stand on its own, not inside REPEAT or another TO.");
+      if (!n || toks[pos].line !== now) fail("TO needs a new word after it, like: TO SQUARE :SIZE");
+      if (WORDS[":" + n] || d.body) fail(n + " is already a word. Choose another name.");
+      pos += 1 + d.length;
+      d.body = block("TO", now, true);
+    }
+
+    // the steps up to their ] or END
+    function block(open, from, inTo) {
+      var list = [], c, op, u, k, d, n;
+      while (pos < toks.length) {
+        k = toks[pos]; now = k.line; u = up(pos++); d = defs[":" + u];
+        op = WORDS[":" + u];
+        c = { op: op, line: now, args: [], word: op || u, like: (op || u) + (op === "WIDTH" ? " 5" : " 50") };
+        n = /COLOR|PU|PD|HOME/.test(op) ? 0 : 1; // numbers it wants
+        if (k.k === "]") return open === "[" ? list : fail("There is a ] with no REPEAT [ before it.");
+        if (op === "END") {
+          if (open === "TO") return list;
+          if (inTo) break; // a [ still open
+          fail("There is an END with no TO before it.");
+        }
+        if (op === "TO") { teach(open); continue; }
+        if (op === "COLOR") {
+          if (!(c.c = HEX[COLORS.indexOf(up(pos++))])) fail("COLOR needs one of these after it: " + COLORS.join(", ") + ".");
+        } else if (op === "MAKE") {
+          if (!is("name")) fail("MAKE needs a name in front, like: MAKE \"SIZE 50");
+          c.name = toks[pos++].n;
+          c.like = (c.word += " \"" + c.name.slice(1)) + " 50";
+        } else if (d) {
+          c.op = "CALL"; c.d = d; n = d.length; // d: its inputs, and .body
+          c.like = u + d.join("").replace(/:[^:]+/g, " 50");
+        } else if (!op) unknown(pos - 1);
+        while (c.args.length < n) c.args.push(sum(c));
+        c.text = src.slice(k.i, toks[pos - 1].e).replace(/\s+/g, " ");
+        if (op === "REPEAT") {
+          if (!is("[")) fail("REPEAT" + c.text.slice(6) + " needs [ brackets ] around the steps to repeat.");
+          pos++;
+          c.body = block("[", now, inTo);
+        }
+        list.push(c);
+      }
+      if (open) fail(open === "[" ? "A [ was opened but never closed with ]." : "This TO has no END after it.", from);
+      return list;
+    }
+
+    function move(c, n) {
+      var a = (at.h1 - 90) * Math.PI / 180, m = { text: c.text, line: c.line, x0: at.x1, y0: at.y1, h0: at.h1,
+        x1: at.x1, y1: at.y1, h1: at.h1, draw: false, c: at.c, w: at.w };
+      if (/BK|LT/.test(c.op)) n = -n;
+      if (/FD|BK/.test(c.op)) { m.x1 += Math.cos(a) * n; m.y1 += Math.sin(a) * n; m.draw = pen; }
+      else if (/RT|LT/.test(c.op)) m.h1 += n;
+      else if (c.op === "HOME") m.x1 = m.y1 = m.h1 = 0;
+      else if (c.op === "COLOR") m.c = c.c;
+      else if (c.op === "WIDTH") m.w = n >= 1 && n <= 40 ? n : fail("WIDTH goes from 1 to 40.");
+      else pen = c.op === "PD";
+      fin(m.x1 + m.y1 + m.h1);
+      moves.push(at = m);
+    }
+
+    function exec(list, own, deep) {
+      for (var i = 0; i < list.length; i++) {
+        var c = list[i], v, k = 0, mine = {};
+        now = c.line;
+        if (--left < 0) fail(LONG);
+        v = c.args.map(function (f) { return f(own); });
+        if (c.op === "REPEAT") {
+          for (; k + 1 <= v[0]; k++) {
+            if (--rounds < 0) fail(LONG, c.line);
+            exec(c.body, own, deep);
+          }
+        } else if (c.op === "MAKE") (c.name in own ? own : all)[c.name] = v[0];
+        else if (c.op === "CALL") {
+          if (deep > 199) fail(c.word + " keeps calling itself and never ends.");
+          for (; k < v.length; k++) mine[c.d[k]] = v[k];
+          exec(c.d.body, mine, deep + 1);
+        } else move(c, v[0]);
+      }
+    }
+
+    now = 1;
+    try {
+      src = " " + String(text == null ? "" : text).replace(/;[^\n]*/g, " ");
+      toks = read(src);
+      taught();
+      exec(block("", 0, false), all, 0);
+    } catch (e) {
+      // else nested past what the browser holds
+      error = e.at ? { line: e.at, msg: e.msg } : { line: now, msg: "Line " + now + ": " + LONG };
+    }
+    return { moves: moves, error: error };
+  }
+
+  Lantern.turtle = { plan: plan, colors: COLORS };
+})();
+// MODULE: TURTLE_LANG - END
+
+// MODULE: TURTLE_PLAY - START
+// Depends: CORE, TURTLE_LANG
+// Exports: NONE
+// Boundary: Lantern.turtleStage(o) -> {run(), stop()}: draws a plan at once, fast, slow or a step at a time (#tc-speed, #tc-step, #tc-stop, #tc-more).
+// By hand only: owes the Code Lab door (agent/DOORS.md).
+// o = {ta: the program, canvas, bar: the row the controls join, after: what the
+// table of more words stands under, say(words, bad), save(): keep the program as
+// Run does}. CODE makes one each time the tile opens.
+(function () {
+  var FAST = 8000; // the longest a fast drawing takes, in milliseconds
+
+  function context(cv) { try { return cv.getContext("2d") || null; } catch (e) { return null; } }
+
+  function lines(ctx, cv, moves, from, to) {
+    ctx.lineCap = "round";
+    for (var i = from; i < to; i++) {
+      var m = moves[i];
+      if (!m.draw) continue;
+      ctx.strokeStyle = m.c; ctx.lineWidth = m.w;
+      ctx.beginPath();
+      ctx.moveTo(cv.width / 2 + m.x0, cv.height / 2 + m.y0);
+      ctx.lineTo(cv.width / 2 + m.x1, cv.height / 2 + m.y1);
+      ctx.stroke();
+    }
+  }
+
+  function turtle(ctx, cv, m) {
+    var x = cv.width / 2 + (m ? m.x1 : 0), y = cv.height / 2 + (m ? m.y1 : 0);
+    var a = ((m ? m.h1 : 0) - 90) * Math.PI / 180;
+    ctx.fillStyle = "#16803c";
+    ctx.beginPath();
+    ctx.moveTo(x + Math.cos(a) * 10, y + Math.sin(a) * 10);
+    ctx.lineTo(x + Math.cos(a + 2.5) * 7, y + Math.sin(a + 2.5) * 7);
+    ctx.lineTo(x + Math.cos(a - 2.5) * 7, y + Math.sin(a - 2.5) * 7);
+    ctx.closePath(); ctx.fill();
+  }
+
+  function clear(ctx, cv) { ctx.clearRect(0, 0, cv.width, cv.height); }
+
+  function table() {
+    var rows = [
+      ["COLOR RED", "draw in red from here on. The colours: " + Lantern.turtle.colors.join(", ")],
+      ["WIDTH 5", "a thicker line, from 1 to 40 (it starts at 2)"],
+      ["TO SQUARE :SIZE\nREPEAT 4 [ FD :SIZE RT 90 ]\nEND", "teach the turtle a new word. :SIZE stands for the number you give it"],
+      ["SQUARE 50", "use your new word: a square with sides of 50"],
+      ["MAKE \"N 10", "keep the number 10 under the name N. Write :N where you want it: FD :N"],
+      ["FD :N * 2 + 5", "a sum instead of a number: + - * / and ( ). Times and divide are worked out first"]
+    ];
+    var box = Lantern.el("details", { "class": "convbox", style: "max-width:640px;margin:14px auto 0" }, [
+      Lantern.el("summary", { style: "cursor:pointer", text: "More words: colour, thickness, sums, words of your own" }),
+      Lantern.el("table", { "class": "data", style: "margin-top:8px" }, [
+        Lantern.el("thead", {}, [Lantern.el("tr", {}, [Lantern.el("th", { text: "Words" }), Lantern.el("th", { text: "Meaning" })])]),
+        Lantern.el("tbody", {}, rows.map(function (r) {
+          return Lantern.el("tr", {}, [
+            Lantern.el("td", {}, [Lantern.el("code", { style: "white-space:pre-wrap", text: r[0] })]),
+            Lantern.el("td", { text: r[1] })]);
+        }))
+      ])
+    ]);
+    box.id = "tc-more";
+    return box;
+  }
+
+  Lantern.turtleStage = function (o) {
+    var ta = o.ta, cv = o.canvas, first = true, timer = null;
+    var plan = null, text = "", at = 0;   // the plan, the text it is of, the moves done
+    var ink = null, inked = 0;            // the lines so far, without the turtle
+
+    var speed = Lantern.el("select", { "aria-label": "Speed" }, ["at once", "fast", "slow"].map(function (w, i) {
+      return Lantern.el("option", { value: String(i), text: "Speed: " + w });
+    }));
+    speed.id = "tc-speed";
+    var stepBtn = Lantern.el("button", { text: "Step", title: "Do one step, and say which", onclick: step });
+    stepBtn.id = "tc-step";
+    var stopBtn = Lantern.el("button", { text: "Stop", title: "Stop drawing", onclick: function () {
+      if (!timer) return;
+      halt();
+      o.say("Stopped at step " + at + " of " + plan.moves.length + ". Step goes on from here.", false);
+    } });
+    stopBtn.id = "tc-stop";
+    [speed, stepBtn, stopBtn].forEach(function (n) { o.bar.appendChild(n); });
+    o.after.parentNode.insertBefore(table(), o.after.nextSibling);
+
+    function moving(t) {
+      timer = t;
+      stopBtn.disabled = !t;
+      stopBtn.style.opacity = t ? "" : "0.5";
+    }
+    function halt() { clearTimeout(timer); moving(null); }
+
+    // The whole picture is drawn straight onto the canvas; one still growing is
+    // the lines kept on a second canvas, with the turtle over them.
+    function paint() {
+      var ctx = context(cv), all = plan.moves, side;
+      if (!ctx) return;
+      if (at < all.length) {
+        if (!ink) { ink = document.createElement("canvas"); ink.width = cv.width; ink.height = cv.height; }
+        side = context(ink);
+        if (!side) return;
+        if (!inked) clear(side, cv);
+        lines(side, cv, all, inked, at);
+        inked = at;
+      }
+      clear(ctx, cv);
+      if (side) ctx.drawImage(ink, 0, 0);
+      else lines(ctx, cv, all, 0, at);
+      turtle(ctx, cv, all[at - 1]);
+    }
+
+    function begin() {
+      halt();
+      text = ta.value;
+      plan = Lantern.turtle.plan(text);
+      at = inked = 0;
+    }
+
+    // before: what Step said of the last move, kept in front of a mistake
+    function end(before, quiet) {
+      var e = plan.error, all, from, i;
+      if (!e) { o.say(before || "Done. Change something and run again \u2014 predict first, then look.", false); return; }
+      o.say((before ? before + ". " : "") + e.msg, true);
+      if (quiet || ta.value !== text) return;
+      all = text.split("\n");
+      for (from = 0, i = 0; i < e.line - 1; i++) from += all[i].length + 1;
+      ta.focus();
+      ta.setSelectionRange(from, from + all[i].length);
+      ta.scrollTop = ta.scrollHeight * i / all.length - ta.clientHeight / 2;
+    }
+
+    // nothing(quiet): true when there is no move to make, and that is said
+    function nothing(quiet) {
+      if (plan.moves.length) return false;
+      if (!plan.error) paint();
+      end("", quiet);
+      return true;
+    }
+
+    function run() {
+      var how = first ? 0 : +speed.value, quiet = first, count, since;
+      first = false;
+      begin();
+      if (nothing(quiet)) return;
+      count = plan.moves.length;
+      if (!how) { at = count; paint(); end("", quiet); return; }
+      function tick() {
+        if (!document.documentElement.contains(cv)) { halt(); return; }
+        at = Math.min(count, how === 2 ? at + 1 : Math.max(at + 1, Math.ceil(count * (Date.now() - since) / FAST)));
+        paint();
+        if (at < count) moving(setTimeout(tick, how === 2 ? 250 : 16));
+        else { halt(); end(""); }
+      }
+      since = Date.now();
+      paint();
+      o.say("Drawing\u2026", false);
+      moving(setTimeout(tick, how === 2 ? 250 : 16));
+    }
+
+    function step() {
+      var m, words;
+      halt();
+      if (!plan || ta.value !== text || at >= plan.moves.length) {
+        begin();
+        if (o.save) o.save();
+        if (nothing()) return;
+      }
+      m = plan.moves[at++];
+      paint();
+      words = "Step " + at + " of " + plan.moves.length + ": " + m.text + " (line " + m.line + ")";
+      if (at === plan.moves.length) end(words);
+      else o.say(words, false);
+    }
+
+    moving(null);
+    return { run: run, stop: function () { halt(); plan = null; } };
+  };
+})();
+// MODULE: TURTLE_PLAY - END
+
+// MODULE: TURTLE_KEEP - START
+// Depends: CORE, STORAGE, SHELL, RESTORE_CORE
+// Exports: NONE
+// Boundary: Adds the buttons 'My programs' (the dialog #tc-keep; the collection code.kept) and 'Save picture' to Lantern.turtleTools. By hand only: owes the Code Lab door.
+(function () {
+  var KEY = "code.kept", MAX = 60, BIG = 100000, FULL = "There is no room to keep it. Nothing was changed.";
+  var S = Lantern.store;
+  var last = ""; // the name last kept or opened since the page was loaded
+  var T = window.Lantern.turtleTools = window.Lantern.turtleTools || [];
+  function quote(s) { return "\u201c" + s + "\u201d"; }
+  function stored() {
+    var m = S.get(KEY, {});
+    return m && typeof m === "object" && !Array.isArray(m) ? m : {};
+  }
+  // an entry without a name and a text (a damaged backup) is passed over
+  function good(d) { return !!d && typeof d.title === "string" && typeof d.text === "string"; }
+  function all() {
+    var m = stored();
+    return Object.keys(m).filter(function (id) { return good(m[id]); })
+      .map(function (id) { return { id: id, title: m[id].title, text: m[id].text, updated: +m[id].updated || 0 }; })
+      .sort(function (a, b) { return b.updated - a.updated; });
+  }
+  function named(name, but) {
+    var low = name.toLowerCase();
+    return all().filter(function (d) { return d.id !== but && d.title.toLowerCase() === low; })[0];
+  }
+  // save(map): false, with everything as it was, when there is no room
+  function save(map) {
+    var before = stored();
+    if (S.set(KEY, map) !== false) return true;
+    S.set(KEY, before);
+    return false;
+  }
+  function tidy(s) {
+    s = String(s).replace(/\s+/g, " ").trim().slice(0, MAX);
+    // never half of a two-part character
+    var c = s.charCodeAt(s.length - 1);
+    return (c >= 0xD800 && c <= 0xDBFF ? s.slice(0, -1) : s).trim();
+  }
+  function show(api) {
+    var el = Lantern.el, old = document.getElementById("tc-keep");
+    if (old) old.parentNode.removeChild(old);
+    function close() {
+      window.removeEventListener("hashchange", close);
+      if (ov.parentNode) ov.parentNode.removeChild(ov);
+    }
+    var brief = S.persistent === false; // storage blocked
+    var till = brief ? " Only until Lantern is closed: this browser does not let it save." : "";
+    var input = el("input", { type: "text", placeholder: "Name of this program", "aria-label": "Name of this program",
+      maxlength: MAX, style: "flex:1;min-width:0;min-height:40px",
+      onkeydown: function (e) { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); keep(); } } });
+    input.id = "tc-keep-name";
+    input.value = last;
+    var add = el("button", { "class": "primary", text: "Keep this program", style: "min-height:40px", onclick: keep });
+    add.id = "tc-keep-add";
+    var say = el("div", { role: "status", "aria-live": "polite", "class": "muted", style: "margin:10px 0;overflow-wrap:anywhere",
+      text: brief ? "Kept only until Lantern is closed: this browser does not let it save." : "Kept on this device, and in Backup." });
+    say.id = "tc-keep-say";
+    var list = el("div");
+    function tell(s) { say.textContent = s; }
+    function gone() { tell("That kept program is no longer there."); paint(); }
+    function keep() {
+      var body = api.get(), name = tidy(input.value);
+      if (!body.trim()) { tell("There is no program to keep yet."); return; }
+      if (!name) { tell("Type a name for it first."); return; }
+      if (body.length > BIG) { tell("This program is too long to keep here."); return; }
+      var had = named(name);
+      if (had && had.text !== body && !window.confirm("Replace the kept program " + quote(had.title) + " with the one in the box?")) { tell("Not kept."); return; }
+      var map = stored(), id = had ? had.id : Lantern.uid();
+      map[id] = { id: id, title: name, text: body, updated: Date.now() };
+      if (!save(map)) { tell(FULL); return; }
+      last = name; input.value = name;
+      tell("Kept " + quote(name) + "." + till);
+      paint();
+    }
+    function open(d) {
+      var now = api.get();
+      if (now.trim() && !all().some(function (k) { return k.text === now; }) &&
+          !window.confirm("The program in the box is not kept. Open " + quote(d.title) + " in its place?")) { tell("Not opened."); return; }
+      last = d.title;
+      close();
+      api.set(d.text);
+    }
+    function rename(d) {
+      var name = window.prompt("New name", d.title);
+      if (name === null) return;
+      name = tidy(name);
+      if (!name) { tell("A program needs a name."); return; }
+      if (named(name, d.id)) { tell("Another kept program has that name."); return; }
+      var map = stored(), was = d.title;
+      if (!good(map[d.id])) { gone(); return; }
+      map[d.id].title = name; // its date stays: the program did not change
+      if (!save(map)) { tell(FULL); return; }
+      if (last === was) { last = name; input.value = name; }
+      tell("Renamed " + quote(name) + ".");
+      paint();
+    }
+    function drop(d) {
+      var what = "the kept program " + quote(d.title);
+      if (!(Lantern.confirmDel ? Lantern.confirmDel(what) : window.confirm("Delete " + what + "?"))) return;
+      var map = stored();
+      delete map[d.id];
+      S.set(KEY, map);
+      tell("Deleted " + quote(d.title) + ".");
+      paint();
+    }
+    function button(words, d, act) {
+      return el("button", { text: words, "aria-label": words + " " + d.title, style: "min-height:36px",
+        onclick: function () {
+          var now = all().filter(function (k) { return k.id === d.id; })[0];
+          if (now) act(now); else gone();
+        } });
+    }
+    function paint() {
+      var kept = all();
+      list.textContent = "";
+      if (!kept.length) { list.appendChild(el("p", { "class": "muted", text: "No programs kept yet." })); return; }
+      kept.forEach(function (d) {
+        list.appendChild(el("div", { "class": "tc-keep-row", style: "display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)" }, [
+          el("div", { style: "flex:1;min-width:120px;overflow-wrap:anywhere" }, [
+            el("div", { "class": "tc-keep-title", text: d.title }),
+            el("div", { "class": "muted", text: d.updated ? new Date(d.updated).toLocaleString() : "" })
+          ]),
+          el("div", { "class": "row", style: "gap:6px" }, [button("Open", d, open), button("Rename", d, rename), button("Delete", d, drop)])
+        ]));
+      });
+    }
+    var done = el("button", { text: "Done", style: "min-height:36px", onclick: close });
+    done.id = "tc-keep-done";
+    var ov = el("div", { "class": "guide-overlay", role: "dialog", "aria-label": "My programs",
+      onclick: function (e) { if (e.target === ov) close(); } }, [
+      el("div", { "class": "guide-panel" }, [
+        el("div", { "class": "guide-head" }, [el("h2", { text: "My programs" }), done]),
+        el("div", { "class": "guide-body", style: "padding-top:12px;" }, [
+          el("div", { "class": "row", style: "gap:6px" }, [input, add]), say, list
+        ])
+      ])
+    ]);
+    ov.id = "tc-keep";
+    paint();
+    window.addEventListener("hashchange", close); // Back leaves no dialog behind
+    document.body.appendChild(ov);
+  }
+  // the canvas is see-through: the picture gets a white ground
+  function picture(api) {
+    var c = document.createElement("canvas"), x, a = document.createElement("a");
+    c.width = api.canvas.width; c.height = api.canvas.height;
+    x = c.getContext("2d");
+    x.fillStyle = "#fff";
+    x.fillRect(0, 0, c.width, c.height);
+    x.drawImage(api.canvas, 0, 0);
+    a.href = c.toDataURL("image/png");
+    a.download = "turtle.png";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    api.say("Picture saved as turtle.png.", false);
+  }
+  T.push({ label: "My programs", title: "Keep this program by name, and open the ones you kept", run: show });
+  T.push({ label: "Save picture", title: "Save the drawing as a picture (.png)", run: picture });
+  if (Lantern.backupRestore && Lantern.backupRestore.words) Lantern.backupRestore.words("code.kept=Turtle Code programs kept by name");
+})();
+// MODULE: TURTLE_KEEP - END
 // ===========================================================================
 // ===========================================================================
 // MODULE: CODE_LESSONS - START
@@ -92530,8 +93343,7 @@ Lantern.RFB = (function () {
   var L = window.Lantern;
   if (!L || !L.register || !L.codeLangs || !L.codeEditor || !L.codeFiles) return;
   var F = L.codeFiles, LG = L.codeLangs;
-  // a save that is waiting (typing pauses 600 ms first) happens now when the
-  // page is closed, reloaded or hidden: the last keys used to be lost
+  // a waiting save happens now when the page is closed or hidden
   var flushNow = null;
   function flush() { if (flushNow) flushNow(); }
   window.addEventListener("pagehide", flush);
@@ -92552,8 +93364,7 @@ Lantern.RFB = (function () {
       F.list().forEach(function (f) { var o = el("option", { value: f.id, text: f.name + "." + (LG.get(f.lang) || { ext: "txt" }).ext }); if (f.id === file.id) o.setAttribute("selected", "selected"); fileSel.appendChild(o); });
       fileSel.value = file.id;
     }
-    // save(force): only a change is saved (opening a file and leaving it
-    // does not give it a new date); force for a new name or language
+    // only a change is saved; force for a new name or language
     function save(force) {
       if (timer) { clearTimeout(timer); timer = null; }
       var t = ed.get();
@@ -92577,6 +93388,7 @@ Lantern.RFB = (function () {
       runBtn.style.display = lg && lg.runs === "here" && L.codeRun ? "" : "none";
       checkBtn.className = runBtn.style.display === "none" ? "primary" : "";
       stBtn.style.display = file.lang === "ladder" && L.codeLadder ? "" : "none";
+      if (kit) kit.show();
     }
     function problems(list) {
       var box = el("div", { "class": "convbox", style: "margin:0" });
@@ -92615,8 +93427,7 @@ Lantern.RFB = (function () {
     };
     stBtn.onclick = function () {
       var pr = L.codeLadder.parse(ed.get());
-      // ladder with mistakes would turn into Structured Text that quietly
-      // leaves things out: the mistakes are shown instead
+      // mistakes are shown, not quietly left out of the Structured Text
       if (!pr.rungs.length || pr.problems.some(function (p) { return p.level === "error"; })) {
         check();
         if (pr.rungs.length) out.insertBefore(el("p", { "class": "danger", style: "margin:0 0 6px", text: "Fix the mistakes marked \u2717 first: then it can become Structured Text." }), out.firstChild);
@@ -92651,6 +93462,7 @@ Lantern.RFB = (function () {
       el("button", { text: "Save to computer", onclick: function () { save(); F.download(file); } }),
       el("span", { "class": "muted", text: "Language:" }), langSel
     ]);
+    var kit = L.codePanels && L.codePanels.kit ? L.codePanels.kit({ ed: ed, lang: function () { return file.lang; }, save: function () { save(); } }) : null;
     var findBox = L.codePanels ? L.codePanels.findBar(ed) : el("span");
     var bar2 = el("div", { "class": "row", style: "flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center" }, [
       runBtn,
@@ -92669,7 +93481,7 @@ Lantern.RFB = (function () {
     var installBox = el("details", { style: "margin-top:12px" });
     wrap.appendChild(el("p", { "class": "muted", style: "margin:0 0 8px", html: "Write, check and keep code. <b>Check</b> finds mistakes before a compiler does; JavaScript runs right here. " +
       "New to programming? Start with <a href=\x22#code\x22>Turtle Code</a>." }));
-    [bar1, ed.el, findBox, bar2, out, installBox].forEach(function (x) { wrap.appendChild(x); });
+    [bar1, ed.el, kit && kit.el, findBox, bar2, out, installBox].forEach(function (x) { if (x) wrap.appendChild(x); });
     ws.appendChild(wrap);
     findBox.style.display = "none";
     load(file);
@@ -92696,6 +93508,10 @@ Lantern.RFB = (function () {
 // run it on a computer" -- the free tools for the file's language, with
 // their web addresses (written out too, to copy onto a computer that is
 // online when this one is not).
+// kit(api) -> {el, show()}: the row of tools under the editor, one for each
+// entry of Lantern.codeTools: {label, title, run(api)} is a button,
+// {build(api), show(api)} makes its own element. api is {ed, lang(), save()},
+// and kit adds say(words, bad). show() runs when a file or language is chosen.
 (function () {
   var L = window.Lantern;
   if (!L || !L.codeLangs) return;
@@ -92750,10 +93566,523 @@ Lantern.RFB = (function () {
     box.appendChild(el("p", { "class": "muted", style: "margin:4px 0", text: lg.runs === "simulator" ? "Code Lab checks it here; a simulator that runs it inside Lantern is coming next." :
       lg.runs === "here" ? "JavaScript runs inside Code Lab: press Run." : "Code Lab checks it here; to run it, save it to a computer that has the tools above." }));
   }
-  window.Lantern.codePanels = { findBar: findBar, examples: examples, install: install };
+  function kit(api) {
+    var list = L.codeTools || [], row = el("div", { "class": "row", style: "flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center" }), said = el("span", { role: "status" }), made = [];
+    row.id = "cl-kit"; said.id = "cl-kit-say";
+    api.say = function (words, bad) { said.textContent = words || ""; said.style.color = bad ? "var(--bad,#b91c1c)" : ""; };
+    list.forEach(function (t) {
+      try {
+        row.appendChild(t.build ? t.build(api) : el("button", { text: t.label, title: t.title || "", onclick: function () { t.run(api); } }));
+        made.push(t);
+      } catch (e) { /* a tool that breaks is left out */ }
+    });
+    row.appendChild(said);
+    return { el: list.length ? row : null, show: function () {
+      api.say("");
+      made.forEach(function (t) { try { if (t.show) t.show(api); } catch (e) { /* passed over */ } });
+    } };
+  }
+  window.Lantern.codePanels = { findBar: findBar, examples: examples, install: install, kit: kit };
 })();
 // ===========================================================================
 // MODULE: CODELAB_PANELS - END
+
+// MODULE: CODELAB_PARTS - START
+// Depends: CORE, CODELAB_LANGS, CODELAB_HIGHLIGHT
+// Exports: NONE
+// Boundary: Lantern.codeParts = {outline(text, lang) -> [{name, line}], bracket(text, lang, pos) -> {at, other, line} | null}
+// ===========================================================================
+// Code Lab's reading of a program: its parts, and a bracket's other half.
+// Both work on a copy of the program, just as long, with comments, strings
+// and # lines blanked. Constructors are parts, with no return type.
+(function () {
+  var L = window.Lantern;
+  if (!L) return;
+  var N = "[A-Za-z_$\\u00C0-\\uFFFF][\\w$\\u00C0-\\uFFFF]*", PRE = "(?:^|[^\\w$.\\u00C0-\\uFFFF])", ARGS = "\\x28(?:[^\\x28\\x29]|\\x28[^\\x28\\x29]*\\x29)*\\x29";
+  // (what stands before the name)(the name), or the same again
+  var FIND = {
+    javascript: "(" + PRE + "(?:function(?:\\s*\\*\\s*|\\s+)|class\\s+(?!extends\\b)))(" + N + ")|(" + PRE + "(?:var|let|const)\\s+)(" + N + ")\\s*=\\s*(?:async\\b\\s*)?(?:function\\b|(?:" + N + "|" + ARGS + ")\\s*=>)",
+    python: "(^[ \\t]*(?:async[ \\t]+)?(?:def|class)[ \\t]+)(" + N + ")",
+    st: "((?:^|\\W)(?:PROGRAM|FUNCTION|FUNCTION_BLOCK)[ \\t]+(?:(?:PUBLIC|INTERNAL|FINAL|ABSTRACT)[ \\t]+)*)([A-Z_]\\w*)\\b(?!\\s+WITH\\b)"
+  };
+  // What each language calls a string, with the comments (left alone) in the
+  // same pass, so that neither starts inside the other.
+  // JavaScript: regular expressions too, which the colours do not know, after
+  // a sign that no division can follow (group 1). C++: a raw string, R, a quote,
+  // a word (group 1) and a bracket, ends at the bracket and that word again;
+  // the R must not end a longer name, so names are stepped over whole.
+  // Structured Text: $ takes the next character with it, a backslash does not,
+  // and a double quote opens a string (or a name) when it is closed on its line.
+  var READ = {
+    javascript: /\/\*[\s\S]*?\*\/|\/\/.*|\x22(?:\\[\s\S]|[^\x22\\\n])*\x22?|\x27(?:\\[\s\S]|[^\x27\\\n])*\x27?|\x60(?:\\[\s\S]|[^\x60\\])*\x60?|((?:[\x28,=:\x5B!&|?\x7B;>]|\b(?:return|typeof|case)\b)\s*)\/(?!\*)(?:\\.|\x5B(?:\\.|[^\x5D\\\n])*\x5D|[^\/\\\x5B\n])+\//g,
+    arduino: /\/\*[\s\S]*?(?:\*\/|$)|\/\/.*|(?:u8|[uUL])?R\x22([^\s\x28\x29\x22\\]*)\x28[\s\S]*?(?:\x29\1\x22|$)|\d\w*(?:\x27\w+)*|\w+|\x22[^\x22\\\n]*(?:\\[\s\S][^\x22\\\n]*)*\x22?|\x27[^\x27\\\n]*(?:\\[\s\S][^\x27\\\n]*)*\x27?/g,
+    st: /\x28\*[\s\S]*?(?:\*\x29|$)|\/\/.*|\x27[^\x27$\n]*(?:\$.[^\x27$\n]*)*\x27?|\x22[^\x22$\n]*(?:\$.[^\x22$\n]*)*\x22/g
+  };
+  var last = null;
+  function blank(s) { return s.replace(/[^\n]/g, " "); }
+  // a string is a value: a sign no name or bracket is made of, not a space,
+  // so that nothing is read across it (a line of JavaScript with no ; ends)
+  function mark(s) { return s.replace(/[^\n]/g, "\x01"); }
+  function mask(t, lang) {
+    if (last && last[0] === t && last[1] === lang) return last[2];
+    if (!L.codeHighlight) return "";
+    var js = lang === "javascript", s = t, bare;
+    if (READ.hasOwnProperty(lang)) s = s.replace(READ[lang], function (m, g) {
+      if (typeof g === "string") return js ? g + mark(m.slice(g.length)) : blank(m);
+      return lang !== "arduino" && /^[\x22\x27\x60]/.test(m) ? mark(m) : m;
+    });
+    bare = s;
+    // a #define carried over lines
+    if (lang === "arduino") s = s.replace(/^[ \t]*#.*\\\r?\n(?:.*\\\r?\n)*.*/gm, blank);
+    s = L.codeHighlight.tokens(s, lang).map(function (x) { return x[0] === "c" || x[0] === "s" || x[0] === "p" ? blank(x[1]) : x[1]; }).join("");
+    last = [t, lang, s, bare];
+    return s;
+  }
+  // head(h, the class last seen) -> [name, its place, is it a class] when h,
+  // the text before a {, starts a part
+  var NOT = /^(?:if|for|while|switch|else|return|do|case|catch|new|throw)$/;
+  function head(h, cls) {
+    var p = h.indexOf("\x28"), m, i, d = 0, name, type, rest;
+    if (p < 0) {
+      m = /^([\w\s:<>,]*\b(?:class|struct)\s+)([A-Za-z_]\w*)\s*(?:final\s*)?(?::[^:].*)?$/.exec(h.replace(/\n/g, " "));
+      return m && !/\benum\b/.test(m[1]) ? [m[2], m[1].length, true] : null;
+    }
+    m = /((?:[A-Za-z_]\w*\s*::\s*)*(?:operator\s*[^\w\s\x28]+|~?[A-Za-z_]\w*))\s*$/.exec(h.slice(0, p));
+    if (!m) return null;
+    for (i = p; i < h.length; i++) {
+      if (h.charAt(i) === "\x28") d++;
+      else if (h.charAt(i) === "\x29" && !--d) break;
+    }
+    name = m[1].replace(/\s/g, ""); rest = h.slice(i + 1);
+    type = h.slice(0, m.index).replace(/^\s*(?:public|private|protected)\s*:(?!:)/, "").trim();
+    if (d || NOT.test(name) || NOT.test(type.split(/\W/)[0]) || !/^[\w\s:<>,*&]*$/.test(type)) return null;
+    if (!type && name !== cls && !/::|~/.test(name)) return null;
+    return /^(?:[\w\s&]*|\s*->[^=]*|\s*:[^=?]*)$/.test(rest) ? [name, m.index, false] : null;
+  }
+  function outline(text, lang) {
+    var t = String(text || ""), out = [], from = 0, line = 1, re, x, m, h, cls = "", start = 0;
+    if (lang !== "arduino" && !FIND.hasOwnProperty(lang)) return out;
+    m = mask(t, lang);
+    function add(name, pos) {
+      for (var i; (i = m.indexOf("\n", from)) >= 0 && i < pos; from = i + 1) line++;
+      out.push({ name: name, line: line });
+    }
+    if (lang === "arduino") {
+      re = /[;\x7B\x7D]/g;
+      while ((x = re.exec(m))) {
+        h = x[0] === "\x7B" ? head(m.slice(start, x.index), cls) : null;
+        if (h) { add(h[0], start + h[1]); if (h[2]) cls = h[0]; }
+        start = x.index + 1;
+      }
+      return out;
+    }
+    re = new RegExp(FIND[lang], lang === "st" ? "gi" : "gm");
+    while ((x = re.exec(m))) add(x[2] || x[4], x.index + (x[2] ? x[1] : x[3]).length);
+    return out;
+  }
+  // of #if ... #else ... #endif one side is built: a later side with more {
+  // than }, or fewer, would count twice, so its brackets are left out
+  function oneSide(t, m) {
+    var re = /^[ \t]*#[ \t]*el.*\n((?:(?![ \t]*#[ \t]*(?:if|el|endif)).*\n)*)(?=[ \t]*#[ \t]*(?:el|endif))/gm, x, a, b, s;
+    while ((x = re.exec(t))) {
+      b = x.index + x[0].length; a = b - x[1].length; s = m.slice(a, b);
+      if (s.split("\x7B").length !== s.split("\x7D").length) m = m.slice(0, a) + blank(s) + m.slice(b);
+    }
+    return m;
+  }
+  function lineAt(t, pos) { return t.slice(0, pos).split("\n").length; }
+  // { } is stronger than ( ), and that than [ ]: a ( left open does not run
+  // on past the } of its block
+  function bracket(text, lang, pos) {
+    var t = String(text || ""), m = mask(t, lang), K = "\x7B\x28\x5B\x7D\x29\x5D", at, k, mine, step, i, j, d = [0, 0, 0];
+    if (m && lang === "arduino") m = oneSide(last[3], m);
+    at = pos > 0 && /[\x28\x29\x5B\x5D\x7B\x7D]/.test(m.charAt(pos - 1)) ? pos - 1 : pos;
+    k = at < m.length ? K.indexOf(m.charAt(at)) : -1;
+    if (k < 0) return null;
+    mine = k % 3; step = k < 3 ? 1 : -1;
+    for (i = at + step; i >= 0 && i < m.length; i += step) {
+      j = K.indexOf(m.charAt(i));
+      if (j < 0 || j % 3 > mine || (j % 3 > 0 && d[0]) || (j % 3 > 1 && d[1])) continue;
+      if ((j < 3) === (k < 3)) d[j % 3]++;
+      else if (d[j % 3]) d[j % 3]--;
+      else if (j % 3 === mine) return { at: at, other: i, line: lineAt(t, i) };
+      else break;
+    }
+    return { at: at, other: -1, line: 0 };
+  }
+  L.codeParts = { outline: outline, bracket: bracket };
+})();
+// ===========================================================================
+// MODULE: CODELAB_PARTS - END
+
+// MODULE: CODELAB_TOOLS - START
+// Depends: CORE, STORAGE, CODELAB_PARTS
+// Exports: NONE
+// Boundary: Lantern.codeOutline(text, lang) -> [{name, line}], Lantern.codeBracket(text, lang, pos) -> {at, other, line} | null; adds Go to line, the parts list, the letter size and the cursor's place to Lantern.codeTools.
+// ===========================================================================
+// By hand only: owes the Code Lab door (agent/DOORS.md).
+(function () {
+  var L = window.Lantern;
+  if (!L) return;
+  // the reading of the program (CODELAB_PARTS); without it the row stays, with
+  // no parts and no word about brackets
+  var P = L.codeParts;
+  function outline(text, lang) { return P ? P.outline(text, lang) : []; }
+  function bracket(text, lang, pos) { return P ? P.bracket(text, lang, pos) : null; }
+  function lineAt(t, pos) { return t.slice(0, pos).split("\n").length; }
+  if (P) { L.codeOutline = outline; L.codeBracket = bracket; }
+
+  var SIZES = [12, 14, 16, 18], KEY = "codelab.size", now = null;
+  function make(tag, id, text, label) {
+    var e = L.el(tag, label ? { "aria-label": label } : {}); e.id = id; e.textContent = text || "";
+    return e;
+  }
+  function build(api) {
+    var ed = api.ed, ta = ed.ta, timer = null, listed = null;
+    var go = make("button", "cl-goto", "Go to line"), parts = make("select", "cl-parts", "", "Parts of this program");
+    var less = make("button", "cl-smaller", "A\u2212", "Smaller letters"), more = make("button", "cl-larger", "A+", "Larger letters"), where = make("span", "cl-where");
+    go.title = "Go to a line by its number (Ctrl+G)";
+    parts.style.maxWidth = "100%"; where.className = "muted";
+    function update() {
+      var t = ed.get(), a = ta.selectionStart, b = ta.selectionEnd, pos = ta.selectionDirection === "backward" ? a : b;
+      var list = outline(t, api.lang()), names = ["Parts (" + list.length + ")\u2026"].concat(list.map(function (p) { return p.name + " (line " + p.line + ")"; }));
+      if (names.join() !== listed) {
+        listed = names.join(); parts.innerHTML = "";
+        names.forEach(function (n, i) { parts.appendChild(L.el("option", { value: i ? list[i - 1].line : "", text: n })); });
+        parts.value = "";
+      }
+      parts.style.display = list.length ? "" : "none";
+      var k = a === b ? bracket(t, api.lang(), pos) : null, c = k && t.charAt(k.at), says = "";
+      if (k) {
+        says = ". This " + c + ("\x7B\x28\x5B".indexOf(c) >= 0 ? (k.line ? " is closed on line " + k.line : " is never closed") :
+          k.line ? " closes the " + t.charAt(k.other) + " on line " + k.line : " closes nothing") + ".";
+      }
+      where.textContent = "Line " + lineAt(t, pos) + ", column " + (pos - (pos ? t.lastIndexOf("\n", pos - 1) : -1)) + says;
+    }
+    function later() { clearTimeout(timer); timer = setTimeout(update, 200); }
+    function ask() {
+      var n = ed.get().split("\n").length, x = window.prompt("Go to line (1 to " + n + "):", ""), to = x && x.trim();
+      if (!to) return;
+      if (!/^\d+$/.test(to) || +to < 1 || +to > n) { api.say("There is no line " + x + ": this program has " + n + ".", true); return; }
+      api.say("", false); ed.gotoLine(+to); later();
+    }
+    function size(by) {
+      var i = SIZES.indexOf(L.store ? L.store.get(KEY, 14) : 14);
+      i = Math.max(0, Math.min(3, (i < 0 ? 1 : i) + by));
+      if (by && L.store) L.store.set(KEY, SIZES[i]);
+      ed.el.style.fontSize = SIZES[i] + "px"; less.disabled = i === 0; more.disabled = i === 3;
+    }
+    go.onclick = ask;
+    parts.onchange = function () { var n = +parts.value; parts.value = ""; if (n) { ed.gotoLine(n); later(); } };
+    less.onclick = function () { size(-1); };
+    more.onclick = function () { size(1); };
+    ta.addEventListener("keydown", function (e) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "g" || e.key === "G" || e.keyCode === 71)) { e.preventDefault(); ask(); }
+    });
+    ["keyup", "mouseup", "touchend", "select", "focus"].forEach(function (n) { ta.addEventListener(n, later); });
+    ed.onChange(later);
+    size(0);
+    now = update;
+    return L.el("span", { "class": "row", style: "min-width:0" }, [go, parts, less, more, where]);
+  }
+  L.codeTools = L.codeTools || [];
+  L.codeTools.push({ build: build, show: function () { if (now) now(); } });
+  if (L.backupRestore && L.backupRestore.words) L.backupRestore.words("codelab.size=The size of the letters in Code Lab");
+})();
+// ===========================================================================
+// MODULE: CODELAB_TOOLS - END
+
+// MODULE: CODELAB_TIDY_READ - START
+// Depends: CORE, CODELAB_LANGS, CODELAB_HIGHLIGHT
+// Exports: NONE
+// Boundary: Lantern.codeTidyRead(text, lang) -> {mask, line, error}: what of a program is code, for Tidy (CODELAB_TIDY).
+// mask is the text, letter for letter, with \x01 for each letter of a string (template, regular expression), \x02 of a
+// comment, \x03 of a # line. error: it cannot be sure where a template, a string or a regular expression ends; Tidy
+// then changes nothing, for the white space inside a template is part of the program.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.codeHighlight) return;
+  var S = "\x01", C = "\x02", P = "\x03";
+  function rep(n, ch) { return new Array(n + 1).join(ch); }
+
+  // Arduino: what the colours do not know (a # line with its own comments and strings, raw strings, 1'000)
+  var INO = /^[ \t]*#(?:[ \t]*include[ \t]*<[^>\n]*>)?(?:\/\/(?:\\\s*?\n|[^\n])*|\/\*[\s\S]*?\*\/|R\x22([^\x28\s\x22]*)\x28[\s\S]*?\x29\1\x22|\b\d\w*(?:\x27\w+)+|\x22(?:\\\r?[\s\S]|[^\x22\\\n])*\x22?|\x27(?:\\\r?[\s\S]|[^\x27\\\n])*\x27?|\\\s*?\n|[^\n])*\n?|\/\/[^\n]*|\/\*[\s\S]*?\*\/|R\x22([^\x28\s\x22]*)\x28[\s\S]*?\x29\2\x22|([\x22\x27])(?:\\[\s\S]|(?!\3)[^\\\n])*\3?|\b\d\w*(?:\x27\w+)+/gm;
+  function ino(t) {
+    return t.replace(INO, function (s) { return /^\s*#/.test(s) ? rep(s.length, P) : /^[\dR]/.test(s) ? rep(s.length, S) : s; });
+  }
+
+  // Structured Text: $ and the letter after it, 'strings' and "strings"; a comment is left to the colours
+  var ST = /\/\/[^\n]*|\x28\*[\s\S]*?\*\x29|\x27(?:\$.|[^\x27\n])*(?:\x27|\n|$)|\x22(?:\$.|[^\x22\n])*\x22|\$./g;
+  function plc(t) { return t.replace(ST, function (s) { return /^[\/\x28]/.test(s) ? s : rep(s.length, S); }); }
+  // END_x, VAR_x, UNION and BEGIN can be names too (var_speed := 3; END_POS := 5;). A word of a block stands where a
+  // statement begins, with a word (not AT: an address), a ; or nothing after it. All others are masked, letter for letter, as a name
+  var SURE = /^(?:VAR_(?:INPUT|OUTPUT|IN_OUT|GLOBAL|TEMP|EXTERNAL)|END_UNION)$/;
+  var WAITS = /^(?:[-+*\/&<>=:.,^]|AND|OR|XOR|NOT|MOD|TO|BY|IF|ELSIF|WHILE|UNTIL|CASE|FOR|AND_THEN|OR_ELSE)$/;   // unfinished after these
+  function names(m) {
+    var W = /[\w$]+|\x01+|[^\s\x02]/g, out = "", at = 0, was = ";", open = 0, end = 0, known = L.codeLangs.get("st").keywords, x, a;
+    while ((x = W.exec(m))) {
+      a = x[0].toUpperCase();
+      if (/^(?:END_\w+|VAR_\w+|UNION|BEGIN)$/.test(a) && !SURE.test(a) && !(/^END_/.test(a) && known.indexOf(a) >= 0) &&
+        !((a === "UNION" && was === ":" || !open && !WAITS.test(was) && (/^(?:;|THEN|DO|OF|ELSE|REPEAT)$/.test(was) || m.slice(end, x.index).indexOf("\n") >= 0)) &&
+          (/^END_/.test(a) ? /^[\s\x02]*(?!AT\b)(?:[;\w\x01#\x7B]|$)/i : /^[\s\x02]*(?!AT\b)(?:[\w\x01#\x7B]|$)/i).test(m.slice(W.lastIndex)))) {
+        out += m.slice(at, x.index) + rep(a.length, "x"); at = W.lastIndex;
+      }
+      open = Math.max(0, open + (/[\x28\x5B]/.test(a) ? 1 : /[\x29\x5D]/.test(a) ? -1 : 0));
+      was = a; end = W.lastIndex;
+    }
+    return out + m.slice(at);
+  }
+
+  // JavaScript, word by word (a no-break space is white space, as JavaScript has it). v: what a / would be here: 0 a regular expression, 1 a division, 2 not known
+  var JS = /\s+|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|([\x22\x27])(?:\\[\s\S]|(?!\1)[^\\\n])*(?:\1|\n|$)|\d[\w.]*|(?:[\w$]|[^\s\x00-\x7F])+|\+\+|--|=>|[\s\S]/g;
+  var TEXT = /(?:\\[\s\S]|\$(?!\x7B)|[^\\\x60$])*(\x60|\$\x7B)?/g;
+  var REG = /^\/(?![*\/])(?:\\.|\x5B(?:\\.|[^\x5D\\\n])*\x5D|[^\/\\\n\x5B])+\//;
+  var BEFORE = /^(?:return|typeof|instanceof|in|void|delete|new|case|do|else|throw|default|extends|break|continue|debugger)$/;
+  // does it change what follows, whether s is read as a regular expression or as a sum?
+  // (whole strings and pairs of brackets do not)
+  function matters(s) {
+    var was, note;
+    s = s.replace(/([\x22\x27])(?:\\.|(?!\1)[^\\])*\1/g, "");
+    note = /\/[*\/]/.test(s);   // read as a sum, a comment would open in it
+    do { was = s; s = s.replace(/\x28[^\x28\x29\x5B\x5D\x7B\x7D]*\x29|\x5B[^\x28\x29\x5B\x5D\x7B\x7D]*\x5D|\x7B[^\x28\x29\x5B\x5D\x7B\x7D]*\x7D/g, ""); } while (s !== was);
+    return note || /[\x22\x27\x60\x28\x29\x5B\x5D\x7B\x7D]/.test(s);
+  }
+  function js(t) {
+    var out = "", st = [], v = 0, tok = "", from = -1, k = 0, x, s, f, c, top, close;
+    function stop(what) { return { at: k, what: what }; }
+    function text(at) {   // the words of a template from at: to its end, or to the next ${
+      TEXT.lastIndex = at; x = TEXT.exec(t); JS.lastIndex = at + x[0].length;
+      if (!x[1]) return false;
+      if (x[1] !== "\x60") { st.push({ c: "\x60" }); v = 0; tok = "("; return true; }
+      v = 1; tok = "x";
+      if (!st.some(function (y) { return y.c === "\x60"; })) { out += rep(JS.lastIndex - from, S); from = -1; }
+      return true;
+    }
+    if (/^#!/.test(t)) out = rep(t.split("\n")[0].length, C);
+    JS.lastIndex = out.length;
+    for (;;) {
+      k = JS.lastIndex; x = JS.exec(t);
+      if (!x) break;
+      s = x[0]; c = s.charAt(0); f = st[st.length - 1] || {};
+      if (/^\s/.test(s)) { if (from < 0) out += s; top = top || s.indexOf("\n") >= 0; continue; }
+      if (/^\/[*\/]/.test(s)) { if (from < 0) out += rep(s.length, C); top = top || s.indexOf("\n") >= 0; continue; }
+      if (c === "\x60") {
+        if (from < 0) from = k;
+        if (!text(k + 1)) { k = from; return stop("where this \x60 ends"); }
+        top = false; continue;
+      }
+      if (c === "}" && f.c === "\x60") {
+        st.pop();
+        if (!text(k + 1)) { k = from; return stop("where this \x60 ends"); }
+        top = false; continue;
+      }
+      if (x[1]) {
+        close = s.length > 1 && s.charAt(s.length - 1) === c;
+        if (!close && (from >= 0 || s.indexOf("\x60") >= 0)) return stop("where this " + c + " ends");
+        if (from < 0) out += rep(s.length, S);
+        v = 1; tok = "x"; top = false; continue;
+      }
+      if (c === "/") {
+        x = tok === "<" && t.charAt(k - 1) === "<" ? null : REG.exec(t.slice(k));
+        if (x) {
+          x = x[0];
+          // (a statement can end at the end of a line, so even after a name a / that begins one is not sure)
+          if ((v === 2 || v === 1 && top) && !/[*\/]/.test(t.charAt(k + x.length)) && matters(x)) return stop("whether this / divides or begins a regular expression");
+          if (!v || v === 2 && !/[*\/]/.test(t.charAt(k + x.length))) {
+            if (from < 0) out += rep(x.length, S);
+            JS.lastIndex = k + x.length; v = 1; tok = "x"; top = false; continue;
+          }
+        }
+      }
+      if (from < 0) out += s;
+      // a page's tags and comments are not JavaScript: a \x60 in their words opens nothing
+      if (c === "<" && /^(?:\/|!--)/.test(t.substr(k + 1, 3)) && t.indexOf("\x60") >= 0) return stop("what this < begins");
+      top = false;
+      if (/^[\w$\x80-\uFFFF]/.test(s)) {
+        if (/^[.#]$/.test(tok) && t.charAt(k - 1) !== " " && !/\.\.\.$/.test(t.slice(k > 2 ? k - 3 : 0, k))) { v = 1; tok = "x"; }
+        else if (s !== "await" || tok !== "for") { v = BEFORE.test(s) ? 0 : /^(?:await|yield|of)$/.test(s) ? 2 : 1; tok = s; }
+        continue;
+      }
+      if (/^[\x28\x5B\x7B]$/.test(s)) {
+        // v: what a / would be after its end
+        st.push({ c: s === "(" ? ")" : s === "[" ? "]" : "}", v: s === "(" ? (/^(?:if|while|for|with)$/.test(tok) ? 0 : 1) : s === "[" ? 1 :
+          /^(?:|;|=>|else|do|try|catch|finally)$/.test(tok) || tok === ")" && !v ? 0 : v || /^[:\x7B\x7D]$/.test(tok) ? 2 : 1 });
+        v = 0;
+      } else if (/^[\x29\x5D\x7D]$/.test(s)) {
+        if (f.c === s) { st.pop(); v = f.v; }
+        else if (from >= 0) { k = from; return stop("where this \x60 ends"); }
+        else v = 2;
+      } else v = s === "++" || s === "--" ? 1 : 0;
+      tok = s;
+    }
+    return from < 0 ? { mask: out } : { at: from, what: "where this \x60 ends" };
+  }
+
+  L.codeTidyRead = function (text, id) {
+    var t = String(text || ""), r, k;
+    if (id === "javascript") {
+      r = js(t);
+      if (r.mask != null) return { mask: r.mask, line: 0, error: "" };
+      k = t.slice(0, r.at).split("\n").length;
+      return { mask: "", line: k, error: "Line " + k + ": Tidy cannot tell " + r.what + ", so nothing was changed." };
+    }
+    t = id === "arduino" ? ino(t) : id === "st" ? plc(t) : t;
+    t = L.codeHighlight.tokens(t, id).map(function (y) { return /[cs]/.test(y[0]) ? rep(y[1].length, y[0] === "c" ? C : S) : y[1]; }).join("");
+    return { mask: id === "st" ? names(t) : t, line: 0, error: "" };
+  };
+})();
+// MODULE: CODELAB_TIDY_READ - END
+
+// MODULE: CODELAB_TIDY - START
+// Depends: CORE, CODELAB_LANGS, CODELAB_TIDY_READ
+// Exports: NONE
+// Boundary: Lantern.codeTidy(text, lang) -> {text, changed, line, error}: every indent put right; adds the button 'Tidy' to Lantern.codeTools.
+// By hand only: owes the Code Lab door (agent/DOORS.md).
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.codeLangs || !L.codeTidyRead) return;
+  var S = "\x01", C = "\x02", P = "\x03";   // a string, a comment, a # line
+  var OP = /^(?:[-+*\/%&|^<>?:.,]|[=!<>]*=+|=>)$/;
+  function rep(n, ch) { return new Array((Math.max(0, n) || 0) + 1).join(ch); }
+  // st: what is open, innermost first (base, body: where its end and its lines stand; on: a statement is unfinished;
+  // wait: if, else ... without their statement yet; done: the last of those)
+  function indent(lines, m, id, U, out) {
+    var st = [], f, arms = [], ind = [], w = [], own = [], notes = [], prev = 0, tok, s = 0, i, x, a, code, z, rest, top, more, word, b, c, o;
+    var js = id === "javascript", plc = id === "st", T = /[\w$]+|\x01+|\+\+|--|::|=>|[=!<>]=+|[^\s\x02]/g;
+    function push(k, c, base, o) { f = o; o.k = k; o.c = c; o.n = i; o.base = base; o.body = base + U; o.wait = []; o.done = []; st.unshift(o); }
+    function end() { f.done = f.wait; f.wait = []; f.on = f.soft = f.eq = f.hdr = f.lab = 0; }
+    function rel(j) { return Math.max(0, ind[j] + w[i] - w[j]); }
+    function bad(end) {
+      if (!out.error && /^END_(?!UNION)/.test(end) && L.codeLangs.get(id).keywords.indexOf(end) < 0)
+        out.error = "Line " + (out.line = i + 1) + ": Tidy does not know " + end + ", so nothing was changed.";
+      if (!out.error) out.error = "Line " + (out.line = (end ? i : f.n) + 1) + ": " + (/\w/.test(end || f.k) ? "" : "this ") + (end ? end + " closes nothing" : f.k + " is never closed") + ". Mend that first, then Tidy.";
+    }
+    function place() {
+      var v = rel(f.n);
+      if (f.hang || f.loose && v > ind[f.n]) return v;
+      if (!f.soft && (f.on || f.wait[0])) return f.on ? rel(prev) : f.wait[0].ind + U;
+      if (!f.open) return f.body;
+      v = (v - f.base) * 2 < U ? f.base : f.body;   // in PROGRAM ...: as the first statement stands
+      return !a || /^VAR/.test(a) ? v : (f.rest = f.rest == null ? v : f.rest);
+    }
+    function close() {
+      var k = 0, was = f;
+      while (st[k] && st[k].c !== a) k++;
+      if (k) return bad(st[k] ? "" : a);
+      if (top) ind[i] = f.hang ? rel(f.n) : f.base;
+      st.shift(); f = st[0];
+      if (a.length > 1 || a === "}" && !was.list && !f.list) { if (js) f.soft = 1; else end(); }
+      else if (a === ")" && f.hdr) { f.wait.unshift({ k: f.hdr, ind: f.ind }); f.hdr = f.on = 0; }
+      else f.par = was.n;
+    }
+    function begin() {
+      var d = f.done, k = 0, at = ind[i], brace = !plc && !f.list;
+      f.on = 1; f.done = [];
+      if (plc && f.sw && /^[^:;=\x28]*:(?!=)/.test(m.slice(s + x.index, s + x.index + 400))) { f.lab = 1; f.at = i; at = f.base + U; }
+      if (brace) {
+        while (d[k] && d[k].k !== { else: "if", while: "do" }[a]) k++;
+        if (d[k]) { at = d[k].ind; f.wait = d.slice(k + 1); }
+        if (f.sw && /^(?:case|default)$/.test(a)) { f.lab = 1; at = f.base + U; f.body = at + U; }
+        else if (/^\s*:(?!:)/.test(rest)) { f.lab = 1; at = /^(?:public|private|protected)$/.test(a) ? f.base : /^\s*:[\s\x02]*$/.test(rest) ? rel(prev) : at; }
+        else if (/^(?:if|for|while|switch)$/.test(a) && !d[k]) f.hdr = a;
+      }
+      f.ind = top ? ind[i] = at : ind[i];
+      if (brace && /^(?:else|do)$/.test(a)) { f.wait.unshift({ k: a, ind: f.ind }); f.on = 0; }
+    }
+    push("", "", -U, {});
+    for (i = 0; i < lines.length; s += lines[i++].length + 1) {
+      code = m.slice(s, s + lines[i].length); z = s && m.charAt(s - 1); ind[i] = w[i] = 0;
+      if (code.charAt(0) === P) {   // #else begins where its #if did
+        a = (/^\s*#\s*(if|el|endif)/.exec(lines[i]) || [])[1];
+        if (a === "if") arms.unshift(JSON.stringify(st));
+        if (a === "el" && arms[0]) { st = JSON.parse(arms[0]); f = st[0]; }
+        if (a === "endif") arms.shift();
+        continue;
+      }
+      own[i] = w[i] = /^[ \t]*/.exec(lines[i])[0].replace(/\t/g, rep(U, " ")).length;
+      x = T.exec(code); a = ""; top = z !== S && z !== C;
+      if (!top) {
+        ind[i] = ind[i - 1]; w[i] = w[i - 1];
+        if (z === S) delete own[i]; else if (notes[0] === i - 1) notes.unshift(i);
+      } else if (!x && lines[i].trim()) { ind[i] = place(); notes.unshift(i); }
+      for (; x; x = T.exec(code), top = 0) {
+        a = plc ? x[0].toUpperCase() : x[0]; z = a === f.c; rest = code.slice(T.lastIndex);
+        more = /[^\s\x02]/.test(rest); word = plc && tok !== "." && a;
+        if (/^[\x29\x5D\x7D]$/.test(a) || word && /^END_/.test(a)) close();
+        else {
+          if (f.soft) { if (OP.test(a) || a === "{" && tok === ")") f.soft = 0; else end(); }
+          b = a.replace(/^VAR_.*/, "VAR").replace("INITIAL_", "");
+          c = !/^(?:VAR(?:_\w+)?|IF|CASE|FOR|WHILE|REPEAT|STRUCT|UNION|TYPE)$/.test(a);
+          o = word && (!c || !f.on && f.k !== "RESOURCE" && /^\s+[\w\x01]/.test(rest) && (/^(?:PROGRAM|FUNCTION)/.test(a) || m.toUpperCase().indexOf("END_" + b) >= 0));
+          if (o && top) f.on = 0;
+          if (top) ind[i] = word && /^(?:ELSE|ELSIF|UNTIL)$/.test(a) ? f.base : place();
+          if (o) {
+            f.on = 1;
+            push(a, "END_" + b, ind[i] + (f.at === i ? U : 0), { on: 1, sw: a === "CASE", open: c || a === "TYPE" && more });
+            if (f.sw) f.body += U;
+          } else if (a === "{") {
+            c = !f.on && f.wait[0];
+            b = c ? c.ind : !f.on || /[\x28\x5B]/.test(f.k) ? ind[i] : f.eq && tok === ")" ? ind[f.par] : f.eq && !top ? ind[i] : f.ind;
+            if (top) ind[i] = b;
+            o = f.on ? /\benum\b/.test(code) || /^(?:[=,:?|&+]|return|default)$/.test(tok) : f.list;
+            if (!f.on) { f.on = 1; f.ind = b; }
+            push(a, "}", b, { list: o, loose: o && more, sw: c && c.k === "switch" });
+          } else if (word && /^(?:THEN|DO|OF|ELSE)$/.test(a)) { f.on = 0; if (a === "ELSE") { f.sw = 0; f.body = f.base + U; } }
+          else if (a === "BEGIN" && word && f.open && top) { ind[i] = f.base; f.on = 0; f.rest = null; }
+          else {
+            if (!f.on) begin();
+            if (a === "(" || a === "[") push(a, a === "(" ? ")" : "]", ind[i], { list: 1, hang: more });
+            else if (a === ";" || a === "," && f.list || a === ":" && f.lab) end();
+            else if (/^(?:[=?]|return)$/.test(a)) f.eq = 1;
+          }
+        }
+        tok = a; prev = i;
+        if (top) { if (!z) notes.forEach(function (n) { if (w[n] === w[i]) ind[n] = ind[i]; }); notes = []; }
+      }
+      if (f.n === i && /^(?!IF|CASE|FOR|WHILE)\w/.test(f.k)) f.on = 0;
+      if (js && !f.list && f.on && !f.hdr && !OP.test(tok) && !/^(?:var|let|const)$/.test(tok)) f.soft = 1;
+    }
+    if (f.c) bad();
+    return own.map(function (n, i) { return rep(n + ind[i] - w[i], " "); });
+  }
+  L.codeTidy = function (text, lang) {
+    var t = String(text || ""), g = L.codeLangs.get(lang), out = { text: t, changed: 0, line: 0, error: "" }, lines = t.split("\n"), m, r = [], s = 0;
+    if (!g) return out;
+    m = L.codeTidyRead(t, lang);
+    out.line = m.line;
+    if ((out.error = m.error)) return out;
+    m = m.mask;
+    if (/^(?:ard|java|st)/.test(lang)) r = indent(lines, m, lang, g.indent.length, out);
+    if (!out.error) out.text = lines.map(function (l, i) {
+      var b = l;
+      s += l.length + 1;
+      if (!/[\x01\x03]/.test(m.charAt(s - 1)) && !/\\\s*$/.test(l)) b = b.replace(/[ \t]+(\r?)$/, "$1");
+      if (r[i] != null && b.trim()) b = r[i] + b.replace(/^[ \t]+/, "");
+      if (b !== l) out.changed++;
+      return b;
+    }).join("\n");
+    return out;
+  };
+  function run(api) {
+    var ed = api.ed, ta = ed.ta, old = ta.value, r = L.codeTidy(old, api.lang()), top = ta.scrollTop, left = ta.scrollLeft, n = r.changed, a, b;
+    if (r.error) { api.say(r.error, true); ed.gotoLine(r.line); return; }
+    function at(p) {
+      var h = old.slice(0, p).split("\n"), k = h.length - 1, now = r.text.split("\n").slice(0, k + 1), d = /\S|$/;
+      now[k] = now[k].slice(0, Math.max(0, h[k].length + now[k].search(d) - old.split("\n")[k].search(d)));
+      return now.join("\n").length;
+    }
+    if (n) {
+      a = at(ta.selectionStart); b = at(ta.selectionEnd);
+      ta.setRangeText(r.text, 0, old.length); ta.setSelectionRange(a, b);
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    ed.focus(); ta.scrollTop = top; ta.scrollLeft = left;
+    api.say(!n ? "Already tidy." : "Tidied " + n + (n === 1 ? " line" : " lines") + ". Ctrl+Z takes it back." +
+      (api.lang() === "python" ? " In Python the indents are part of the meaning, so they were left alone." : ""));
+  }
+  (L.codeTools = L.codeTools || []).push({ label: "Tidy", title: "Put every line\u2019s indent right (Auto Format). Only spaces at the ends of lines change.", run: run });
+})();
+// MODULE: CODELAB_TIDY - END
 // ===========================================================================
 // ===========================================================================
 // MODULE: CODELAB_EXAMPLES_1 - START
@@ -98630,6 +99959,134 @@ Lantern.RFB = (function () {
   });
 })();
 // MODULE: AI_DOZENS - END
+
+// MODULE: AI_CARD_LINE - START
+// Depends: NONE
+// Exports: NONE
+// Boundary: Lantern.aiCardLine = {read(question, exprText, ctx) -> {line, value, typed, agrees, out} or null}: a recipe card's own line, filled from a question a closed grammar reads whole (the cards of AI_SUPPLY_DAYS, AI_DOZENS, AI_ENERGY_COST and AI_TRAVEL_CHECK; oral rehydration solution only to agree), with a bare typed number directly under it and no other number in the ANSWER. Wraps in place the checks number-not-in-question and unused-step of Lantern.assistChecks and Lantern.aiQuestionSay: a number that agrees is not questioned, one that differs goes back in this module's words. Adds no round, no check and no prompt text; changes no reply. For every other card it does nothing.
+// (order h1, 1.24.66) Seen: the 2B, 1.24.62 to 1.24.64, typed a number under a right line in 31 of 39 such replies; 24 rows
+// failed, the old message mended none, and ors-five-litres, right, was made wrong by it. It asks so much before it speaks
+// because 1.24.7 left such a line out in silence, and three reviews wrote right replies whose last step was done in the
+// head. (order h1b) A first draft read any card's question by its words, each one known: a review found 753 of 8,267
+// replies wrong ("a radio costs 60 and a lamp costs 45" was handed =60*45), for known words in another order are another
+// question. So the cards are a list, each with a grammar that says what is asked; a card without one is left alone.
+// (order h1c) A second review: 18 teaspoons of sugar agreed, and the 6 of salt beside it (1.5 is right) went unsaid. Now
+// agreeing means the whole answer was read; bleach is out, for its branch acted only where the reply was wrong.
+(function () {
+  "use strict";
+  var L = window.Lantern;
+  if (!L || !L.assistChecks || !L.assist || L.aiCardLine) return;
+  var A = L.assist, last = null;
+  function bare(t) { return t.replace(/\s/g, ""); }
+  function near(a, b, r) { return Math.abs(a - b) <= r * Math.abs(b); }
+  function figures(t) { return (t.match(/\d+(?:\.\d+)?/g) || []).map(Number); }
+  // the ORS cards' own plain sentences; a number that can be read two ways (05, 1.500) is not read
+  var LITRES = " (\\d+(?:\\.\\d+)?) ?(?:litres?|liters?|l) of ", NEED = "(?:(?:do|will|would) (?:i|we) need )?";
+  var ORS = new RegExp("^how (?:much|many (?:level )?teaspoons of) (sugar|salt) " + NEED + "(?:to make|for|in)" + LITRES +
+    "(?:oral rehydration solution(?: \\(ors\\))?|ors)$");
+  function ors(q) {
+    var m = ORS.exec(q.toLowerCase().replace(/\s+/g, " ").replace(/^ | ?[?.!]? ?$/g, ""));
+    return m && !/^0\d|\.\d{3}/.test(m[2]) ? { id: "ors-" + m[1], v: { litres: +m[2] } } : null;
+  }
+  // an ORS answer that says the whole amount, in teaspoons, of what was asked, and nothing else
+  function orsSaid(t, what) {
+    return new RegExp("^(?:(?:you (?:will )?need|the answer is|the amount of " + what + " needed is|use|add) )?# (?:level )?teaspoons?(?: of " + what + ")?[.!]?$")
+      .test(t.toLowerCase().replace(/\s+/g, " ").replace(/^ | $/g, ""));
+  }
+  var WORDS = /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[a-z]+teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|half|quarter|dozen|hundred|thousand|million)s?\b/i;
+  // the ANSWER and what follows it (all: what stands before it too), the = lines left out, with # for the number x typed
+  // under line k and for that line's own {result}; null when any other number is there, in figures or in a word
+  function said(ctx, k, x, all) {
+    var c = ctx || {}, t = String(c.text || ""), m = /^\s*ANSWER:\s*(.+)$/m.exec(t), a = String((c.parsed && c.parsed.answer) || "");
+    function prose(u) { return u.split("\n").filter(function (l) { return !/^\s*=/.test(l); }).join("\n"); }
+    if (m) a = (all ? prose(t.slice(0, m.index)) + "\n" : "") + a + prose(t.slice(m.index + m[0].length));
+    a = a.replace(/\x7B(?:result|ANS(\d*))\x7D/gi, function (u, n) { return !n || +n === k || +n === k + 1 ? "#" : u; })
+      .replace(/(\d),(?=\d{3}(?!\d))/g, "$1").replace(/\d+(?:\.\d+)?/g, function (n) { return +n === x ? "#" : n; });
+    return /[\d\u00bc-\u00be\u2150-\u215e]|[-.#\x2F\u2212]#/.test(a) || WORDS.test(a) ? null : a;
+  }
+  // what the card gives for the question when its closed grammar reads all of it, or null. Every card named here has one
+  function gives(card, q) {
+    var id = card.id, G = { "energy-cost": L.aiEnergyCost, "energy-cost-two": L.aiEnergyCost, "supply-days": L.aiSupplyDays, "dozen-cost": L.aiDozens }[id], p;
+    if (G) { p = G.parse(q); return p && (!p.card || p.card === id) ? p.expected : null; }
+    if (/^travel-time-/.test(id)) { p = L.aiTravel && L.aiTravel.parse(q); if (p) p.v = { distance: p.distance, speed: p.speed }; }
+    else if (/^ors-(?:sugar|salt)$/.test(id)) p = ors(q);
+    return p && p.id === id ? A.run(A.fill(card, p.v)).value : null;
+  }
+  // may the typed number be a last step done in the head?
+  function inHead(x, v, dec, nq) {
+    var r = x / v;
+    if (Math.abs(x - v) < (x % 1 ? Math.pow(10, -dec) : 1) || near(x, v, 0.05)) return true;
+    if (r > 0.497 && r < 2.003 && Math.abs(r - Math.round(r * 20) / 20) <= 0.002) return true;
+    return [2, 3, 4, 7, 10, 12, 24, 60, 100, 1000, 3600].concat(nq).some(function (k) { return near(x, v * k, 0.01) || near(x, v / k, 0.01); });
+  }
+  function look(q, e, ctx) {
+    var at = 0, found = [], v, x, dec, i, same, agrees, c, text, R = L.aiResultChecks;
+    var ls = String(e).split("\n").map(function (l) { return l.trim(); }).filter(Boolean), n = ls.length - 1, whole = ls.join("\n");
+    var end = /^=\s*(\d+(?:\.(\d+))?)$/.exec(ls[n]);
+    if (!end || (ctx && ctx.sources && ctx.sources.length)) return null;
+    while (/\x7B\s*[A-Za-z_]/.test(ls[at])) at++;
+    // the line holds every number of the question and is a sum, and the typed number stands directly under it
+    var line = ls[at], nq = L.aiQuestionNumbers(q).map(parseFloat), nl = figures(line);
+    if (at !== n - 1 || /^=\s*[\d.]+$/.test(line) || !nq.every(function (k) { return nl.indexOf(k) >= 0; })) return null;
+    v = A.run(line).value;
+    if (!v || !isFinite(v)) return null;
+    A.match(q).forEach(function (card) { var g = gives(card, q); if (g !== null) found.push([card, g]); });
+    if (found.length !== 1 || !near(found[0][1], v, 1e-9)) return null;
+    c = found[0][0];
+    for (i = 0; i < at; i++) if (bare(ls[i]) !== bare(c.compose)) return null;
+    x = +end[1]; dec = (end[2] || "").length; same = near(x, v, 1e-9);
+    agrees = same || (Math.abs(x - v) <= 0.5000001 * Math.pow(10, -dec) && near(x, v, 0.005));
+    text = said(ctx, at + 1, x, /^ors-/.test(c.id));
+    if (text === null || (agrees && !/\S/.test(text))) return null;
+    if (/^ors-/.test(c.id) && !(agrees && orsSaid(text, c.id.slice(4)))) return null;
+    if (agrees ? !same && R && R.rechainNumbers && R.rechainNumbers(whole, A.run(whole).steps, q) :
+      inHead(x, v, dec, nq)) return null;
+    return { line: line, value: v, typed: x, agrees: agrees, out: c.out };
+  }
+  function read(q, e, ctx) { try { return look(String(q), e, ctx); } catch (err) { return null; } }
+  L.aiCardLine = { read: read };
+  function doubt(r) {
+    var gave = A.fmtResult(r.value);
+    last = ["the recipe\u2019s line " + r.line + " gives " + gave + ", and the number typed under it, " + A.fmtResult(r.typed) + ", is not what it gives",
+      "Lantern worked out your recipe line: it gives " + gave + ". A number typed under it takes its place, so leave that number out.\n" +
+      "Reply with these two lines and nothing else:\n" + r.line + "\nANSWER: {result}" + (/^[A-Za-z\x2F]+$/.test(r.out) ? " " + r.out : "")];
+    return last[0];
+  }
+  // puts fn in the old check's place and gives the old one back
+  function wrap(id, fn) {
+    var old = null;
+    L.assistChecks.forEach(function (c, i, all) { if (!old && c && c.id === id) { old = c; fn.id = id; all[i] = fn; } });
+    return old;
+  }
+  // the reading where this module may speak. A line is handed back only when no other check has a doubt: with one beside
+  // it the old words go out, and they offer NEED
+  function ours(q, e, run, ctx) {
+    var r = read(q, e, ctx), upTo;
+    if (!r || r.agrees) return r;
+    upTo = e.slice(0, e.indexOf(r.line) + r.line.length);
+    if (given && given(q, upTo, A.run(upTo), ctx)) return null;
+    return L.assistChecks.some(function (c) {
+      if (/^(?:number-not-in-question|unused-step)$/.test(c.id)) return false;
+      try { return c(q, e, run, ctx); } catch (err) { return false; }
+    }) ? null : r;
+  }
+  var say = L.aiQuestionSay, given = wrap("number-not-in-question", function (q, e, run, ctx) {
+    var was = given(q, e, run, ctx), r = was && ours(q, e, run, ctx), upTo;
+    if (!r) return was;
+    upTo = e.slice(0, e.indexOf(r.line) + r.line.length);
+    return given(q, upTo, A.run(upTo), ctx);
+  });
+  var unused = wrap("unused-step", function (q, e, run, ctx) {
+    var r = ours(q, e, run, ctx);
+    if (!r) return unused(q, e, run, ctx);
+    return !r.agrees && (unused(q, e, run, ctx) || (given && given(q, e, run, ctx))) ? doubt(r) : null;
+  });
+  L.aiQuestionSay = function (doubts, opts) {
+    if (last && doubts && doubts.length === 1 && doubts[0] === last[0]) return last[1];
+    return typeof say === "function" ? say(doubts, opts) : null;
+  };
+})();
+// MODULE: AI_CARD_LINE - END
 
 
 // ===========================================================================
