@@ -85,7 +85,7 @@ var WORK = ["writer.docs", "sheet.docs", "slides.docs", "invoice.docs", "cards.d
   ok("2d Code Lab and Music only looked at here: their work in the backup comes back, or the last word says it did not", !d.length || !saidAll(p) || /not|left/i.test(p.told.join().replace("Backup restored.", "")), { notRestored: d, told: p.told });
   p = await boot({ "writer.docs": JSON.stringify({ m: { id: "m", title: "Mine", html: "<p>m</p>", words: 1, updated: 9 } }) }); was = raws(p);
   await choose(p, used); await press(p, false);
-  ok("2e a document of the person's here: pressed as it stands, it is not lost", raws(p)["writer.docs"] === was["writer.docs"], raws(p)["writer.docs"]);
+  ok("2e a document of the person's here: pressed as it stands, it is not lost", JSON.stringify(JSON.parse(raws(p)["writer.docs"]).m) === JSON.stringify(JSON.parse(was["writer.docs"]).m), raws(p)["writer.docs"]);
   ok("2f ...and the last word does not say the whole backup is restored when Writer was left out", !missing(p).length || !saidAll(p) || /not|left/i.test(p.told.join().replace("Backup restored.", "")), p.told);
 
   // --- 3. work not saved, then a smaller backup that would make room ---

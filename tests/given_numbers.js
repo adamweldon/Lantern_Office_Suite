@@ -358,6 +358,13 @@ setTimeout(async function () {
   }, exceptSeen = 0, nTwo = 0;
   G.forEach(function (g) {
     var now = flags(g.q, g.text) || [], key = g.file + "|" + g.id + "|" + g.which;
+    // (1.24.66, the order AI_CARD_LINE) a number typed under a recipe card's own line: where the module reads it, a reply
+    // questioned on 1.24.54 has the module's one doubt in place of those two, or none when the number agrees
+    var cl = L.aiCardLine && L.aiCardLine.read ? L.aiCardLine.read(g.q, L.assist.parseReply(g.text).exprText, {}) : null;
+    if (cl) {
+      if (!g.today.length || (cl.agrees ? now.length : now.length !== 1 || now[0][0] !== "unused-step" || now[0][1].indexOf("the recipe\u2019s line " + cl.line + " gives ") !== 0)) newly.push([key, now]);
+      return;
+    }
     // nothing newly sent back: every reason now was there on 1.24.54 (the two checks may name fewer numbers)
     now.forEach(function (r) {
       if (g.today.some(function (t) { return t[0] === r[0] && t[1] === r[1]; })) return;

@@ -7,7 +7,7 @@
 // Usage: node tests/review2_restore_1265.js [inner source] (default src/lantern.inner.html)
 "use strict";
 var J = require("jsdom"), fs = require("fs"), path = require("path");
-var WANT = ["CORE", "STORAGE", "LOCALE", "SHELL", "LEDGER", "INVOICE", "PLANNER", "CARDS", "RESTORE_CORE", "BACKUP"];
+var WANT = ["CORE", "STORAGE", "LOCALE", "SHELL", "LEDGER", "INVOICE", "PLANNER", "CARDS", "RESTORE_GROUPS", "RESTORE_CORE", "BACKUP_WORDS", "BACKUP"];
 function page(file) {
   var t = fs.readFileSync(file, "utf8");
   return WANT.map(function (n) {
@@ -75,8 +75,6 @@ var KNOWN = {
   "(tool) 1 document, 2 ledger entries and 1 code file would go: the question does not say 1": NEWK, // 3
   "(tool) a Code Lab file changed since the backup is said": NEWK, // 3
   "(tool) the one ledger entry here is not in the backup: said": NEWK, // 3
-  "(tool) ...each group in a person's words, no name of the store's own": NEWK, // 4 (made twice)
-  "(tool) Compose drafts null, as 1.24.64 wrote a group it could not read: left out and named, the rest comes in": NEWK, // 5
   "(tool) this device's number behind its own 8 invoices: the next invoice has a number not used": OLDK, // 6
   "(same as 1.24.64) a Planner day that is null: Planner still opens afterwards": OLDK, // 7
   "(same as 1.24.64) a Planner day that is [null]: Planner still opens afterwards": OLDK, // 7

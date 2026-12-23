@@ -80,7 +80,7 @@ function saidRestored(p) { return p.told.some(function (t) { return /restored/i.
   ok("...what is new here is ticked; what is the same is not a row", !!r["cards.decks"] && r["cards.decks"].box.checked === true && !r["locale.lang"], Object.keys(r));
   if ($(p, "#bk-apply")) $(p, "#bk-apply").click();
   await sleep(30);
-  ok("pressed as it stands: the decks come in and no Writer document is lost (TWO ARE LOST TODAY)", !!(disk(p, "cards.decks") || {}).k && p.w.localStorage.getItem("lantern.writer.docs") === was["writer.docs"] && saidRestored(p), Object.keys(disk(p, "writer.docs")));
+  ok("pressed as it stands: the decks come in and no Writer document is lost (TWO ARE LOST TODAY)", !!(disk(p, "cards.decks") || {}).k && ["a", "b", "c"].every(function (i) { return JSON.stringify(disk(p, "writer.docs")[i]) === JSON.stringify(here["writer.docs"][i]); }) && saidRestored(p), Object.keys(disk(p, "writer.docs")));
   p = await boot(here); was = raws(p);
   await choose(p, file({ "writer.docs": map(doc("a", "from the file", 1)) })); tick(p, "all"); p.yes = false;
   if ($(p, "#bk-apply")) $(p, "#bk-apply").click();
