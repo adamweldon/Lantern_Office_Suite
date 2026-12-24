@@ -28,6 +28,7 @@
 // restoreJoin (1.24.66: a backup's documents joined to those here, the review's two lines, the split's names).
 // codelabTools (1.24.66: Turtle Code's new words, Step and My programs; Code Lab's Go to line, parts and Tidy).
 // cardLine (1.24.66: a number typed under a recipe card's own line: agreed with, sent back with the line, or left as before).
+// voice (1.24.67: what Lantern's own voice says for fourteen fixed texts, what it counts as not read, cues, the tile, its keys).
 //
 (async () => {
   const L = window.Lantern, out = { __fail: [] };
@@ -947,6 +948,41 @@
     held(r.handed && !r.need, 'a wrong number under the right line: ' + wrong.back.slice(0, 160));
     held(r.agreeRounds === 1, 'a number that agrees with the line took ' + r.agreeRounds + ' rounds');
     held(!r.tripHanded, 'a round trip done in the head was handed the one-way line');
+    return r;
+  });
+  // (1.24.67) voice: the mends after the reviews of the voice modules (orders v1 to v8, agent/orders/2026-12-23-voice;
+  // tests/voice_*_1267.js). The engine is woken here and nowhere before.
+  await section('voice', async () => {
+    const V = L.voice, S = L.store;
+    if (!V || !L.resonance) return 'no voice in this page';
+    const R = L.resonance.wake(), hash = location.hash;
+    const said = (t) => { try { const o = []; let on = false; R.sentences(t).forEach((s) => { on = false; R.readText(s).forEach((x) => { if (!x.word) { on = false; return; } if (!on) { o.push(x.word.toLowerCase()); on = true; } }); }); return o.join(' '); } catch (e) { return 'stops: ' + msgOf(e).slice(0, 60); } };
+    const fact = (f) => { try { return f(); } catch (e) { return 'threw: ' + msgOf(e).slice(0, 80); } };
+    const r = { says: {}, unread: null, cues: null, who: null, keys: null, tile: null, search: null, ear: null, silent: null };
+    [['2\u00bd tablets', 'two and one half tablets'], ['5 \u00b5g', 'five micrograms'], ['every 4 - 6 hours', 'every four dash six hours'], ['every 4\u20136 hours', 'every four to six hours'], ['1:50', 'one colon fifty'], ['at 1:50 pm', null], ['Freeze at \u201318 \u00b0C', 'freeze at minus eighteen degrees celsius'],
+      ['5 mW', 'five milliwatts'], ['5 MW', 'five megawatts'], ['a \u2260 b', 'a is not equal to b'], ['0.5 % chlorine', 'zero point five percent chlorine'], ['125 mg/5 ml', 'one hundred twenty five milligrams per five milliliters'], ['Dear [Name], boil it.', 'dear name boil it'], ['\u274c Drink this', 'cross mark drink this']
+    ].forEach(([t, want]) => { r.says[t] = said(t); if (want) held(r.says[t] === want, 'the voice says "' + r.says[t] + '" for "' + t + '"'); });
+    r.unread = fact(() => { if (typeof R.unread !== 'function') return '0 false'; const u = R.unread('\u4e0d\u8981\u559d \u5b83. Boil it.'); return u.count + ' ' + u.all; });
+    r.cues = fact(() => { const c = R.captions('1\n00:00:02,000 --> 00:00:04,000\nKeep it <5 volts.\n\n2\n00:00:01 -> 00:00:02\nLost.\n', { hz: 8000 }); return c.words.map((w) => w.word.toLowerCase()).join(' ') + ', bad ' + c.bad + ', late ' + c.late.length; });
+    r.who = fact(() => JSON.stringify(R.who('At 10:30 we leave.')) + JSON.stringify(R.who('MAYA: Go.')));
+    r.keys = ['voice.id', 'voice.words', 'voice.ear'].map((k) => L.backupGroups.label(k)).join('; ');
+    r.silent = fact(() => V.silent());
+    r.ear = fact(() => { try { V.ear('Resonance ear 1\nprobe\n' + R.dataEar.slice(0, 80000)); V.ear(''); return 'half an ear taken'; } catch (e) { return S.get('voice.ear', '') ? 'kept' : 'refused'; } });
+    try {
+      location.hash = 'voice'; await sleep(200);
+      const m = document.querySelector('main') || document.body;
+      r.tile = [m.querySelectorAll('.vt-card').length, m.querySelectorAll('.vt-card textarea').length, [...m.querySelectorAll('.vt-card h3')].map((e) => e.textContent).join('; ')].join(' ');
+      location.hash = 'search'; await sleep(150);
+      const i = document.querySelector('input[aria-label="Search"]'); i.value = 'text to speech'; i.dispatchEvent(new Event('input')); r.search = document.querySelectorAll('.list .item').length;
+    } finally { location.hash = hash; await sleep(100); }
+    held(r.unread === '2 false', 'words it could not read, counted: ' + r.unread);
+    held(r.cues === 'keep it less than five volts, bad 1, late 0', 'subtitles: ' + r.cues);
+    held(r.who === '{"who":"","text":"At 10:30 we leave."}{"who":"MAYA","text":"Go."}', 'who speaks: ' + r.who);
+    held(r.keys === 'The voice Lantern reads with; Corrections to how words are said; The ear Lantern listens with', 'a backup\u2019s names for the voice: ' + r.keys);
+    held(r.ear === 'refused', 'half an ear file: ' + r.ear);
+    held(r.silent === '', 'there is sound here, and the voice says: ' + r.silent);
+    held(r.tile === '5 3 Say it; A voice track for a video; A cast for a game or a story; How Lantern reads; Try the ear', 'the Voice tile: ' + r.tile);
+    held(r.search === 1, 'Search for "text to speech" finds ' + r.search);
     return r;
   });
   return out;
