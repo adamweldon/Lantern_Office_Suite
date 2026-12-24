@@ -47,7 +47,7 @@ K.run("SUBTITLES", async function () {
   c = cap([{ start: 1, end: 6, text: "First part.\n\nSecond part." }, { start: 7, end: 9, text: "Keep it < 5 volts." }]); K.check("own", "a list of {start, end, text}", c.say === "first part second part keep it less than five volts" && at(c, "keep", 7), c.say);
   // ---- a cast
   function cast(name, t, want) { var g; try { g = R.script(t, { cast: {}, hz: 8000 }).map(function (x) { return [x.who, x.words.map(function (w) { return w.word.toLowerCase(); }).join(" ")]; }); } catch (e) { g = [["stops", e.message]]; } K.check("own", "cast: " + name, JSON.stringify(g) === JSON.stringify(want), g); }
-  cast("a time of day is no name", "At 10:30 we leave the camp.", [["", "at ten thirty we leave the camp"]]);
+  cast("a time of day is no name", "At 10:30 we leave the camp.", [["", "at ten colon thirty we leave the camp"]]);
   cast("an amount is no name", "Mix it at 1:10 in water.", [["", K.said(R, "Mix it at 1:10 in water.")]]);
   cast("a name with an accent", "Jos\u00e9: Come here.\n\u00c9LODIE: Now.", [["Jos\u00e9", "come here"], ["\u00c9LODIE", "now"]]);
   cast("a stage direction after the name", "MAYA (whispering): Come here.", [["MAYA", "come here"]]);

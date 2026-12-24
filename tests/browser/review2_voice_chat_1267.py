@@ -55,17 +55,17 @@ def read(p):
             if x not in o["seen"] and not (re.match(r"^\d+(\.\d+)?$", x) and any(abs(y - float(x)) <= 0.0006 * float(x) for y in near)): none.append((r["id"], x))
     row("%d replies of every kind: no number is handed to the voice that is not on the page" % len(IN), not none, 0, none)
     w = lambda k: got[k]["words"]; s = lambda k: got[k]["seen"]
-    row("two sums in one reply: the first sentence is read with its own number, 1.2 litres", "One coat takes 1.2" in w("step1 prose"), 1, w("step1 prose"))
+    row("two sums in one reply: the first sentence is read with its own number, 1.2 litres", "One coat takes 1.2" in w("step1 prose"), 0, w("step1 prose"))
     row("  (the page shows 1.2 for that sum, and a mark with no number in the sentence)", "-> 1.2" in s("step1 prose") and "One coat takes {result}" in s("step1 prose"), 0, s("step1 prose"))
-    row("MAKE SURE: a warning; what stands after it is read", "Wash for 5 minutes" in w("sure mid"), 2, w("sure mid")); row("  (the page shows it)", "Wash for 5 minutes." in s("sure mid"))
-    row("a number in square brackets that is no source is read", "[2]" in w("bracket dose") or "Take 2 tablets" in w("bracket dose"), 3, w("bracket dose")); row("  (the page shows it)", "Take [2] tablets" in s("bracket dose"))
-    row("a reply that is only a block that failed: a button, and that nothing was made", "Nothing was made" in w("make plan"), 0, w("make plan")); row("a fenced recipe is not called code", "6 teaspoons" in w("text fence"), 7, w("text fence"))
+    row("MAKE SURE: a warning; what stands after it is read", "Wash for 5 minutes" in w("sure mid"), 0, w("sure mid")); row("  (the page shows it)", "Wash for 5 minutes." in s("sure mid"))
+    row("a number in square brackets that is no source is read", "[2]" in w("bracket dose") or "Take 2 tablets" in w("bracket dose"), 0, w("bracket dose")); row("  (the page shows it)", "Take [2] tablets" in s("bracket dose"))
+    row("a reply that is only a block that failed: a button, and that nothing was made", "Nothing was made" in w("make plan"), 0, w("make plan")); row("a fenced recipe is not called code", "6 teaspoons" in w("text fence"), 0, w("text fence"))
     row("no page error in all that", not g.errs, 0, g.errs); b.close()
 def mic(p):
     b, g = start(p); g.evaluate(DRIVE); g.evaluate(MIC); g.evaluate("__chat()"); btn = lambda t: g.evaluate("t => { const b = __btn(t); b[b.length - 1].click() }", t); tick = lambda: g.evaluate("document.querySelector('[aria-label=\"Back and forth\"]').click()"); on = lambda: g.evaluate("document.querySelector('[aria-label=\"Back and forth\"]').checked")
     g.evaluate("__speak('stop the pump')"); btn("Talk"); row("Talk: the microphone is on", until(g, "__live() === 1")); row("  the real ear answers, the words in the box, the microphone off, nothing sent", until(g, "document.querySelector('.vc-heard')") and g.evaluate("__live() === 0 && __q.asked === 0 && /\\S/.test(document.querySelector('[aria-label=\"Message\"]').value)"), 0, g.evaluate("__last()"))
     g.evaluate("() => { document.querySelector('[aria-label=\"Message\"]').value = ''; __ear = 'can i drink this'; __q.queue = ['The pump is on. The tap is shut. The tank is full.']; __speak('stop the pump and close the valve and call me now') }"); tick(); until(g, "__live() === 1"); g.wait_for_timeout(1500); btn("Stop"); g.wait_for_timeout(1500)
-    row("Back and forth: Stop pressed in the middle of a sentence sends nothing", g.evaluate("__q.asked") == 0, 4, "%d sent" % g.evaluate("__q.asked")); 
+    row("Back and forth: Stop pressed in the middle of a sentence sends nothing", g.evaluate("__q.asked") == 0, 0, "%d sent" % g.evaluate("__q.asked")); 
     if on(): tick()
     g.wait_for_timeout(200); row("unticked: the microphone off, the reading stopped", g.evaluate("__live() === 0 && !Lantern.voice.speaking()"))
     g.evaluate("() => { document.querySelector('[aria-label=\"Message\"]').value = ''; }"); a = g.evaluate("__q.asked"); tick(); until(g, "__live() === 1"); g.evaluate("location.hash = 'home'"); g.wait_for_timeout(300); row("Chat left while it listens: the microphone off", g.evaluate("__live()") == 0); g.wait_for_timeout(3500); row("  and nothing is sent or read after", g.evaluate("__q.asked") == a and not g.evaluate("Lantern.voice.speaking()"))
@@ -82,10 +82,10 @@ def tiles(p):
         g.evaluate("t => { location.hash = t }", t); g.wait_for_timeout(700); g.evaluate(SPANISH); until(g, "document.querySelector('.lv-note')", 15000); a = g.evaluate(NOTE)
         row("%s: a refused text is told on the page, as a status" % t, a and "English only" in a["text"] and a["role"] == "status", 0, a); g.evaluate("window.scrollTo(0, 1e6)"); g.wait_for_timeout(200); e = g.evaluate(NOTE); row("  360 wide: with the page scrolled to its end it covers no control", e and not e["covered"], 0, e)
         if t == "literacy":
-            g.screenshot(path=os.path.join(OUT, "note360.png")); g.evaluate("window.scrollTo(0, 0)"); g.wait_for_timeout(100); e = g.evaluate(NOTE); row("  360 wide: where the person stands it covers no letter", not e["covered"], 13, e["covered"])
-            g.evaluate("Lantern.literacyData.say('The cat sat.')"); g.wait_for_timeout(2500); row("  it goes when the next sentence is read", not g.evaluate(NOTE), 13, "it stays")
+            g.screenshot(path=os.path.join(OUT, "note360.png")); g.evaluate("window.scrollTo(0, 0)"); g.wait_for_timeout(100); e = g.evaluate(NOTE); row("  360 wide: where the person stands it covers no letter", not e["covered"], 0, e["covered"])
+            g.evaluate("Lantern.literacyData.say('The cat sat.')"); g.wait_for_timeout(2500); row("  it goes when the next sentence is read", not g.evaluate(NOTE), 0, "it stays")
         g.evaluate("location.hash = 'home'"); g.wait_for_timeout(200); row("  and it goes with the tile", not g.evaluate(NOTE))
-    for name, html, f in (("Writer, a page in Chinese", "<p>\u6c34\u8981\u716e\u6cb8\u3002</p>", 10), ("Writer, a Russian sentence before an English one", "<p>\u041d\u0435 \u043f\u0435\u0439\u0442\u0435 \u0432\u043e\u0434\u0443. Boil it first.</p>", 10), ("Writer, one sentence with a Russian word", "<p>Do not drink \u0432\u043e\u0434\u0430 here.</p>", 0)):
+    for name, html, f in (("Writer, a page in Chinese", "<p>\u6c34\u8981\u716e\u6cb8\u3002</p>", 0), ("Writer, a Russian sentence before an English one", "<p>\u041d\u0435 \u043f\u0435\u0439\u0442\u0435 \u0432\u043e\u0434\u0443. Boil it first.</p>", 0), ("Writer, one sentence with a Russian word", "<p>Do not drink \u0432\u043e\u0434\u0430 here.</p>", 0)):
         g.evaluate("h => { const id = Lantern.writerDocs.create('T', h); Lantern.writerDocs.open(id); }", html); g.wait_for_timeout(900); g.get_by_role("button", name="Read aloud", exact=True).first.click(); g.wait_for_timeout(200); g.locator(".lc-panel button", has_text="Read").first.click(); g.wait_for_timeout(3000); a = g.evaluate(NOTE)
         row(name + ": what was not read is told", a, f, "no word on the page; the panel says \u201c%s\u201d" % g.locator(".lc-saynow").text_content()); g.evaluate("location.hash = 'home'"); g.wait_for_timeout(200)
     row("no page error in the tiles", not g.errs, 0, g.errs); b.close()

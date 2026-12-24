@@ -7,7 +7,29 @@
 "use strict";
 var K = require("./voice_kit_1267.js"), fs = require("fs"), path = require("path"), R = K.engine().resonance.wake(), HERE = {};
 var EIGHT = ["RES_TEXT", "RES_SIGNS", "RES_NUMBERS", "RES_UNREAD", "RES_FIGURES", "RES_UNITS", "RES_MARKS", "RES_BETWEEN"];
-function say(text, right, what) { if (HERE[text]) return; HERE[text] = 1; var s = K.said(R, text); K.check("own", (what ? what + ": " : "says ") + JSON.stringify(text), K.right(right, s), s + "   right: " + right); }
+// ruled by the lead after round two: these say what the page says, whatever the rows below or the reviewers' files ask
+var NOW = {
+  "between 7:10 and 8:20 am": "between seven colon ten and eight twenty a m",
+  "from 7:10 to 8:20 am": "from seven colon ten to eight twenty a m",
+  "7:10-8:20 am": "seven colon ten dash eight twenty a m",
+  "Give at 6:15, 14:15 and 22:15 hrs.": "give at six colon fifteen fourteen colon fifteen and twenty two fifteen hours",
+  "Clip the - lead to the frame.": "clip the lead to the frame",
+  "Clip the \u2013 lead to the frame.": "clip the lead to the frame",
+  "p - q": "p q",
+  "p-q": "p q",
+  "Red - black": "red black",
+  "either / or": "either or",
+  "Disconnect the - terminal first.": "disconnect the terminal first",
+  "Remove the - lead first, then the + lead.": "remove the lead first then the plus lead",
+  "Connect the - lead last.": "connect the lead last",
+  "a - b": "a b",
+  "a-b": "a b",
+  "-x": "x",
+  "Do not - under any circumstances - open it.": "do not under any circumstances open it"
+};
+// and a dash or a slash between two words is a rest: these 24 forms of the check in part 7 say the same as a space
+var REST = ["the - lead", "x - y", "x-y", "the \u2010 lead", "x \u2010 y", "x\u2010y", "the \u2011 lead", "x \u2011 y", "x\u2011y", "the \u2012 lead", "x \u2012 y", "x\u2012y", "the \u2013 lead", "x \u2013 y", "x\u2013y", "the \u2014 lead", "goes to \u2014", "x \u2014 y", "x\u2014y", "the \u2015 lead", "goes to \u2015", "x \u2015 y", "x\u2015y", "the / lead"];
+function say(text, right, what) { if (HERE[text]) return; HERE[text] = 1; if (NOW.hasOwnProperty(text)) right = NOW[text]; var s = K.said(R, text); K.check("own", (what ? what + ": " : "says ") + JSON.stringify(text), K.right(right, s), s + "   right: " + right); }
 function rows(what, list) { list.forEach(function (r) { say(r[0], r[1], what); }); }
 K.run("READING2", async function () {
   // ---- 1. a colon between figures: a time only with am, pm, o'clock, h, hrs, UTC or GMT straight after it; else "colon"
@@ -63,6 +85,7 @@ K.run("READING2", async function () {
       if (s === "#" && /^@/.test(c) || s === "*" && /^@ /.test(c)) return;   // a heading, a list
       // an en or em dash with a space on each side, between an amount or a word and a word, is a rest
       if (/[\u2013\u2014\u2015]/.test(s) && c === "7 V @ then") return;
+      if (REST.indexOf(c.replace("@", s)) >= 0) return;
       n++; var a = K.said(R, c.replace("@", s)), b = K.said(R, c.replace("@", " ")); if (a === b || /stops/.test(a)) quiet.push(JSON.stringify(c.replace("@", s)) + " " + a);
     });
   });

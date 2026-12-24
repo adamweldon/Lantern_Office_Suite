@@ -93,7 +93,7 @@ var NOISE = { hiss: function () { return 0.2 * rnd(); }, cough: function (t) { l
 Object.keys(NOISE).forEach(function (k) { var x = new Float32Array(32000), i, h; for (i = 0; i < 16000; i++) x[8000 + i] = NOISE[k](i / 16000); h = R.hear(x, 16000, {}); row("back and forth: a " + k + " is not sent", !clear(h), 0, h.text); });
 
 // ---- Chat, with the ear and the voice stood in for
-var c = open(ENGINE.concat(["VOICE", "VOICE_CHAT"])), CL = c.L, doc = c.w.document;
+var c = open(ENGINE.concat(["VOICE", "VOICE_HEARD", "VOICE_CHAT"])), CL = c.L, doc = c.w.document;
 var chat = (function () {
   var s = { sent: [], notes: [], read: [], got: null, opts: null, cancelled: 0 }, input = doc.createElement("input"), r = doc.createElement("div"), box = doc.createElement("div"), tool = CL.chatTools.filter(function (t) { return t.id === "talk"; })[0];
   s.input = input; s.box = box; r.appendChild(input); box.appendChild(r); doc.body.appendChild(box);

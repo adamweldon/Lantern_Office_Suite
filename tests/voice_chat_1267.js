@@ -6,7 +6,7 @@
 var K = require("./voice_kit_1267.js"), J = require("jsdom");
 function H(t, sure, more) { return Object.assign({ spoke: true, cut: false, text: t, words: t ? t.split(" ").map(function (w) { return { word: w, sure: sure, others: ["other"] }; }) : [], sounds: "" }, more); }
 function chat() {
-  var p = K.page(K.res.concat(["VOICE", "VOICE_REPLY", "VOICE_CHAT"]), { before: function (w) { K.sound(w); } }), s = { p: p, sent: [], notes: [], read: [], live: 0, asked: 0, cancelled: 0, isBusy: false }, d = p.w.document, V = p.L.voice;
+  var p = K.page(K.res.concat(["VOICE", "VOICE_REPLY_SUMS", "VOICE_REPLY", "VOICE_HEARD", "VOICE_CHAT"]), { before: function (w) { K.sound(w); } }), s = { p: p, sent: [], notes: [], read: [], live: 0, asked: 0, cancelled: 0, isBusy: false }, d = p.w.document, V = p.L.voice;
   p.w.location.hash = "chat";
   var box = d.createElement("div"), r = d.createElement("div"), input = s.input = d.createElement("input"), tool = p.L.chatTools.filter(function (t) { return t.id === "talk"; })[0];
   r.appendChild(input); box.appendChild(r); d.body.appendChild(box); s.box = box;
