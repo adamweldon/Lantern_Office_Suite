@@ -80,7 +80,7 @@ D.fix.forEach(function (r) {
 });
 var P = function (w) { return R.pronounce(w).map(function (x) { return x.p; }).join(" "); }, was = P("water");
 V.fix("water", "W"); row("correction: used at once", P("water") === "W", 0, P("water"));
-V.fix("water", ""); row("correction: taken out, the word is said as before", P("water") === was, 17, was + " is now " + P("water") + " until the page is closed");
+V.fix("water", ""); row("correction: taken out, the word is said as before", P("water") === was, 0, was + " is now " + P("water") + " until the page is closed");
 // ---- the ear: what it would send by itself in Back and forth (every word 60% sure)
 function hear(t, v, o2) { var c = V.clip(t, { voice: v, hz: 16000 }), x = new Float32Array(c.samples.length + 16000); x.set(c.samples, 8000); return R.hear(x, 16000, o2 || {}); }
 function clear(h) { return !!h.words.length && h.words.every(function (w) { return w.sure >= 0.6; }); }
@@ -114,20 +114,20 @@ function wait(ms) { return new Promise(function (r) { setTimeout(r, ms || 5); })
   row("talk: the row of words can be named", /What was heard/.test((doc.querySelector(".vc-heard") || doc.body).getAttribute("aria-label") || ""), 0);
   var b = doc.querySelectorAll(".vc-heard button"); b[2].click(); row("talk: a tap changes the word", chat.input.value === "boil the other", 0, chat.input.value);
   b[2].click(); row("talk: the next tap takes it out", chat.input.value === "boil the", 0, chat.input.value); b[2].click(); row("talk: and the next puts it back", chat.input.value === "boil the water", 0, chat.input.value);
-  chat.input.value = "boil the water for how long"; b[0].click(); row("talk: a tap keeps what the person typed", /for how long/.test(chat.input.value), 12, chat.input.value);
-  chat.input.value = "My question about "; chat.talk(); chat.ok(H("the pump", 0.9)); await wait(); row("talk: words typed before Talk are kept", /My question/.test(chat.input.value), 12, chat.input.value);
+  chat.input.value = "boil the water for how long"; b[0].click(); row("talk: a tap keeps what the person typed", /for how long/.test(chat.input.value), 0, chat.input.value);
+  chat.input.value = "My question about "; chat.talk(); chat.ok(H("the pump", 0.9)); await wait(); row("talk: words typed before Talk are kept", /My question/.test(chat.input.value), 0, chat.input.value);
   chat.talk(); chat.ok({ spoke: false, text: "", words: [] }); await wait(); row("talk: silence is said", /Nothing was heard/.test(chat.notes[chat.notes.length - 1]), 0);
   chat.talk(); chat.no({ name: "NotAllowedError", message: "Permission denied" }); await wait(); row("talk: a refused microphone is said, and what to do", /Allow it in the browser/.test(chat.notes[chat.notes.length - 1]), 0);
-  chat.talk(); chat.no({ name: "NotFoundError", message: "Requested device not found" }); await wait(); row("talk: no microphone is said in plain words", /microphone/i.test(chat.notes[chat.notes.length - 1]), 22, chat.notes[chat.notes.length - 1]);
+  chat.talk(); chat.no({ name: "NotFoundError", message: "Requested device not found" }); await wait(); row("talk: no microphone is said in plain words", /microphone/i.test(chat.notes[chat.notes.length - 1]), 0, chat.notes[chat.notes.length - 1]);
   row("talk: nothing was sent by any of it", !chat.sent.length, 0, chat.sent);
   // back and forth
   var k = chat.both(); k.checked = true; k.onchange(); chat.ok(H("can i drink this", 0.61)); await wait();
   row("back and forth: a sentence 61% sure is shown before it is sent", !chat.sent.length, 6, "sent at once: " + chat.sent.join("|"));
   chat.sent = []; chat.talk(); chat.ok(H("can i drink this", 0.4)); await wait(); row("back and forth: an unsure sentence is not sent", !chat.sent.length, 0, chat.sent);
-  chat.talk(); chat.ok(H("", 0)); await wait(); row("back and forth: after a cough it listens again, or its tick goes", !k.checked, 19, "ticked, and nothing is listening");
-  chat.talk(); k.checked = false; k.onchange(); row("back and forth: unticked, it stops listening", chat.cancelled > 0, 19, "the microphone stays on until a pause or 8 seconds"); chat.ok(H("", 0)); await wait();
+  chat.talk(); chat.ok(H("", 0)); await wait(); row("back and forth: after a cough it listens again, or its tick goes", !k.checked, 0, "ticked, and nothing is listening");
+  chat.talk(); k.checked = false; k.onchange(); row("back and forth: unticked, it stops listening", chat.cancelled > 0, 0, "the microphone stays on until a pause or 8 seconds"); chat.ok(H("", 0)); await wait();
   var v = chat.view("The answer is 5."); row("read aloud: a button under a reply", v && v.textContent === "Read aloud", 0); row("read aloud: none under a reply with nothing to say", chat.view("=12/470") === null, 0);
-  row("likely words: the conversation's, the small words left out, no surprise from odd names", CL.voiceChat.likely(["the pump and the constructor __proto__ pump"]).join(" ") === "pump constructor proto", 24, CL.voiceChat.likely(["the pump and the constructor __proto__ pump"]));
+  row("likely words: the conversation's, the small words left out, no surprise from odd names", CL.voiceChat.likely(["the pump and the constructor __proto__ pump"]).join(" ") === "pump constructor proto", 0, CL.voiceChat.likely(["the pump and the constructor __proto__ pump"]));
 
   // ---- the ear file (each fresh, so one cannot spoil the next)
   var good = R.dataEar;
@@ -140,7 +140,7 @@ function wait(ms) { return new Promise(function (r) { setTimeout(r, ms || 5); })
   var HEAD = "Resonance ear 1\nt-test. A test.\n";
   ear("the one that came, as a file", HEAD + good + "\n", true, 0); ear("CRLF", HEAD.replace(/\n/g, "\r\n") + good + "\r\n", true, 0);
   ear("not an ear file", "Dear Sam,\nhello\nthere", false, 0); ear("hostile JSON", "{\"__proto__\":{\"x\":1},\"name\":\"<img src=x onerror=1>\"}", false, 0); ear("a heading only", HEAD, false, 0); ear("five letters for data", HEAD + "abcde", false, 0);
-  ear("cut off half way", HEAD + good.slice(0, good.length >> 1), false, 11); ear("cut off nine tenths of the way", HEAD + good.slice(0, Math.floor(good.length * 0.9)), false, 11);
+  ear("cut off half way", HEAD + good.slice(0, good.length >> 1), false, 0); ear("cut off nine tenths of the way", HEAD + good.slice(0, Math.floor(good.length * 0.9)), false, 0);
 
   // ---- the tile, in jsdom (no sound there)
   var t = open(ENGINE.concat(["VOICE", "VOICE_TILE", "VOICE_TILE_CAST", "VOICE_TILE_EAR", "GUIDE_VOICE"]), "window.Lantern.apps=window.Lantern.apps||{};window.Lantern.register=function(i,a){window.Lantern.apps[i]=a;};window.__guide={};window.Lantern.guide={add:function(i,n,s){window.__guide[i]=[n,s];}};window.Lantern.selftest={tests:[],add:function(n,f){this.tests.push([n,f]);}};");
@@ -148,18 +148,18 @@ function wait(ms) { return new Promise(function (r) { setTimeout(r, ms || 5); })
   function q(s) { return [].slice.call(ws.querySelectorAll(s)); } function press(x, i) { q("button").filter(function (e) { return e.textContent === x; })[i || 0].click(); }
   var names = q("button,select,textarea,input").filter(function (e) { return e.style.display !== "none"; }).map(function (e) { return e.getAttribute("aria-label") || e.textContent; });
   row("tile: every control has a name", names.length === 25 && names.every(Boolean), 0, names);
-  row("tile: the script box is named for what it is, not by its example", !names.some(function (x) { return /Did you hear that/.test(x); }), 20, "\u201cMAYA: Did you hear that?...\u201d");
-  row("tile: no two buttons with one name", q("button").filter(function (e) { return /Stop$/.test(e.textContent); }).length < 2, 20, "two called Stop");
+  row("tile: the script box is named for what it is, not by its example", !names.some(function (x) { return /Did you hear that/.test(x); }), 0, "\u201cMAYA: Did you hear that?...\u201d");
+  row("tile: no two buttons with one name", q("button").filter(function (e) { return /Stop$/.test(e.textContent); }).length < 2, 0, "two called Stop");
   var area = q("textarea"), msg = function () { return q("p[aria-live]").map(function (e) { return e.textContent; }); };
   area[0].value = ""; press("Save WAV"); row("tile: nothing to save is said", /nothing to say/.test(msg()[0]) && !t.down.length, 0, msg()[0]);
   area[0].value = "Hello there."; press("Save WAV"); row("tile: Save WAV", t.down.length === 1 && t.down[0][0] === "hello-there.wav" && t.down[0][1].size > 10000, 0, t.down);
   area[1].value = "hello"; press("Save voice track"); row("tile: no times found is said", /No subtitle times/.test(msg()[1]) && t.down.length === 1, 0, msg()[1]);
-  area[1].value = "1\n00:00:01,000 --> 00:00:03,000\nHello.\n\n2\n00:00:04 -> 00:00:06\nGoodbye.\n"; press("Save voice track"); row("tile: a cue it could not read is said", /1 (cue|line|subtitle)|not read|left out/i.test(msg()[1]), 13, msg()[1]);
+  area[1].value = "1\n00:00:01,000 --> 00:00:03,000\nHello.\n\n2\n00:00:04 -> 00:00:06\nGoodbye.\n"; press("Save voice track"); row("tile: a cue it could not read is said", /1 (cue|line|subtitle)|not read|left out/i.test(msg()[1]), 0, msg()[1]);
   area[2].value = "<b>MAYA</b>: x\nCAPTAIN: go"; area[2].oninput(); row("tile: names from a script never become markup", !ws.querySelector("img,b") && q("select").some(function (e) { return e.getAttribute("aria-label") === "Voice for CAPTAIN"; }), 0);
   row("help page: it is there with its sections", t.w.__guide.voice && t.w.__guide.voice[1].length === 7, 0);
-  row("help page: it says that Back and forth sends by itself", /by itself|sends? (?:it|what|the)/i.test(JSON.stringify(t.w.__guide.voice[1][5])), 6);
+  row("help page: it says that Back and forth sends by itself", /by itself|sends? (?:it|what|the)/i.test(JSON.stringify(t.w.__guide.voice[1][5])), 0);
   var st = t.L.selftest.tests[0]; row("selftest: passes", st && st[1]() === true, 0);
-  t.L.voice.fix("warm", "K OW1 L D"); row("selftest: a person's own correction does not fail it (Forge activates nothing while one fails)", st[1]() === true, 24, "fails after a correction to \u201cwarm\u201d");
+  t.L.voice.fix("warm", "K OW1 L D"); row("selftest: a person's own correction does not fail it (Forge activates nothing while one fails)", st[1]() === true, 0, "fails after a correction to \u201cwarm\u201d");
 
   console.log(n + " inputs: " + (n - known - fail) + " right, " + known + " KNOWN wrong, " + now + " KNOWN now right, " + fail + " failing");
   if (fail) { process.exitCode = 1; console.log("REVIEW VOICE TILES 1267: " + fail + " FAILING"); } else console.log("ALL REVIEW VOICE TILES 1267 CHECKS PASS");

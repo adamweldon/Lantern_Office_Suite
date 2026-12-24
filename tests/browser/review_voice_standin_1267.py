@@ -6,13 +6,7 @@
 import os, sys
 from playwright.sync_api import sync_playwright
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")); PAGE = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(ROOT, "Lantern_Office_Suite.html")
-KNOWN = {
-    "Writer reads Lantern's own job application letter past its first gap": 1,
-    "PDF: a page with [see figure 3] is read to its end": 1,
-    "a device whose voices come late: the first letter is read by the device": 3,
-    "after a letter tapped in Learn to Read, PDF's button starts reading at the first press": 7,
-    "no sound in the browser: Writer does not say Finished": 6,
-}
+KNOWN = {}
 right = known = now = bad = 0
 def ok(name, cond, info=""):
     global right, known, now, bad
@@ -73,7 +67,8 @@ with sync_playwright() as p:
     g = page(b, VOICES); g.evaluate("() => { location.hash = 'literacy' }"); g.wait_for_timeout(400); g.get_by_role("button", name="A as in apple").click(); g.wait_for_timeout(1500); a = g.evaluate("window.__device.slice()"); g.get_by_role("button", name="B as in ball").click(); g.wait_for_timeout(300)
     ok("a device whose voices come late: the first letter is read by the device", a == ["A. apple."], a); ok("a device whose voices come late: the second letter is read by the device", g.evaluate("window.__device").count("B. ball.") == 1, g.evaluate("window.__device")); ok("no page error with late voices", not g.errs, g.errs); g.close()
     g = page(b, "delete window.AudioContext; delete window.webkitAudioContext; Object.defineProperty(window, 'AudioContext', {value: undefined}); Object.defineProperty(window, 'webkitAudioContext', {value: undefined}); delete window.speechSynthesis; delete window.SpeechSynthesisUtterance;")
-    ok("no sound, no speechSynthesis: the page opens with no error", not g.errs, g.errs); write(g, "'<p>The pump is on. The tap is shut.</p>'"); g.wait_for_timeout(1200); a = now_says(g) if g.locator(".lc-saynow").count() else ""; ok("no sound in the browser: Writer does not say Finished", a != "Finished.", a)
+    ok("no sound, no speechSynthesis: the page opens with no error", not g.errs, g.errs); g.evaluate("() => { const id = Lantern.writerDocs.create('T', '<p>The pump is on. The tap is shut.</p>'); Lantern.writerDocs.open(id); }"); g.wait_for_timeout(900); g.get_by_role("button", name="Read aloud", exact=True).first.click(); g.wait_for_timeout(1200)
+    a = g.locator(".lc-panel").all_inner_texts(); ok("no sound in the browser: Writer does not say Finished", any("This browser has no speech voice" in t for t in a) and not any("Finished." in t for t in a), a)
     b.close()
 print("%d right, %d wrong and known, %d known and now right, %d failed" % (right, known, now, bad))
 if not bad: print("ALL REVIEW VOICE STANDIN 1267 BROWSER CHECKS PASS")

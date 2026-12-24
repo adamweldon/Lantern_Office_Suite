@@ -58,50 +58,50 @@ def notes(s): return s.g.evaluate("[...document.querySelectorAll('.vt-card p[ari
 def chat(p):
     s = S(p); g = s.g; g.evaluate(MIC); s.go("chat")
     g.evaluate("__mic.mode = 'deny'"); s.press("Talk"); g.wait_for_timeout(500); row("refused: said, with what to do", "not allowed" in s.log()[-1], 0, s.log()[-1:])
-    g.evaluate("__mic.mode = 'none'"); s.press("Talk"); g.wait_for_timeout(500); row("no microphone: said in plain words", "microphone" in s.log()[-1].lower(), 22, s.log()[-1])
+    g.evaluate("__mic.mode = 'none'"); s.press("Talk"); g.wait_for_timeout(500); row("no microphone: said in plain words", "microphone" in s.log()[-1].lower(), 0, s.log()[-1])
     g.evaluate("__mic.mode = 'ok'"); g.evaluate("__speak('stop the bleeding')"); s.press("Talk"); g.wait_for_timeout(300)
-    nm = g.evaluate("[...document.querySelectorAll('button')].filter(b => b.textContent === 'Stop').map(b => b.getAttribute('aria-label') || b.textContent).join()"); row("while it listens the button is named Stop for a screen reader too", "stop" in nm.lower(), 20, nm)
+    nm = g.evaluate("[...document.querySelectorAll('button')].filter(b => b.textContent === 'Stop').map(b => b.getAttribute('aria-label') || b.textContent).join()"); row("while it listens the button is named Stop for a screen reader too", "stop" in nm.lower(), 0, nm)
     row("a sentence through the real ear is shown", s.until("!!document.querySelector('.vc-heard')")); g.wait_for_timeout(300)
     row("Talk: nothing sent, microphone off", not s.asked and g.evaluate("__live()") == 0, 0, (len(s.asked), g.evaluate("__live()")))
     # Talk, then the tick
-    g.evaluate("__mic.buf = null"); s.press("Talk"); g.wait_for_timeout(500); s.tick(); g.wait_for_timeout(700); row("Back and forth ticked while Talk listens: it goes on listening", s.ticked() and g.evaluate("__live()") == 1, 19, s.log()[-1])
+    g.evaluate("__mic.buf = null"); s.press("Talk"); g.wait_for_timeout(500); s.tick(); g.wait_for_timeout(700); row("Back and forth ticked while Talk listens: it goes on listening", s.ticked() and g.evaluate("__live()") == 1, 0, s.log()[-1])
     if s.ticked(): s.tick()
     s.until("__live() === 0", 12000)
-    s.tick(); g.wait_for_timeout(500); s.tick(); g.wait_for_timeout(400); row("Back and forth unticked: the microphone goes off", g.evaluate("__live()") == 0, 19, "still on"); s.until("__live() === 0", 12000)
+    s.tick(); g.wait_for_timeout(500); s.tick(); g.wait_for_timeout(400); row("Back and forth unticked: the microphone goes off", g.evaluate("__live()") == 0, 0, "still on"); s.until("__live() === 0", 12000)
     s.tick(); s.until("__live() === 1", 3000); s.until("__live() === 0", 12000); g.wait_for_timeout(300); row("Back and forth: silence is said, and the tick goes", "Nothing was heard" in s.log()[-1] and not s.ticked(), 0, s.log()[-1:])
     # longer than it can take
     d = g.evaluate("""() => { const c = Lantern.voice.clip('the goat is not eating and the well is dry and the battery is flat. '.repeat(9), {voice: 'Warden', hz: 48000}); __mic.buf = {samples: c.samples, rate: c.rate}; return c.seconds; }""")
-    k = s.g.locator(".vc-heard").count(); s.press("Talk"); s.until("document.querySelectorAll('.vc-heard').length > %d" % k, 60000); g.wait_for_timeout(300); row("%d seconds of speech: that it was cut at 20 is said" % d, any(w in s.log()[-1].lower() for w in ("long", "cut", "20", "seconds")), 8, s.log()[-1])
+    k = s.g.locator(".vc-heard").count(); s.press("Talk"); s.until("document.querySelectorAll('.vc-heard').length > %d" % k, 60000); g.wait_for_timeout(300); row("%d seconds of speech: that it was cut at 20 is said" % d, any(w in s.log()[-1].lower() for w in ("long", "cut", "20", "seconds")), 0, s.log()[-1])
     # what is read of a reply
     g.evaluate("() => { const o = Lantern.voice.say; window.__t = []; Lantern.voice.say = (t, q) => { __t.push(t); return o(t, q); }; }"); 
     def read(q, r):
         s.ask(q, r); g.evaluate("Lantern.voice.stop()"); g.wait_for_timeout(150); g.evaluate("__t.length = 0"); s.press("Read aloud", True); g.wait_for_timeout(300); return " ".join(g.evaluate("__t"))
-    t = read("what is 12 volts across 470 ohms", "=12/470*1000\nANSWER: {result} mA"); row("a sum: the page shows 25.532 mA and that is read", "25.53" in t, 1, t)
+    t = read("what is 12 volts across 470 ohms", "=12/470*1000\nANSWER: {result} mA"); row("a sum: the page shows 25.532 mA and that is read", "25.53" in t, 0, t)
     row("  (the page does show it)", any("25.532 mA" in x for x in s.log()), 0, s.log()[-4:])
-    t = read("draw me a motor", "Here is the circuit.\nMAKE SCHEMATIC:\nflux M1\nEND\nThe motor runs."); row("a picture that could not be made: that is read, as it is shown", "Nothing was made" in t or "could not" in t, 14, t)
-    t = read("what is H2O", "H\u2082O is water. CO\u2082 is a gas. The formula is F = m*a."); row("  (the page warns: Check it before you rely on it)", any("Check it before you rely" in x for x in s.log()[-6:]), 0, s.log()[-6:]); row("that warning is read with the reply", "check" in t.lower(), 14, t)
-    s.errors(); t = read("how long do i boil water", "Boil it [see the note below] for one minute."); g.wait_for_timeout(500); row("words in brackets: read, with no error", not s.err and g.evaluate("__open()") > 0, 2, s.errors())
-    row("  and the button does not stay at Stop reading in silence", not (s.press("nothing") == 0 and g.evaluate("[...document.querySelectorAll('button')].some(b => b.textContent === 'Stop reading') && !Lantern.voice.speaking()")), 2, "\u201cStop reading\u201d with nothing being read")
+    t = read("draw me a motor", "Here is the circuit.\nMAKE SCHEMATIC:\nflux M1\nEND\nThe motor runs."); row("a picture that could not be made: that is read, as it is shown", "Nothing was made" in t or "could not" in t, 0, t)
+    t = read("what is H2O", "H\u2082O is water. CO\u2082 is a gas. The formula is F = m*a."); row("  (the page warns: Check it before you rely on it)", any("Check it before you rely" in x for x in s.log()[-6:]), 0, s.log()[-6:]); row("that warning is read with the reply", "check" in t.lower(), 0, t)
+    s.errors(); t = read("how long do i boil water", "Boil it [see the note below] for one minute."); g.wait_for_timeout(500); row("words in brackets: read, with no error", not s.err and g.evaluate("__open()") > 0, 0, s.errors())
+    row("  and the button does not stay at Stop reading in silence", not (s.press("nothing") == 0 and g.evaluate("[...document.querySelectorAll('button')].some(b => b.textContent === 'Stop reading') && !Lantern.voice.speaking()")), 0, "\u201cStop reading\u201d with nothing being read")
     s.ask("tell me of the pump", "The pump is running and it will run all day and all night until the sun comes up over the hills again."); s.press("Read aloud", True); g.wait_for_timeout(600); a = g.evaluate("__open()"); s.go("home"); row("leaving Chat stops the reading", a >= 1 and not g.evaluate("Lantern.voice.speaking()"), 0, a); s.errors(); s.b.close()
 def both(p):
     s = S(p); g = s.g; g.evaluate(MIC); g.evaluate(EAR, "can i drink this"); s.go("chat"); s.reply = "Yes it is."; g.evaluate("__speak('can i drink this')")
     s.tick(); ok = s.until("[...document.querySelectorAll('button')].filter(b => b.textContent === 'Read aloud').length > 0"); row("Back and forth (ear stood in for): the words are confirmed by the person before the AI is asked", not s.asked, 6, "sent %d, nobody pressed Send" % len(s.asked))
-    s.until("!document.querySelector('[aria-label=\"Back and forth\"]').checked", 60000); row("  a voice left on in the room does not talk to the AI without end", len(s.asked) <= 5, 6, "%d questions, nobody pressed anything" % len(s.asked))
-    s.until("__live() === 1"); k = len(s.asked); s.go("home"); row("leaving Chat while it listens turns the microphone off", g.evaluate("__live()") == 0, 3, "still on")
-    r = g.evaluate("__play.length"); g.wait_for_timeout(4500); row("  and nothing more is sent", len(s.asked) == k, 3, "%d sent from a tile that was closed" % (len(s.asked) - k)); row("  and no reply is read in another tile", g.evaluate("__play.length") == r, 3, g.evaluate("__play.slice(-1)[0].t"))
+    s.until("!document.querySelector('[aria-label=\"Back and forth\"]').checked", 60000); row("  a voice left on in the room does not talk to the AI without end", len(s.asked) <= 5, 0, "%d questions, nobody pressed anything" % len(s.asked))
+    s.until("__live() === 1"); k = len(s.asked); s.go("home"); row("leaving Chat while it listens turns the microphone off", g.evaluate("__live()") == 0, 0, "still on")
+    r = g.evaluate("__play.length"); g.wait_for_timeout(4500); row("  and nothing more is sent", len(s.asked) == k, 0, "%d sent from a tile that was closed" % (len(s.asked) - k)); row("  and no reply is read in another tile", g.evaluate("__play.length") == r, 0, g.evaluate("__play.slice(-1)[0].t"))
     s.go("chat"); g.evaluate("__mic.buf = null"); g.wait_for_timeout(300)
     if s.ticked(): s.tick()
-    s.until("__live() === 0", 12000); s.press("Talk"); g.wait_for_timeout(400); s.go("home"); s.go("chat"); s.press("Talk"); g.wait_for_timeout(500); row("Talk, leave, come back, Talk: one microphone", g.evaluate("__live()") == 1, 3, "%d open" % g.evaluate("__live()")); row("no page errors in Back and forth", not s.err, 0, s.err); s.b.close()
+    s.until("__live() === 0", 12000); s.press("Talk"); g.wait_for_timeout(400); s.go("home"); s.go("chat"); s.press("Talk"); g.wait_for_timeout(500); row("Talk, leave, come back, Talk: one microphone", g.evaluate("__live()") == 1, 0, "%d open" % g.evaluate("__live()")); row("no page errors in Back and forth", not s.err, 0, s.err); s.b.close()
 def other(p):
     s = S(p, url="http://192.168.1.20:8080/"); g = s.g; s.go("chat"); s.press("Talk"); g.wait_for_timeout(700); row("opened from another computer over http: Chat says why it cannot listen", "file opened on this device or a page at https or localhost" in s.log()[-1], 0, s.log()[-1:])
     s.go("voice"); s.press("Listen"); g.wait_for_timeout(400); row("  and the Voice tile says so", "not allowed to use a microphone" in g.evaluate("document.body.innerText") and not s.err, 0, s.err); s.b.close()
 def tile(p):
     s = S(p); g = s.g; g.evaluate(MIC); s.go("voice"); area = g.locator(".vt-card textarea")
-    area.nth(0).fill(""); s.press("\u25b6 Play"); g.wait_for_timeout(300); row("Play with nothing typed says so", notes(s)[0] != "", 21, "nothing happens, nothing said")
-    area.nth(2).fill("MAYA: [sighs] Fine."); s.press("Save every line"); g.wait_for_timeout(300); row("Save every line that fails says why", notes(s)[2] != "" and not s.err, 2, s.errors())
-    area.nth(2).fill("MAYA: The river is rising and it will be here soon.\nGUARD: Then we must go up the hill at once."); s.press("\u25b6 Play the scene"); g.wait_for_timeout(300); s.press("\u25b6 Play the scene"); g.wait_for_timeout(300); row("Play the scene twice: one scene is heard", g.evaluate("__open()") == 1, 10, "%d at once" % g.evaluate("__open()"))
-    s.press("\u25a0 Stop", True); g.wait_for_timeout(100); row("  Stop stops it", g.evaluate("__open()") == 0, 10, "%d still sounding" % g.evaluate("__open()")); s.press("\u25b6 Play the scene"); g.wait_for_timeout(200); s.go("home"); row("leaving the tile stops the scene", g.evaluate("__open()") == 0, 10, "%d still sounding" % g.evaluate("__open()"))
-    s.go("voice"); g.evaluate("__mic.buf = null"); s.press("Listen"); g.wait_for_timeout(400); s.go("home"); row("Listen, then leave: the microphone goes off", g.evaluate("__live()") == 0, 3, "still on")
+    area.nth(0).fill(""); s.press("\u25b6 Play"); g.wait_for_timeout(300); row("Play with nothing typed says so", notes(s)[0] != "", 0, "nothing happens, nothing said")
+    area.nth(2).fill("MAYA: [sighs] Fine."); s.press("Save every line"); g.wait_for_timeout(300); row("Save every line that fails says why", notes(s)[2] != "" and not s.err, 0, s.errors())
+    area.nth(2).fill("MAYA: The river is rising and it will be here soon.\nGUARD: Then we must go up the hill at once."); s.press("\u25b6 Play the scene"); g.wait_for_timeout(300); s.press("\u25b6 Play the scene"); g.wait_for_timeout(300); row("Play the scene twice: one scene is heard", g.evaluate("__open()") == 1, 0, "%d at once" % g.evaluate("__open()"))
+    s.press("\u25a0 Stop", True); g.wait_for_timeout(100); row("  Stop stops it", g.evaluate("__open()") == 0, 0, "%d still sounding" % g.evaluate("__open()")); s.press("\u25b6 Play the scene"); g.wait_for_timeout(200); s.go("home"); row("leaving the tile stops the scene", g.evaluate("__open()") == 0, 0, "%d still sounding" % g.evaluate("__open()"))
+    s.go("voice"); g.evaluate("__mic.buf = null"); s.press("Listen"); g.wait_for_timeout(400); s.go("home"); row("Listen, then leave: the microphone goes off", g.evaluate("__live()") == 0, 0, "still on")
     s.go("voice"); g.evaluate("() => { Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); }; }"); g.get_by_label("Word", exact=True).fill("goat"); g.get_by_label("Its sounds").fill("G OW1 T"); s.press("Keep it"); g.wait_for_timeout(300); t = g.evaluate("document.body.innerText"); row("a full store: the correction is used and it is said that it was not saved", "goat = G OW1 T" in t and "Not saved" in t); 
     s.press("?"); g.wait_for_timeout(400); row("its help page opens", "Lantern can speak and listen with no internet" in g.evaluate("document.body.innerText")); row("no page errors in the tile", not s.err, 0, s.err); s.b.close()
     s = S(p, size=(360, 740)); g = s.g; s.go("voice"); w = g.evaluate("[document.documentElement.scrollWidth, [...document.querySelectorAll('.vt-card *')].filter(e => e.getBoundingClientRect().right > 360).length]"); row("360 pixels wide: nothing past the edge", w == [360, 0], 0, w)
@@ -112,21 +112,21 @@ def tile(p):
         g.keyboard.press("Tab")
     row("with Tab alone every control is reached", len(seen) >= 23, 0, seen); g.screenshot(path=os.path.join(OUT, "tile360.png"), full_page=True)
     s.go("search"); 
-    for q, f in (("voice", 0), ("speech", 0), ("text to speech", 23), ("subtitles", 23), ("microphone", 23), ("read aloud", 23)):
+    for q, f in (("voice", 0), ("speech", 0), ("text to speech", 0), ("subtitles", 0), ("microphone", 0), ("read aloud", 0)):
         g.get_by_label("Search", exact=True).fill(q); g.wait_for_timeout(600); row("Search finds it by \u201c%s\u201d" % q, "Speech for videos" in g.evaluate("document.body.innerText"), f, "No matches")
     s.b.close()
 VST = "const V = Lantern.video, A = V.app; const cap = l => { A.newProject(); A.exec('t', s => { s.cap = V.cap.toFrames(l, s); }); }; const st = () => ({a: A.seq.a.map(t => t.clips.length), v: A.seq.v.length, media: Object.keys(A.p.media).length, msg: A.msg});"
 def video(p):
     s = S(p); g = s.g; s.go("video"); g.wait_for_timeout(400); do = lambda js: g.evaluate("async () => { " + VST + js + " }"); two = "[{start: 1, end: 3, text: 'The river is rising.'}, {start: 5, end: 7, text: 'Move to high ground.'}]"
     r = do("cap([]); return [await Lantern.voice.narrate('Bright'), A.msg]"); row("video: no captions, said", r[0] is False and "first" in r[1], 0, r)
-    r = do("cap(%s); const b = st(); await Lantern.voice.narrate('Bright'); const c = st(); A.undo(); A.undo(); A.undo(); return [b, c, st()]" % two); row("video: spoken on a new audio track of its own", r[1]["a"] == r[0]["a"] + [1], 0, r); row("video: Undo takes it all out", r[2]["a"] == r[0]["a"] and r[2]["v"] == r[0]["v"] and not r[2]["media"], 0, r); row("video: no empty picture track is added", r[1]["v"] == r[0]["v"], 24, "%d picture tracks became %d" % (r[0]["v"], r[1]["v"]))
-    r = do("cap(%s); await Lantern.voice.narrate('Bright'); await Lantern.voice.narrate('Deep'); return st()" % two); row("video: spoken again, one voice is heard", sum(r["a"]) == 1, 9, "two tracks, both sounding: %s" % r["a"])
+    r = do("cap(%s); const b = st(); await Lantern.voice.narrate('Bright'); const c = st(); A.undo(); A.undo(); A.undo(); return [b, c, st()]" % two); row("video: spoken on a new audio track of its own", r[1]["a"] == r[0]["a"] + [1], 0, r); row("video: Undo takes it all out", r[2]["a"] == r[0]["a"] and r[2]["v"] == r[0]["v"] and not r[2]["media"], 0, r); row("video: no empty picture track is added", r[1]["v"] == r[0]["v"], 0, "%d picture tracks became %d" % (r[0]["v"], r[1]["v"]))
+    r = do("cap(%s); await Lantern.voice.narrate('Bright'); await Lantern.voice.narrate('Deep'); return st()" % two); row("video: spoken again, one voice is heard", sum(r["a"]) == 1, 0, "two tracks, both sounding: %s" % r["a"])
     r = do("cap(%s); A.setting(s => { s.a.concat(s.v).forEach(t => { t.lock = true; }); }); const n = A.seq.a.length; await Lantern.voice.narrate('Bright'); return [n, st(), A.seq.a.slice(0, n).every(t => t.lock && !t.clips.length)]" % two); row("video: locked tracks are left alone", r[2] and r[1]["a"][-1] == 1, 0, r)
     say = "let ok = null, said = ''; const o = Lantern.voice.captions; Lantern.voice.captions = (t, q) => { const c = o(t, q); said = c.words.map(w => w.word).join(' ').toLowerCase(); return c; }; try { ok = await Lantern.voice.narrate('Bright'); } catch (e) { ok = 'rejected'; } Lantern.voice.captions = o; return [ok, said, A.msg, st()];"
-    r = do("cap([{start: 1, end: 3, text: 'Hello.'}, {start: 4, end: 6, text: '[door slams]'}]); " + say); row("video: a sound in brackets does not stop the rest, or it is said why", r[0] is True or "speaking" not in r[2], 2, r[2])
-    r = do("cap([{start: 1, end: 3, text: '\\u266a'}]); " + say); row("video: captions with no words: it does not say they are spoken", "are spoken" not in r[2], 15, r[2])
-    r = do("cap([{start: 1, end: 6, text: 'Keep it < 5 volts and > 3 volts.'}]); " + say); row("video: a caption with < and > is said whole", "five" in r[1], 5, r[1])
-    r = do("cap([{start: 1, end: 6, text: 'First part.\\n\\nSecond part.'}]); " + say); row("video: a caption with an empty line is said whole", "second" in r[1], 15, r[1])
+    r = do("cap([{start: 1, end: 3, text: 'Hello.'}, {start: 4, end: 6, text: '[door slams]'}]); " + say); row("video: a sound in brackets does not stop the rest, or it is said why", r[0] is True or "speaking" not in r[2], 0, r[2])
+    r = do("cap([{start: 1, end: 3, text: '\\u266a'}]); " + say); row("video: captions with no words: it does not say they are spoken", "are spoken" not in r[2], 0, r[2])
+    r = do("cap([{start: 1, end: 6, text: 'Keep it < 5 volts and > 3 volts.'}]); " + say); row("video: a caption with < and > is said whole", "five" in r[1], 0, r[1])
+    r = do("cap([{start: 1, end: 6, text: 'First part.\\n\\nSecond part.'}]); " + say); row("video: a caption with an empty line is said whole", "second" in r[1], 0, r[1])
     r = do("cap([{start: 600, end: 603, text: 'Far away.'}]); " + say); row("video: a caption ten minutes in", r[0] is True and r[3]["a"][-1] == 1, 0, r); s.b.close()
 def cut(p):
     src = open(INNER, encoding="utf8").read(); ALL = ["VOICE_CHAT", "VOICE_TILE", "VOICE_VIDEO", "GUIDE_VOICE", "VOICE_REPLY", "VOICE_TILE_CAST", "VOICE_TILE_EAR", "VOICE_NOTE"]; got = {}

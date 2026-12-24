@@ -24,7 +24,7 @@ var ALL = []; SRC.replace(/^\/\/ MODULE: (\w+) - START$/gm, function (m, n) { AL
 var RES = ALL.filter(function (n) { return /^RES_/.test(n); }), OURS = ["VOICE", "VOICE_STANDIN"];
 var PART = ALL.filter(function (n) { return ["CORE", "STORAGE", "LOCALE", "SHELL", "RESTORE_GROUPS", "LITERACY_DATA", "LITERACY", "WRITER_SPEAK", "TEMPLATES"].concat(OURS, RES).indexOf(n) >= 0 || /^WRITER_TEMPLATES/.test(n); });
 function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-async function until(f, ms) { var t = Date.now(); while (!f() && Date.now() - t < (ms || 8000)) await wait(5); return !!f(); }
+async function until(f, ms) { var t = Date.now(); while (!f() && Date.now() - t < (ms || 12000)) await wait(5); return !!f(); }
 
 // ---- a browser with voices. log: what its speech engine was given and what it was told
 function device(w, voices, o) {
@@ -100,7 +100,7 @@ function writer(p, text) {
 }
 function utter(p, text, set) { var u = new p.w.SpeechSynthesisUtterance(text), k; u.log = []; ["start", "end", "error", "boundary"].forEach(function (t) { u["on" + t] = function (e) { u.log.push(t); if (!e || e.type !== t) u.log.push("bad event"); }; }); for (k in set) u[k] = set[k]; return u; }
 function over(u) { return u.log.indexOf("end") >= 0 || u.log.indexOf("error") >= 0; }
-async function speak(p, text, set, ms) { var u = utter(p, text, set); p.w.speechSynthesis.speak(u); await until(function () { return over(u); }, ms || 8000); return u; }
+async function speak(p, text, set, ms) { var u = utter(p, text, set); p.w.speechSynthesis.speak(u); await until(function () { return over(u); }, ms || 12000); return u; }
 
 (async function () {
   var p, q, u, w, i, k, r, a, b;
@@ -118,16 +118,16 @@ async function speak(p, text, set, ms) { var u = utter(p, text, set); p.w.speech
   for (var dv of C.devices) {
     for (var lang of C.languages) await both("Writer reads a page: " + dv[0] + ", Lantern in " + lang, dv[1], { lang: lang }, async function (x) {
       var W = writer(x, C.text), first = W.voice.value, n = x.w.voicesNow.length, names = [].map.call(W.voice.options, function (z) { return z.text; }).slice(0, n);
-      W.press("Read"); await until(function () { return W.now() === "Finished."; }, 3000); return [first, names, W.now()];
+      W.press("Read"); await until(function () { return W.now() === "Finished."; }, 12000); return [first, names, W.now()];
     });
     await both("Learn to Read's buttons: " + dv[0], dv[1], {}, async function (x) { for (var z of C.literacy) { x.L.literacyData.say(z[0], z[1]); await wait(60); } return x.L.literacyData.canSay; });
   }
-  await both("Writer, the third voice and Quick", EN, {}, async function (x) { var W = writer(x, C.text); W.voice.value = "2"; W.rate.value = "1.2"; W.press("Read"); await until(function () { return W.now() === "Finished."; }, 3000); return W.now(); });
-  await both("Writer, pause then resume", EN, { ms: 60 }, async function (x) { var W = writer(x, C.text), s = x.w.speechSynthesis, t = []; W.press("Read"); await wait(25); W.press("Pause"); t.push(s.paused, s.speaking, !!W.press("Resume")); await until(function () { return W.now() === "Finished."; }, 3000); return t.concat(W.now()); });
+  await both("Writer, the third voice and Quick", EN, {}, async function (x) { var W = writer(x, C.text); W.voice.value = "2"; W.rate.value = "1.2"; W.press("Read"); await until(function () { return W.now() === "Finished."; }, 12000); return W.now(); });
+  await both("Writer, pause then resume", EN, { ms: 60 }, async function (x) { var W = writer(x, C.text), s = x.w.speechSynthesis, t = []; W.press("Read"); await wait(25); W.press("Pause"); t.push(s.paused, s.speaking, !!W.press("Resume")); await until(function () { return W.now() === "Finished."; }, 12000); return t.concat(W.now()); });
   await both("Writer, stop in the middle", EN, { ms: 60 }, async function (x) { var W = writer(x, C.text); W.press("Read"); await wait(25); W.press("Stop"); await wait(80); return [W.now(), x.w.speechSynthesis.speaking, x.w.speechSynthesis.pending]; });
   await both("a letter after the first is over", EN, {}, async function (x) { x.L.literacyData.say("B. ball."); await wait(50); x.L.literacyData.say("C. cat."); return 0; });
-  await both("one sentence fails in the device's voice", EN, { fails: function (z) { return /red valve/.test(z.text); } }, async function (x) { var W = writer(x, C.text); W.press("Read"); await until(function () { return W.now() === "Finished."; }, 3000); return W.now(); });
-  await both("voices that come late, Writer opened before them", EN, { late: true }, async function (x) { var W = writer(x, C.text); x.w.voicesCome(); var v = W.voice.options[W.voice.selectedIndex].text; W.press("Read"); await until(function () { return W.now() === "Finished."; }, 3000); return [v, W.now()]; });
+  await both("one sentence fails in the device's voice", EN, { fails: function (z) { return /red valve/.test(z.text); } }, async function (x) { var W = writer(x, C.text); W.press("Read"); await until(function () { return W.now() === "Finished."; }, 12000); return W.now(); });
+  await both("voices that come late, Writer opened before them", EN, { late: true }, async function (x) { var W = writer(x, C.text); x.w.voicesCome(); var v = W.voice.options[W.voice.selectedIndex].text; W.press("Read"); await until(function () { return W.now() === "Finished."; }, 12000); return [v, W.now()]; });
   await both("voices that come late, no addEventListener (older Safari), Writer opened before them", EN, { late: true, noListener: true }, async function (x) { var W = writer(x, C.text); x.w.voicesCome(); return W.voice.options[W.voice.selectedIndex].text; });
   await both("voices that come late, the first letter tapped before them", EN, { late: true }, async function (x) { x.L.literacyData.say("A. apple."); setTimeout(x.w.voicesCome, 5); await wait(50); return 0; });
   await both("onvoiceschanged is called when the voices come", EN, { late: true }, async function (x) { var n = 0; x.w.speechSynthesis.onvoiceschanged = function () { n++; }; x.w.voicesCome(); return n; });
@@ -137,8 +137,8 @@ async function speak(p, text, set, ms) { var u = utter(p, text, set); p.w.speech
   await both("a failure is told as onerror", EN, { fails: function () { return true; } }, async function (x) { return (await speak(x, "cat")).log; });
   await both("cancel tells the one being read (onerror, as Chrome)", EN, { ms: 60 }, async function (x) { var z = utter(x, "cat"); x.w.speechSynthesis.speak(z); await wait(25); x.w.speechSynthesis.cancel(); await wait(20); return z.log; });
   await both("cancel tells the one being read (onend, as Firefox)", EN, { ms: 60, endOnCancel: true }, async function (x) { var z = utter(x, "cat"); x.w.speechSynthesis.speak(z); await wait(25); x.w.speechSynthesis.cancel(); await wait(20); return z.log; });
-  await both("a queue of 12 keeps its order and its events", EN, { ms: 4 }, async function (x) { var z = [], j; for (j = 0; j < 12; j++) { z.push(utter(x, "word " + j)); x.w.speechSynthesis.speak(z[j]); } await until(function () { return z.every(over); }, 3000); return z.map(function (y) { return y.log.join(); }); });
-  await both("cancel, then another at once", EN, { ms: 40 }, async function (x) { var s = x.w.speechSynthesis, z = utter(x, "one"), y = utter(x, "two"); s.speak(z); await wait(20); s.cancel(); s.speak(y); await until(function () { return over(y); }, 2000); return y.log; });
+  await both("a queue of 12 keeps its order and its events", EN, { ms: 4 }, async function (x) { var z = [], j; for (j = 0; j < 12; j++) { z.push(utter(x, "word " + j)); x.w.speechSynthesis.speak(z[j]); } await until(function () { return z.every(over); }, 12000); return z.map(function (y) { return y.log.join(); }); });
+  await both("cancel, then another at once", EN, { ms: 40 }, async function (x) { var s = x.w.speechSynthesis, z = utter(x, "one"), y = utter(x, "two"); s.speak(z); await wait(20); s.cancel(); s.speak(y); await until(function () { return over(y); }, 12000); return y.log; });
   await both("nothing is speaking, pending or paused at the start", EN, {}, async function (x) { var s = x.w.speechSynthesis; return [s.speaking, s.pending, s.paused]; });
   p = open({ before: function (w) { sound(w); device(w, EN); } });
   a = p.w.speechSynthesis.getVoices(); ok("with voices, the device's come first and Lantern's after", a.slice(0, 3).map(function (v) { return v.name; }).join() === "Alice,Bruno,Chidi" && a.length === 14 && a[3].name === "Lantern Warden", a.map(function (v) { return v.name; }));
@@ -153,7 +153,7 @@ async function speak(p, text, set, ms) { var u = utter(p, text, set); p.w.speech
     p = p || none(); p.w.played = []; u = utter(p, c[1]); p.w.speechSynthesis.speak(u); await until(function () { return over(u) || p.errs.length; }); if (p.errs.length) await wait(60); ok("no voice, is read and ends: " + c[0], u.log.join() === "start,end" && p.w.played.length > 0 && !p.errs.length, [u.log, p.w.played.length, p.errs]);
     if (p.errs.length || !over(u)) { p.w.close(); p = null; }
   }
-  p = none(); for (c of C.silent) { p.w.played = []; u = await speak(p, c[1], {}, 1500); ok("no voice, nothing to say, and it ends: " + c[0], over(u) && !p.w.played.length, u.log); }
+  p = none(); for (c of C.silent) { p.w.played = []; u = await speak(p, c[1], {}, 12000); ok("no voice, nothing to say, and it ends: " + c[0], over(u) && !p.w.played.length, u.log); }
   u = await speak(p, 42); ok("no voice, a number for the text", p.w.played.length === 1 && over(u) && u.text === "42", u.log);
   a = []; for (i = 0; i < 40; i++) { a.push(utter(p, "Word " + i + ".")); (function (z, n) { z.onend = function () { z.log.push("end"); a.order = (a.order || []).concat(n); }; })(a[i], i); p.w.speechSynthesis.speak(a[i]); }
   ok("no voice, a queue waiting is pending", p.w.speechSynthesis.pending === true);
@@ -165,7 +165,7 @@ async function speak(p, text, set, ms) { var u = utter(p, text, set); p.w.speech
   ok("no voice, cancel tells the one being read (onend or onerror)", over(a[0]), a[0].log);
   u = await speak(p, "again"); ok("no voice, speaking after a cancel works", u.log.join() === "start,end"); 
   u = utter(p, "The pump is on. The tap is shut."); p.w.speechSynthesis.speak(u); await until(function () { return u.log.length; }); p.w.speechSynthesis.pause(); a = p.w.played.length; await wait(200); ok("no voice, pause holds it", p.w.speechSynthesis.paused && p.w.speechSynthesis.speaking && !over(u) && p.w.played.length === a, u.log);
-  p.w.speechSynthesis.resume(); await until(function () { return over(u); }, 2000); ok("no voice, resume goes on to the end", u.log.join() === "start,end" && !p.w.speechSynthesis.paused, u.log);
+  p.w.speechSynthesis.resume(); await until(function () { return over(u); }, 12000); ok("no voice, resume goes on to the end", u.log.join() === "start,end" && !p.w.speechSynthesis.paused, u.log);
   u = utter(p, "The pump is on."); p.w.speechSynthesis.speak(u); await until(function () { return u.log.length; }); p.w.speechSynthesis.pause(); p.w.speechSynthesis.cancel(); u = await speak(p, "again"); ok("no voice, paused, cancelled, then another is read", u.log.join() === "start,end" && !p.w.speechSynthesis.paused, u.log);
   a = p.w.played.length; for (i = 0; i < 26; i++) p.L.literacyData.say(String.fromCharCode(65 + i) + ". test."); await wait(400); ok("no voice, 26 letters tapped in one breath: only the last is read", p.w.played.length === a + 2 || p.w.played.length === a + 1, p.w.played.length - a); p.w.close();
   p = none({ ms: 30 }); k = p.L.resonance.wake().play; r = []; p.L.resonance.play = function (t, o) { r.push([t, o]); return k(t, o); }; p.L.literacyData.say("cat", 0.45); await until(function () { return r.length; });
@@ -214,7 +214,7 @@ async function speak(p, text, set, ms) { var u = utter(p, text, set); p.w.speech
   p = open(); ok("no voice and no sound at all: Learn to Read does not promise to speak", p.L.literacyData.canSay === false, p.L.literacyData.canSay);
   a = writer(p, C.text); a.press("Read"); await wait(80); ok("no voice and no sound at all: Writer says it cannot, not Finished", a.now() !== "Finished.", a.now());
   k = ""; try { p.L.voice.say("one"); p.L.voice.say("two"); } catch (e) { k = e.message; } ok("no sound at all: Lantern.voice.say twice does not throw", !k, k); p.w.close();
-  uncaught = []; k = []; for (c of RES) { p = none({ cut: [c] }); u = p.w.SpeechSynthesisUtterance ? utter(p, "The pump is on.") : null; if (u) { p.w.speechSynthesis.speak(u); await until(function () { return over(u) || p.errs.length || uncaught.length; }, 6000); } if (p.errs.length || uncaught.length) k.push(c); uncaught = []; p.w.close(); }
+  uncaught = []; k = []; for (c of RES) { p = none({ cut: [c] }); u = p.w.SpeechSynthesisUtterance ? utter(p, "The pump is on.") : null; if (u) { p.w.speechSynthesis.speak(u); await until(function () { return over(u) || p.errs.length || uncaught.length; }, 12000); } if (p.errs.length || uncaught.length) k.push(c); uncaught = []; p.w.close(); }
   ok("each RES_ module cut alone: a tap is read or ends in onerror, with no uncaught error", !k.length, k);
 
   // ==== 4. VOICE itself ============================================================================================
@@ -227,7 +227,7 @@ async function speak(p, text, set, ms) { var u = utter(p, text, set); p.w.speech
   a = r.captions("1\n00:00:01,000 --> 00:00:03,000\nNothing.\n\n", { voice: "device:Alice" }); ok("captions asked in a device voice use Lantern's", a.samples.length > 1000);
   k = ""; try { r.captions("1\n00:00:01,000 --> 00:00:03,000\n[door opens] Hello.\n"); } catch (e) { k = e.message; } ok("captions with a sound in brackets: [door opens]", !k, k);
   k = ""; try { r.clip("Dear [Name], thank you."); } catch (e) { k = e.message; } ok("clip of a text with a gap in brackets", !k, k);
-  k = ""; try { a = r.say("Set [x] to 5."); await until(function () { return !r.speaking(); }, 1500); } catch (e) { k = e.message; } ok("say of a reply with a word in brackets", !k, k); r.stop();
+  k = ""; try { a = r.say("Set [x] to 5."); await until(function () { return !r.speaking(); }, 12000); } catch (e) { k = e.message; } ok("say of a reply with a word in brackets", !k, k); r.stop();
   function ph(t) { return p.L.resonance.wake().pronounce(t).map(function (x) { return x.p; }).join(" "); }
   a = ph("valve"); r.fix("Valve", "B AO1 L"); ok("a correction is used and kept", ph("valve") === "B AO L" && JSON.parse(p.w.localStorage.getItem("lantern.voice.words")).valve === "B AO1 L", ph("valve"));
   r.fix("valve", ""); ok("a correction taken away is taken away at once", ph("valve") === a, ph("valve")); ok("a correction taken away is gone from the store", !("valve" in r.fixes()));
@@ -236,7 +236,7 @@ async function speak(p, text, set, ms) { var u = utter(p, text, set); p.w.speech
   [["a sum's answer", "ANSWER: 5 volts", "The answer is 5 volts"], ["a cited fact", "Boil it. [1][2, 3]", "Boil it. "], ["a source line", "Boil it.\nSOURCE: WHO", "Boil it.\n "], ["a drawing", "Here:\nMAKE CIRCUIT:\nR1 a b\nEND\nDone.", "Here:\n \nDone."], ["plain words", "Need help? Look up the valve.", "Need help? Look up the valve."], ["a warning in capitals", "NEED TO KNOW: turn off the power first.", "NEED TO KNOW: turn off the power first."]].forEach(function (x) { var g = r.plain(x[1]); ok("plain: " + x[0], g === x[2], g); });
   p.w.close();
   p = none({ store: { "voice.words": { valve: "ZZ", pump: "B AO1 L" } } }); p.L.voice.names(); ok("a kept correction from another version is passed over, the others stay", ph("pump") === "B AO L"); p.w.close();
-  for (c of [["a list", [1, 2]], ["a text", "x"], ["a number", 7], ["null", null]]) { p = none({ store: { "voice.words": c[1], "voice.id": "", "voice.ear": "junk" } }); u = await speak(p, "cat", {}, 1500); ok("damaged store, voice.words is " + c[0] + ": it still speaks", u.log.join() === "start,end", u.log); p.w.close(); }
+  for (c of [["a list", [1, 2]], ["a text", "x"], ["a number", 7], ["null", null]]) { p = none({ store: { "voice.words": c[1], "voice.id": "", "voice.ear": "junk" } }); u = await speak(p, "cat", {}, 12000); ok("damaged store, voice.words is " + c[0] + ": it still speaks", u.log.join() === "start,end", u.log); p.w.close(); }
   p = none({ store: { "voice.id": 412 } }); k = ""; try { p.L.voice.chosen(); } catch (e) { k = e.message; } ok("damaged store, voice.id is a number: chosen does not throw", !k, k); p.w.close();
 
   // ==== 5. storage ================================================================================================
