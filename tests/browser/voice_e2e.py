@@ -37,7 +37,7 @@ with sync_playwright() as p:
     with wave.open(os.path.join(OUT, "say.wav")) as w: x = w.readframes(w.getnframes())
     with wave.open(MIC, "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(48000); w.writeframes(b"\0" * 96000 + x + b"\0" * 480000)
     # Learn to Read
-    go(g, "literacy"); g.wait_for_timeout(300); g.evaluate("Lantern.literacyData.say('cat', 0.45)"); g.wait_for_timeout(600)
+    go(g, "literacy"); g.wait_for_timeout(300); g.evaluate("Lantern.literacyData.say('cat', 0.45)"); g.wait_for_function("window.__said.length > 0", timeout=20000)
     s = g.evaluate("window.__said"); check("Learn to Read speaks", any(q[0] == "cat" for q in s) and g.evaluate("Lantern.literacyData.canSay"), s)
     # Writer
     g.evaluate("() => { const id = Lantern.writerDocs.create('Test', '<p>The pump is running. Close the valve.</p>'); Lantern.writerDocs.open(id); }"); g.wait_for_timeout(900)

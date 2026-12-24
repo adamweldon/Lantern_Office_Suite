@@ -91,7 +91,9 @@ def tiles(p):
     row("no page error in the tiles", not g.errs, 0, g.errs); b.close()
 def cut(p):
     t = open(INNER, encoding="utf8").read()
-    for m in ("VOICE_CHAT", "VOICE_REPLY", "VOICE", "RES_REPLY", "RES_MIC", "VOICE_STANDIN", "RES_PLAY", "VOICE_NOTE"): a = t.index("// MODULE: %s - START\n" % m); e = "// MODULE: %s - END\n" % m; z = t.index(e) + len(e); t = t[:a] + t[z:]
+    for m in ("VOICE_CHAT", "VOICE_REPLY", "VOICE", "RES_REPLY", "RES_MIC", "VOICE_STANDIN", "RES_PLAY", "VOICE_NOTE", "VOICE_REPLY_SUMS", "VOICE_HEARD"):
+        if m in ("VOICE_REPLY_SUMS", "VOICE_HEARD") and "// MODULE: %s - START\n" % m not in t: continue  # round two's two, cut with the module that uses each
+        a = t.index("// MODULE: %s - START\n" % m); e = "// MODULE: %s - END\n" % m; z = t.index(e) + len(e); t = t[:a] + t[z:]
     i = os.path.join(OUT, "inner.html"); f = os.path.join(OUT, "cut.html"); open(i, "w", encoding="utf8").write(t); subprocess.run(["node", "tools/bundle.js", "encode", PAGE, i, f], cwd=ROOT, check=True, capture_output=True)
     b, g = start(p, page=f); g.evaluate(DRIVE); o = g.evaluate("r => __ask(r, false)", {"q": "what is 5 amps through 10 ohms", "replies": ["=5*10\nANSWER: {result} volts"]}); bs = g.evaluate("[...document.querySelectorAll('button')].map(b => b.textContent)")
     row("the eight cut out: no error, Chat answers, no Talk and no Read aloud", not g.errs and "50 volts" in o["seen"] and "Talk" not in bs and not o["button"], 0, (g.errs, bs)); row("  every selftest passes", not g.evaluate("async () => (await Lantern.selftest.run()).fail")); b.close()

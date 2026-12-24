@@ -28,7 +28,7 @@
 // restoreJoin (1.24.66: a backup's documents joined to those here, the review's two lines, the split's names).
 // codelabTools (1.24.66: Turtle Code's new words, Step and My programs; Code Lab's Go to line, parts and Tidy).
 // cardLine (1.24.66: a number typed under a recipe card's own line: agreed with, sent back with the line, or left as before).
-// voice (1.24.67: what Lantern's own voice says for fourteen fixed texts, what it counts as not read, cues, the tile, its keys).
+// voice (1.24.67: what Lantern's own voice says for twenty-three fixed texts, what it counts as not read, cues, the tile, its keys).
 //
 (async () => {
   const L = window.Lantern, out = { __fail: [] };
@@ -959,8 +959,10 @@
     const said = (t) => { try { const o = []; let on = false; R.sentences(t).forEach((s) => { on = false; R.readText(s).forEach((x) => { if (!x.word) { on = false; return; } if (!on) { o.push(x.word.toLowerCase()); on = true; } }); }); return o.join(' '); } catch (e) { return 'stops: ' + msgOf(e).slice(0, 60); } };
     const fact = (f) => { try { return f(); } catch (e) { return 'threw: ' + msgOf(e).slice(0, 80); } };
     const r = { says: {}, unread: null, cues: null, who: null, keys: null, tile: null, search: null, ear: null, silent: null };
-    [['2\u00bd tablets', 'two and a half tablets'], ['5 \u00b5g', 'five micrograms'], ['every 4 - 6 hours', 'every four dash six hours'], ['every 4\u20136 hours', 'every four to six hours'], ['1:50', 'one colon fifty'], ['at 1:50 pm', null], ['Freeze at \u201318 \u00b0C', 'freeze at minus eighteen degrees celsius'],
+    [['2\u00bd tablets', 'two and a half tablets'], ['5 \u00b5g', 'five micrograms'], ['every 4 - 6 hours', 'every four dash six hours'], ['every 4\u20136 hours', 'every four to six hours'], ['1:50', 'one colon fifty'], ['at 1:50 pm', 'at one fifty pm'], ['Freeze at \u201318 \u00b0C', 'freeze at minus eighteen degrees celsius'],
       ['5 mW', 'five milliwatts'], ['5 MW', 'five megawatts'], ['a \u2260 b', 'a is not equal to b'], ['0.5 % chlorine', 'zero point five percent chlorine'], ['125 mg/5 ml', 'one hundred twenty five milligrams per five milliliters'], ['Dear [Name], boil it.', 'dear name boil it'], ['\u274c Drink this', 'cross mark drink this']
+      , ['Store at \u2013 20 \u00b0C', 'store at dash twenty degrees celsius'], ['Give 10\u202620 mg', 'give ten dots twenty milligrams'], ['the - lead', 'the dash lead'], ['I = V/R', 'i equals v slash r'], ['2 C flour', 'two c flour'],
+      ['Child 10-<15 kg', 'child ten dash less than fifteen kilograms'], ['1\u202f500 mL', 'one space five hundred milliliters'], ['at 8:15', 'at eight colon fifteen'], ['Mix 1:10, stir', 'mix one colon ten stir']
     ].forEach(([t, want]) => { r.says[t] = said(t); if (want) held(r.says[t] === want, 'the voice says "' + r.says[t] + '" for "' + t + '"'); });
     r.unread = fact(() => { if (typeof R.unread !== 'function') return '0 false'; const u = R.unread('\u4e0d\u8981\u559d \u5b83. Boil it.'); return u.count + ' ' + u.all; });
     r.cues = fact(() => { const c = R.captions('1\n00:00:02,000 --> 00:00:04,000\nKeep it <5 volts.\n\n2\n00:00:01 -> 00:00:02\nLost.\n', { hz: 8000 }); return c.words.map((w) => w.word.toLowerCase()).join(' ') + ', bad ' + c.bad + ', late ' + c.late.length; });

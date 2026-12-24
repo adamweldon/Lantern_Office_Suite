@@ -21,7 +21,10 @@ process.on("unhandledRejection", function (e) { loose.push("rejected: " + (e && 
 process.on("uncaughtException", function (e) { loose.push("thrown: " + (e && e.message || e)); });
 var LONG = 20000, wait = K.wait, until = function (f, ms) { return K.until(f, ms || LONG); };
 var ENGINE = K.res.concat(["VOICE", "VOICE_NOTE", "VOICE_STANDIN"]);
-function cut(names) { return names.reduce(function (t, m) { var a = t.indexOf("// MODULE: " + m + " - START\n"), e = "// MODULE: " + m + " - END\n", b = t.indexOf(e); if (a < 0 || b < 0) throw Error("no module " + m); return t.slice(0, a) + t.slice(b + e.length); }, K.src); }
+// the two modules split off in round two are cut with the module that uses each (absent before round two)
+var WITH = { VOICE_REPLY: "VOICE_REPLY_SUMS", VOICE_CHAT: "VOICE_HEARD" };
+function there(m) { return K.src.indexOf("// MODULE: " + m + " - START\n") >= 0; }
+function cut(names) { return names.concat(names.map(function (m) { return WITH[m]; }).filter(function (m) { return m && there(m); })).reduce(function (t, m) { var a = t.indexOf("// MODULE: " + m + " - START\n"), e = "// MODULE: " + m + " - END\n", b = t.indexOf(e); if (a < 0 || b < 0) throw Error("no module " + m); return t.slice(0, a) + t.slice(b + e.length); }, K.src); }
 
 // ---- the whole page with a stand-in model. mute: the words are kept and nothing is spoken
 async function page(src, mute) {
@@ -91,7 +94,7 @@ function compare(r, nodes, words) {
   vis = vis.replace(/\{[^}\n]*\}/g, "");
   tokens(vis + "\n" + after.join("\n").replace(/\{[^}\n]*\}/g, "")).forEach(function (k) { if (heard.indexOf(k) < 0 && out.unread.indexOf(k) < 0) out.unread.push(k); });
   if (hasBlock && !saidMade) out.told = "what Lantern made, or did not make, is not said";
-  if (code.trim() && !/not read/.test(words)) out.told = "code left out and not said";
+  if (code.trim() && !/not read/.test(words) && tokens(code).some(function (k) { return heard.indexOf(k) < 0; })) out.told = "code left out and not said";
   // numbers heard: each is on the page
   var all = norm(nodes.filter(function (x) { return !/vc-/.test(x.className); }).map(sight).join("\n"));
   numbers(words).forEach(function (k) { if (all.indexOf(k) < 0 && !numbers(all).some(function (x) { return Math.abs(+x - +k) < 0.0006 * Math.abs(+k); })) out.unseen.push(k); });
@@ -226,7 +229,7 @@ async function without() {
     if (sets[i][0] === "RES_PLAY") { t = await ended(s.V.say("Hi.")); row("  without RES_PLAY the reason is in words for a person", !/is not a function/.test(t), t); }
     s.w.close();
   }
-  EIGHT.forEach(function (m) { var x = K.mod(m), bad = []; try { ac.parse(x, { ecmaVersion: 5, onToken: function (k) { if (k.type.label === "regexp" && /[\x22\x27]/.test(x.slice(k.start, k.end))) bad.push(x.slice(k.start, k.end)); } }); } catch (e) { bad.push(e.message); } row("rules: " + m + ": ES5, ASCII, no quote in a regex, under 10,000 characters", !bad.length && x.length < 10000 && !/[^\x00-\x7f]/.test(x), [bad, x.length]); });
+  EIGHT.concat(["VOICE_REPLY_SUMS", "VOICE_HEARD"].filter(there)).forEach(function (m) { var x = K.mod(m), bad = []; try { ac.parse(x, { ecmaVersion: 5, onToken: function (k) { if (k.type.label === "regexp" && /[\x22\x27]/.test(x.slice(k.start, k.end))) bad.push(x.slice(k.start, k.end)); } }); } catch (e) { bad.push(e.message); } row("rules: " + m + ": ES5, ASCII, no quote in a regex, under 10,000 characters", !bad.length && x.length < 10000 && !/[^\x00-\x7f]/.test(x), [bad, x.length]); });
 }
 (async function () {
   var only = process.env.ONLY, t = Date.now(), parts = { replies: replies, talking: talking, core: core, standin: standin, without: without };

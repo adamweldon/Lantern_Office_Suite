@@ -7,7 +7,7 @@
 var fs = require("fs"), path = require("path");
 var SRC = fs.readFileSync(process.argv[2] || path.join(__dirname, "..", "src", "lantern.inner.html"), "utf8");
 var ROWS = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "review2_1267_voice_reading", "rows.json"), "utf8"));
-var pass = 0, fail = 0, known = 0, came = 0, by = {}, FOUR = ["RES_SIGNS", "RES_NUMBERS", "RES_UNREAD", "RES_TEXT"];
+var pass = 0, fail = 0, known = 0, came = 0, by = {}, FOUR = ["RES_SIGNS", "RES_NUMBERS", "RES_UNREAD", "RES_TEXT"].concat(["RES_FIGURES", "RES_UNITS", "RES_MARKS", "RES_BETWEEN"].filter(function (n) { return SRC.indexOf("// MODULE: " + n + " - START\n") >= 0; }));
 function check(name, ok, info) { if (ok) pass++; else { fail++; console.log("FAIL " + name + (info === undefined ? "" : "   got: " + info)); } }
 function mod(n) { var a = SRC.indexOf("// MODULE: " + n + " - START\n"), b = SRC.indexOf("// MODULE: " + n + " - END"); return a < 0 || b < 0 ? "" : SRC.slice(a, b); }
 function engine(cut) {

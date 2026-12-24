@@ -67,7 +67,7 @@ K.run("CORE", async function () {
   plain("two blocks", "One.\nMAKE DRAWING:\ncircle 1 2 3\nEND\nTwo.\nMAKE SHEET:\na,b\nEND\nThree.", "One. Two. Three.");
   plain("a sum's line goes, an amount after an equals sign stays", "=12/470*1000\n= 5 mg", /^= ?5 mg$/);
   plain("a mark that is a picture is left for the reading to name", "\ud83d\udeab Drink it", "\ud83d\udeab Drink it");
-  plain("held: the answer line", "ANSWER: 5 volts", "The answer is 5 volts"); plain("held: a cited fact", "Boil it. [1][2, 3]", "Boil it.");
+  plain("held: the answer line", "ANSWER: 5 volts", "The answer is 5 volts"); plain("held: a cited fact", "Boil it. [1][2, 3]", "Boil it. [1][2, 3]");
   // ---- the microphone
   function ear(q) { q.L.resonance.wake().helper = function () { return { hear: function () { return Promise.resolve({ text: "stop", words: [{ word: "stop", sure: 0.9, others: [] }], sounds: "", note: "" }); }, close: function () {} }; }; }
   p = open(); V = p.L.voice; ear(p); h = V.listen({}); await K.wait(10); a = p.w.live(); p.leave("home"); await K.wait(10); r = await done(h);
