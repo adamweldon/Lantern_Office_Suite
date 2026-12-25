@@ -108,3 +108,25 @@ Still NOT YET at the seams where the WHOLE is put together, and for the micropho
    answers by rule without the model).
 5. Read aloud: no line is passed over as a drawn rule: a line of signs only is handed over as it stands. A MAKE
    block is Lantern's working only when the displayed line itself begins with MAKE (not a quoted one).
+
+# The fourth ruling of the round (2026-12-25, after the sixth reviews)
+
+The sixth reviews: the microphone may ship (every send and every leave inside Lantern lets it go; 1,000 random
+orders clean) and Read aloud of a dose reply may ship (nothing unseen said, nothing passed over in silence, in
+1,968 replies). The reading by Lantern's own voice: no figure spoken, and the Voice tile, Writer, Learn to Read,
+`voice.say` and saved WAVs half-said no dose; NOT YET for two ways in whose text is made by another tile before
+the voice is asked: a PDF's text can lack a figure the page shows, and Video's subtitle import drops words.
+What cannot be made sure tonight is switched off and says so:
+
+1. PDF. Where the voice that would read is Lantern's own (lent because the device has none), PDF's Read aloud
+   reads nothing and says: "Lantern's own voice does not read PDF pages: a PDF's text can lack what the page
+   shows. Read it on the screen." With a device's own voices PDF reads as before.
+2. Video's Speak the captions takes its whole from the track's raw text as it was imported, through R.captions;
+   if the Video tile does not keep that text, Speak the captions is switched off and says why.
+3. The small cuts of review 6 of the whole, each as its reviewer tried it: A (an accent with no letter before
+   it), C (text above the first time of a track belongs to the whole), S (a sign that stands for a number or a
+   measure, such as the per-mille sign, a clock face or an age mark, is a figure), L (a list handed where a text
+   is expected is one whole, also nested).
+4. The microphone is let go when the page is hidden (review 6 of Chat, HOT).
+5. Read aloud: "A number is missing" for a shown answer only when a "?" stands in it (review 6, FALSE). Talk
+   does not put the cursor in the box when the words arrive (review 6, SENT: an Enter meant for Stop sent them).

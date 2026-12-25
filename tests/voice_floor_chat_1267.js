@@ -59,7 +59,7 @@ function replyLines(L, ns, k, out) {
 // C2, 2: a ? of the answer is a number missing only where it stands in the very place of a mark of the reply's ANSWER line
 function missing(line, answer) {
   var a = plain(answer), marks = line.replace(/^\s*ANSWER:\s*/, "").split(/(\{[^{}]*\})/), esc = function (t) { return plain(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); };
-  return marks.some(function (x, i) { return MARK.test(x) && new RegExp("^" + marks.map(function (y, k) { return k === i ? "\\?" : k % 2 ? "[\\s\\S]*?" : esc(y); }).join("") + "$").test(a); });
+  return a.indexOf("?") >= 0 && marks.some(function (x, i) { return MARK.test(x) && new RegExp("^" + marks.map(function (y, k) { return k === i ? "\\?" : k % 2 ? "[\\s\\S]*?" : esc(y); }).join("") + "$").test(a); });
 }
 // log: the conversation; from: the person's bubble. Up to the next one of theirs
 function shown(L, log, from) {
