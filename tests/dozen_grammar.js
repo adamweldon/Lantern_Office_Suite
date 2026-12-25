@@ -21,7 +21,8 @@
 //   C. route(): 1.24.62's key for key for every question the grammar does not read; for one it reads, the route
 //      1.24.62 gives egg-dozens (money, card-one, sure); the catalog's SURETY is 1.24.62's;
 //   D. the search index: its entries as on 1.24.62, none of them dozen-cost; every bench question's top ten scores (to
-//      the ninth decimal) as with AI_DOZENS cut out; the sure passages as on 1.24.62;
+//      the ninth decimal) as with AI_DOZENS cut out; the sure passages as on 1.24.62 (D1, since 1.24.67, on the page with
+//      the Voice's two entries taken out, D0: tests/voice_entries_1267.js says why);
 //   E. the prompts: the bench questions the grammar reads are a:egg-dozens and b:loaf-dozens-b alone (set C is not
 //      opened here); every other bench question's prompt (short, full, library) is 1.24.62's; the two read hold the
 //      card's line and not total-cost's;
@@ -45,6 +46,7 @@
 var path = require("path"), fs = require("fs"), os = require("os"), cp = require("child_process"), crypto = require("crypto");
 var REPO = path.join(__dirname, ".."), SRC = path.join(REPO, "src", "lantern.inner.html");
 var T = require("./cards_boot_1259.js");
+var VE = require("./voice_entries_1267.js");
 var fails = 0, passes = 0;
 function ok(name, cond, info) { if (cond) { passes++; console.log("ok   " + name); } else { fails++; console.log("FAIL " + name + (info === undefined ? "" : " got " + JSON.stringify(info).slice(0, 900))); } }
 function gitSrc(v) {
@@ -149,7 +151,8 @@ var MOD = (cand.match(/\n\/\/ MODULE: AI_DOZENS - START[\s\S]*?\/\/ MODULE: AI_D
 var dropped = MOD ? cand.replace(MOD, "\n") : cand;
 fs.writeFileSync(path.join(TMP, "b62.html"), B62);
 fs.writeFileSync(path.join(TMP, "dropped.html"), dropped);
-var w = T.boot(SRC), wb = T.boot(path.join(TMP, "b62.html")), wd = T.boot(path.join(TMP, "dropped.html"));
+fs.writeFileSync(path.join(TMP, "novoice.html"), VE.cut(cand));   // (1.24.67) for D1 alone
+var w = T.boot(SRC), wb = T.boot(path.join(TMP, "b62.html")), wd = T.boot(path.join(TMP, "dropped.html")), wv = T.boot(path.join(TMP, "novoice.html"));
 setTimeout(async function () {
   var L = w.Lantern, LB = wb.Lantern, LD = wd.Lantern, A = L.assist, AB = LB.assist;
   function J(x) { return JSON.stringify(x); }
@@ -244,7 +247,9 @@ setTimeout(async function () {
   // ---- D. the search index
   var S = L.suite, SB = LB.suite, SD = LD.suite;
   function ents(Sx) { return (Sx.entries ? Sx.entries() : []).map(function (e) { return e.kind + "/" + e.id; }); }
-  ok("D1 the search index holds the same entries as on 1.24.62 (" + ents(SB).length + "), none of them dozen-cost", J(ents(S)) === J(ents(SB)) && !ents(S).some(function (x) { return /dozen-cost/.test(x); }), [ents(S).length, ents(SB).length]);
+  var SV = wv.Lantern.suite;
+  ok("D0 for D1: " + VE.said, VE.only(ents(S), ents(SV)), VE.differ(ents(S), ents(SV)));
+  ok("D1 the search index holds the same entries as on 1.24.62 (" + ents(SB).length + "), none of them dozen-cost", J(ents(SV)) === J(ents(SB)) && !ents(SV).some(function (x) { return /dozen-cost/.test(x); }), [ents(SV).length, ents(SB).length]);
   function top(Sx, q) { return (Sx.search(q, { max: 10 }) || []).slice(0, 10).map(function (h) { return [h.e.kind, h.e.id, Math.round(h.s * 1e9) / 1e9, h.strong]; }); }
   function sure(Sx, q) { return (Sx.passages(q, q, { detail: true, max: 3, strong: true }) || []).map(function (p) { return p.kind + "/" + p.key; }); }
   var sBad = [], pBad = [], bench = T.questions(L).map(function (it) { return it.q; }).concat(FAIR.map(function (f) { return f[0]; }));

@@ -14,7 +14,8 @@
 //      so where an energy card is shown the route is the one total-cost gave (card-one on 2.1), and everywhere else
 //      it is 1.24.60's, key for key;
 //   C. the rarity: the energy cards stay out of the search index (index: false), so the index's entries, every bench
-//      question's search scores and its sure passages are 1.24.60's to the ninth decimal;
+//      question's search scores and its sure passages are 1.24.60's to the ninth decimal (C1 and C2, since 1.24.67, on
+//      the page with the Voice's two entries taken out, C0: tests/voice_entries_1267.js says why);
 //   D. the grammar, on the sub-lead's own questions (none is in a review's inputs): the fair ones get the right card
 //      with the right line, the traps and the questions with a number left over get no energy card and keep 1.24.60's
 //      cards;
@@ -28,6 +29,7 @@
 var path = require("path"), fs = require("fs"), os = require("os"), cp = require("child_process");
 var REPO = path.join(__dirname, ".."), SRC = path.join(REPO, "src", "lantern.inner.html");
 var T = require("./cards_boot_1259.js");
+var VE = require("./voice_entries_1267.js");
 var fails = 0, passes = 0;
 function ok(name, cond, info) { if (cond) { passes++; console.log("ok   " + name); } else { fails++; console.log("FAIL " + name + (info === undefined ? "" : " got " + JSON.stringify(info).slice(0, 900))); } }
 function gitSrc(v) {
@@ -143,7 +145,8 @@ var cand = fs.readFileSync(SRC, "utf8");
 var dropped = cand.replace(/\n\/\/ MODULE: AI_ENERGY_COST - START[\s\S]*?\/\/ MODULE: AI_ENERGY_COST - END\n/, "\n");
 fs.writeFileSync(path.join(TMP, "b60.html"), B60);
 fs.writeFileSync(path.join(TMP, "dropped.html"), dropped);
-var w = T.boot(SRC), wb = T.boot(path.join(TMP, "b60.html")), wd = T.boot(path.join(TMP, "dropped.html"));
+fs.writeFileSync(path.join(TMP, "novoice.html"), VE.cut(cand));   // (1.24.67) for C1 and C2 alone
+var w = T.boot(SRC), wb = T.boot(path.join(TMP, "b60.html")), wd = T.boot(path.join(TMP, "dropped.html")), wv = T.boot(path.join(TMP, "novoice.html"));
 setTimeout(function () {
   var L = w.Lantern, LB = wb.Lantern, LD = wd.Lantern, A = L.assist, S = L.suite, SB = LB.suite;
   var EC = /^energy-cost(-two)?$/;
@@ -172,12 +175,14 @@ setTimeout(function () {
 
   // ---- C. the rarity
   function ents(Sx) { return (Sx.entries ? Sx.entries() : []).map(function (e) { return e.kind + "/" + e.id; }); }
-  ok("C1 the search index holds the same entries as on 1.24.60 (" + ents(SB).length + "), none of them an energy card", J(ents(S)) === J(ents(SB)) && !ents(S).some(function (x) { return /energy-cost/.test(x); }), [ents(S).length, ents(SB).length]);
+  var SV = wv.Lantern.suite;
+  ok("C0 for C1 and C2: " + VE.said, VE.only(ents(S), ents(SV)), VE.differ(ents(S), ents(SV)));
+  ok("C1 the search index holds the same entries as on 1.24.60 (" + ents(SB).length + "), none of them an energy card", J(ents(SV)) === J(ents(SB)) && !ents(SV).some(function (x) { return /energy-cost/.test(x); }), [ents(SV).length, ents(SB).length]);
   function top(Sx, q) { return (Sx.search(q, { max: 10 }) || []).slice(0, 10).map(function (h) { return [h.e.kind, h.e.id, Math.round(h.s * 1e9) / 1e9, h.strong]; }); }
   function sure(Sx, q) { return (Sx.passages(q, q, { detail: true, max: 3, strong: true }) || []).map(function (p) { return p.kind + "/" + p.key; }); }
   var sBad = [], pBad = [], bench = T.questions(L).map(function (it) { return it.q; }).concat(FAIR.map(function (f) { return f[0]; }));
   bench.forEach(function (q) {
-    if (J(top(S, q)) !== J(top(SB, q))) sBad.push(q.slice(0, 80));
+    if (J(top(SV, q)) !== J(top(SB, q))) sBad.push(q.slice(0, 80));
     if (J(sure(S, q)) !== J(sure(SB, q))) pBad.push(q.slice(0, 80));
   });
   ok("C2 the search scores of " + bench.length + " questions (top ten, to the ninth decimal) are 1.24.60\u2019s", !sBad.length, sBad.slice(0, 5));

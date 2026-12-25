@@ -14,22 +14,27 @@
 //      route not shelf 2.1 by card-one; a search score or passage moved; with AI_ENERGY_COST cut out, anything not
 //      1.24.60's; a throw; a question that takes over 50 ms (the best of three);
 //   D  a fair question (expect a number) given no energy card: a safe miss, counted.
-// (1.24.67) The Voice tile and its help page moved the search scores of 99 of the 100 lesson questions: ruled.json, beside the cases, holds them
-// as they are now and says which orders moved; the reviewer's cases.json stays as it was.
+// (1.24.67) The Voice tile and its help page moved the search scores of 99 of the 100 lesson questions. What a card did to
+// the search is asked with those two entries taken out (tests/voice_entries_1267.js), of the page and of the page with
+// AI_ENERGY_COST cut out, and there every score is 1.24.60's again; the sure passages, and all else, on the whole page.
 // node tests/review_energy_1261.js [inner html]  (default src/lantern.inner.html)
 // Ends "ALL REVIEW ENERGY 1.24.61 CHECKS PASS" when A and C are 0, else "<n> REVIEW ENERGY 1.24.61 FAILURES".
 "use strict";
 var fs = require("fs"), path = require("path"), os = require("os");
-var T = require("./cards_boot.js");
+var T = require("./cards_boot.js"), VE = require("./voice_entries_1267.js");
 var SRC = path.resolve(process.argv[2] || path.join(__dirname, "..", "src", "lantern.inner.html"));
 var FIX = path.join(__dirname, "fixtures", "review_energy_1261", "cases.json");
 var RECORD = process.argv.indexOf("--record-base") >= 0, WRITE = process.argv.indexOf("--write-outcomes") >= 0;
-var cases = JSON.parse(fs.readFileSync(FIX, "utf8")), RULED = JSON.parse(fs.readFileSync(path.join(path.dirname(FIX), "ruled.json"), "utf8")).rows;
+var cases = JSON.parse(fs.readFileSync(FIX, "utf8"));
 var src = fs.readFileSync(SRC, "utf8");
 var TMP = fs.mkdtempSync(path.join(os.tmpdir(), "review_energy_1261_"));
 var dropped = src.replace(/\n\/\/ MODULE: AI_ENERGY_COST - START[\s\S]*?\/\/ MODULE: AI_ENERGY_COST - END\n/, "\n");
 fs.writeFileSync(path.join(TMP, "dropped.html"), dropped);
-var w = T.boot(SRC), wd = RECORD ? null : T.boot(path.join(TMP, "dropped.html"));
+var w = T.boot(SRC), wd = RECORD ? null : T.boot(path.join(TMP, "dropped.html")), wv = null, wdv = null;
+if (!RECORD) {
+  fs.writeFileSync(path.join(TMP, "novoice.html"), VE.cut(src)); fs.writeFileSync(path.join(TMP, "dropped_novoice.html"), VE.cut(dropped));
+  wv = T.boot(path.join(TMP, "novoice.html")); wdv = T.boot(path.join(TMP, "dropped_novoice.html"));
+}
 function J(x) { return JSON.stringify(x); }
 var EC = /^energy-cost(-two)?$/;
 function cardsOf(L, q) { try { return L.assist.match(q).map(function (c) { return [String(c.id), String(c.compose || "")]; }); } catch (e) { return [["THROW " + e.message, ""]]; } }
@@ -51,6 +56,12 @@ setTimeout(function () {
   var LD = wd.Lantern, A = L.assist, harm = [], changed = [], miss = [], shown = 0, fairShown = 0, n = { E: 0, C: 0, S: 0 }, slow = [];
   function fillLine(card, v) { var s = String(card.compose); Object.keys(v).forEach(function (k) { s = s.split("{" + k + "}").join(String(v[k])); }); return s; }
   var cardById = {}; (L.assistCards || []).forEach(function (c) { if (EC.test(String(c.id))) cardById[c.id] = c; });
+  var LV = wv.Lantern, LDV = wdv.Lantern;
+  [[L, LV, "the page"], [LD, LDV, "the page with AI_ENERGY_COST cut out"]].forEach(function (p) {
+    var a = VE.ents(p[0].suite), b = VE.ents(p[1].suite), good = VE.only(a, b);
+    console.log((good ? "ok   " : "FAIL ") + "for the search scores, of " + p[2] + ": " + VE.said);
+    if (!good) changed.push([0, "entries", "not the Voice's two alone, " + p[2], VE.differ(a, b)]);
+  });
   cases.forEach(function (c) {
     n[c.kind]++;
     var t0 = Date.now(), is = outcome(L, c), ms = Date.now() - t0;
@@ -58,9 +69,10 @@ setTimeout(function () {
     var res = { ms: ms };
     if (ms > 50) { slow.push([c.n, ms]); changed.push([c.n, c.label, "slow " + ms + " ms"]); }
     if (c.kind === "S") {
-      var base = RULED[c.n] || c.base;
+      if (/^THROW/.test(String(is.top[0]))) changed.push([c.n, c.label, "throws", is.top]);   // the whole page
+      var base = c.base; is.top = top(LV, c.q);
       if (J(is) !== J(base)) changed.push([c.n, c.label, "search moved", c.q]);
-      var isd = outcome(LD, c); if (J(isd) !== J(base)) changed.push([c.n, c.label, "dropped: search not 1.24.60's", c.q]);
+      var isd = { top: top(LDV, c.q), sure: sure(LD, c.q) }; if (J(isd) !== J(base)) changed.push([c.n, c.label, "dropped: search not 1.24.60's", c.q]);
       res.same = J(is) === J(base);
       c.outcome = res; return;
     }
