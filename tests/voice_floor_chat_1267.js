@@ -19,9 +19,9 @@ function isTool(n) { return isBubble(n) && n.firstChild && isMono(n.firstChild);
 function isReply(n) { return isBubble(n) && !isTool(n); }
 // the person's own bubble; jsdom loses the margin and keeps the attribute
 function theirs(n) { return !!n.style && (n.style.marginLeft === "auto" || /margin-left:\s*auto/.test(n.getAttribute("style") || "")); }
-// a drawn rule or an empty line is no line
-function drawn(t) { return !/\S/.test(t) || /^[\s=_*~|+:.#>\u2026\u2013\u2014-]{3,}$/.test(t); }
-var MARK = /\{[^{}\n]*(?:result|ans)[^{}\n]*\}/i, BLOCKTAG = /^(?:P|DIV|LI|UL|OL|TR|H\d|BR|SECTION|ARTICLE|BLOCKQUOTE|DL|DT|DD|HR)$/;
+// an empty line, dots, or a drawn rule of one sign (---, |---|---|) is no line; +++ and *** can be values and are lines
+function drawn(t) { return !/\S/.test(t) || /^(?:\s*[.\u2026]){3,}\s*$/.test(t) || /^[|:\s]*([-=_\u2013\u2014])\1\1(?:\1|[|:\s])*$/.test(t); }
+var MARK = /\{[^{}\n]*\b(?:result|ans)\d*\b[^{}\n]*\}/i, BLOCKTAG = /^(?:P|DIV|LI|UL|OL|TR|H\d|BR|SECTION|ARTICLE|BLOCKQUOTE|DL|DT|DD|HR)$/;
 var KINDS = /^(?:CODE|DRAWING|MUSIC|DOC|WHEEL|CARDS|PLAN|SLIDES|STATION|LEVELS|PIPING|CONTROL|SCHEMATIC|ELECTRONICS|HYDRAULIC|PNEUMATIC|CIRCUIT|TURTLE|TABLE|(?:SHEET|PDF|VIDEO)(?: EDIT)?)$/;
 function made(L, l) { var m = /^[\s>*\x28\x60]*MAKE +([A-Z][A-Z ]{0,20}?) *\** *:/.exec(l), k = m && m[1].trim(); return !!k && (KINDS.test(k) || (L.aiActions || []).some(function (a) { return (a.kinds || [a.kind]).indexOf(k) >= 0; })); }
 
@@ -41,7 +41,7 @@ function boxLines(n, out) {
   [].forEach.call(n.children, function (row, i) { if (!i) { go(row); flush(); return; } more(); [].forEach.call(row.querySelectorAll(".danger"), function (d) { go(d); flush(); }); });
 }
 function replyLines(L, ns, k, out) {
-  var div = ns[k].firstChild, html = div.innerHTML.split("\n"), ls = div.textContent.split("\n"), sums = "", ans = "", j, i, m, why = [], run;
+  var div = ns[k].firstChild, html = div.innerHTML.split("\n"), ls = div.textContent.split("\n"), sums = "", ans = "", j, i, m, why = [], run, first = -1;
   for (j = k + 1; j < ns.length && !isReply(ns[j]); j++) { if (isTool(ns[j])) sums += ns[j].textContent + "\n"; if (cls(ns[j], "physresult") && !ans) ans = ns[j].textContent; }
   function bare(t) { return String(t).replace(/[*\x60#\s]+/g, ""); }
   function code(l) { return /^<code>(?:(?!<\/?code>).)*<\/code>$/.test(l || "") && !/^<code>\s*=/.test(l); }
@@ -49,7 +49,7 @@ function replyLines(L, ns, k, out) {
   function filled(l) { var x = /^\s*ANSWER:\s*(.*)$/.exec(l), parts, at = 0, t = bare(ans); if (!x || !t || !x[1]) return false; if (!/\{[^{}]*\}/.test(x[1])) return bare(x[1]) === t; parts = x[1].split(/\{[^{}]*\}/).map(bare); return parts.every(function (p, q) { var z = t.indexOf(p, at); if (z < 0 || (!q && z)) return false; at = z + p.length; return true; }) && (!parts[parts.length - 1] || t.slice(-parts[parts.length - 1].length) === parts[parts.length - 1]); }
   for (i = 0; i < ls.length; i++) if (made(L, ls[i])) { for (j = i + 1; j < ls.length && !/^\s*END\s*$/.test(ls[j]) && !made(L, ls[j]); j++) { /* on */ } if (j < ls.length && /^\s*END\s*$/.test(ls[j])) { for (; i < j; i++) why[i] = "WORK"; why[j] = "WORK"; } }
   for (i = 0; i < ls.length; i = Math.max(j, i + 1)) { for (j = i; j < ls.length && code(html[j]) && !why[j]; j++) { /* on */ } if (j > i) { run = ls.slice(i, j).join("\n"); if (L.chatCode && L.chatCode.blocks("\x60\x60\x60\n" + run + "\n\x60\x60\x60").length) for (m = i; m < j; m++) why[m] = "CODE"; } }
-  ls.forEach(function (l, q) { if (drawn(l)) return; out.push({ t: flat(l), on: q > 0 && !drawn(ls[q - 1]), why: why[q] || (/^\s*=/.test(l) && worked(l) ? "WORK" : filled(l) ? "ANSWER" : MARK.test(l) ? "GAP" : "") }); });
+  ls.forEach(function (l, q) { if (first < 0 && /^\s*ANSWER:/.test(l)) first = q; if (drawn(l)) return; out.push({ t: flat(l), on: q > 0 && !drawn(ls[q - 1]), why: why[q] || (/^\s*=/.test(l) && worked(l) ? "WORK" : q === first && filled(l) ? "ANSWER" : MARK.test(l) ? "GAP" : "") }); });
 }
 // log: the conversation; from: the person's bubble. Up to the next one of theirs
 function shown(L, log, from) {
@@ -149,6 +149,10 @@ K.run("FLOOR CHAT", async function () {
   await row("a figure in brackets", "how many", "Take [3] tablets, then [2] more after 8 hours.", ["Take [3] tablets, then [2] more after 8 hours."]);
   await row("a table with bars", "how much", "Weight | Dose\n--- | ---\n6 kg | 3 mL", ["Weight | Dose", "6 kg | 3 mL"]);
   await row("one sign alone is a line", "which pole", "The one marked:\n+\nand no other.", ["+"]);
+  await row("a test result of plus signs alone", "how much sugar", "The strip shows:\n+++\nand the other one:\n***\n---\nTell a nurse.", ["+++", "***", "Tell a nurse."], /---/);
+  await row("a dose in braces is no missing number", "which patch", "Use {transdermal 25 mcg} each day.\nNever {two answers} at once.", ["Use {transdermal 25 mcg} each day.", "Never {two answers} at once."], /missing/);
+  await row("two answer lines with marks", "two doses", "=10*18\n=5*18\nANSWER: {ANS1} mg\nANSWER: {ANS2} mg", [SAY.ANSWER, SAY.GAP]);
+  await row("two answer lines, plain", "how much and when", "ANSWER: 5 mL\nANSWER: 5 mL", [SAY.ANSWER, "ANSWER: 5 mL"]);
   x = await row("a reply with no word: a button, and it says so", "what now", "...", []); K.check("all", "  it says that nothing can be read", x.join() === SAY.NONE, x);
   // ---- 4. the right reply for the button, and what comes under the button
   await s.fresh(); var a = await ask("one", "The first reply."), b = await ask("two", "The second reply."); judge("the older of two buttons", a); judge("the newer of two buttons", b);

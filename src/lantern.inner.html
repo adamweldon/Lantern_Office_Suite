@@ -6334,6 +6334,124 @@ Lantern.drawShapes = (function () {
 // ===========================================================================
 // MODULE: RES_TEXT - END
 
+// MODULE: RES_FLOOR - START
+// Depends: RES_CORE, RES_SPELL, RES_UNREAD, RES_TEXT
+// Exports: NONE
+// Boundary: Lantern.resonance.figure(text) -> does it hold a figure; floorLine: the fixed sentence; floor([text], apart) -> [{say: [sentence], held, first, clear}]; leftOut(text or clip, or a list of them) -> {count, first, say, all, figures}; floorNext(run, u) -> {say: [sentence], note, all}. A sentence with a figure is never spoken, nor a part of it.
+// ===========================================================================
+// Two gates. floor() cuts a text only where a sentence SURELY ends, and says floorLine for each run of what holds a figure.
+// figure() is the last gate, in RES_SPEAK. In doubt: no end, and more is left unspoken. No figure is read here.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.resonance) return;
+  L.resonance.part("RES_FLOOR", function (R) {
+  // \p{N}, what holds a digit in its NFKD form, the pictures "ten" and "hundred": made by a script, never typed
+  var FIG = /[0-9\u00b2\u00b3\u00b9\u00bc-\u00be\u0660-\u0669\u06f0-\u06f9\u07c0-\u07c9\u0966-\u096f\u09e6-\u09ef\u09f4-\u09f9\u0a66-\u0a6f\u0ae6-\u0aef\u0b66-\u0b6f\u0b72-\u0b77\u0be6-\u0bf2\u0c66-\u0c6f\u0c78-\u0c7e\u0ce6-\u0cef\u0d58-\u0d5e\u0d66-\u0d78\u0de6-\u0def\u0e50-\u0e59\u0ed0-\u0ed9\u0f20-\u0f33\u1040-\u1049\u1090-\u1099\u1369-\u137c\u16ee-\u16f0\u17e0-\u17f9\u1810-\u1819\u1946-\u194f\u19d0-\u19da\u1a80-\u1a99\u1b50-\u1b59\u1bb0-\u1bb9\u1c40-\u1c49\u1c50-\u1c59\u2070\u2074-\u2079\u2080-\u2089\u2150-\u2182\u2185-\u2189\u2460-\u249b\u24ea-\u24ff\u2776-\u2793\u2cfd\u3007\u3021-\u3029\u3038-\u303a\u3192-\u3195\u3220-\u3229\u3248-\u324f\u3251-\u325f\u3280-\u3289\u32b1-\u32cb\u3358-\u3370\u3378\u3379\u339f-\u33a6\u33a8\u33af\u33e0-\u33fe\ua620-\ua629\ua6e6-\ua6ef\ua830-\ua835\ua8d0-\ua8d9\ua900-\ua909\ua9d0-\ua9d9\ua9f0-\ua9f9\uaa50-\uaa59\uabf0-\uabf9\uff10-\uff19]|\ud800[\udd07-\udd33\udd40-\udd78\udd8a\udd8b\udee1-\udefb\udf20-\udf23\udf41\udf4a\udfd1-\udfd5]|\ud801[\udca0-\udca9]|\ud802[\udc58-\udc5f\udc79-\udc7f\udca7-\udcaf\udcfb-\udcff\udd16-\udd1b\uddbc\uddbd\uddc0-\uddff\ude40-\ude48\ude7d\ude7e\ude9d-\ude9f\udeeb-\udeef\udf58-\udf5f\udf78-\udf7f\udfa9-\udfaf]|\ud803[\udcfa-\udcff\udd30-\udd49\ude60-\ude7e\udf1d-\udf26\udf51-\udf54\udfc5-\udfcb]|\ud804[\udc52-\udc6f\udcf0-\udcf9\udd36-\udd3f\uddd0-\uddd9\udde1-\uddf4\udef0-\udef9]|\ud805[\udc50-\udc59\udcd0-\udcd9\ude50-\ude59\udec0-\udee3\udf30-\udf3b]|\ud806[\udce0-\udcf2\udd50-\udd59\udff0-\udff9]|\ud807[\udc50-\udc6c\udd50-\udd59\udda0-\udda9\udde0-\udde9\udf50-\udf59\udfc0-\udfd4]|\ud809[\udc00-\udc6e]|\ud818[\udd30-\udd39]|\ud81a[\ude60-\ude69\udec0-\udec9\udf50-\udf61]|\ud81b[\udd70-\udd79\ude80-\ude96\udff4-\udff6]|\ud833[\udcf0-\udcf9]|\ud834[\udec0-\udef3\udf60-\udf78]|\ud835[\udfce-\udfff]|\ud838[\udd40-\udd49\udef0-\udef9]|\ud839[\udcf0-\udcf9\uddf1-\uddfa]|\ud83a[\udcc7-\udccf\udd50-\udd59]|\ud83b[\udc71-\udcab\udcad-\udcaf\udcb1-\udd2d\udd2f-\udd3d]|\ud83c[\udd00-\udd0c]|\ud83d[\udcaf\udd1f]|\ud83e[\udff0-\udff9]/;
+  // [HH AH0 L OW1] is sounds (RES_TEXT). One alone, "[ER2]", only after "=" or with nothing else there
+  var SOUND = "(?:(?:A[AEHOWY]|E[HRY]|I[HY]|O[WY]|U[HW])[0-2]?|[CDHJSTZ]H|NG|[BDFGKLMNPRSTVWYZ])";
+  var SOUNDS = RegExp("\\x5b(=\\s*)?(" + SOUND + "(?:\\s+" + SOUND + ")*)\\s*\\x5d", "gi");
+  function str(t) { return String(t === undefined || t === null ? "" : t); }
+  function among(list, w) { return (" " + list + " ").indexOf(" " + w + " ") >= 0; }
+  // the same text, as long, without the figures of sounds
+  function bare(t) {
+    var alone = !/\S/.test(t.replace(SOUNDS, ""));
+    return t.replace(SOUNDS, function (m, said, a) { return said || alone || /\s/.test(a) ? m.replace(/\d/g, "x") : m; });
+  }
+  R.floorLine = "A line with figures: read it on the screen.";
+  R.figure = function (text) { return FIG.test(bare(str(text))); };
+
+  // short words that may end a sentence; long ones that are short forms too (one the voice does not know, "susp", ends
+  // none); words that lean on the next
+  var SMALL = "it is up out day one two six ten cup him her his hot dry wet you me we he she all now old air bag bed box boy cut die dog eat egg end eye far few ill jar job kid leg lid low man men new off oil pan pot red run sea see set sit sun tea too top try use way who why yes";
+  var SHORT = "appl auto cent char chem diff exec info intro math mini multi norm oral path post prob quant sera sign solv spec stat tabs temp term";
+  var LEAN = "a an the of to than for with without not no nor or and but plus by in on at from into onto over under above below about around approx approximately least most more less max min maximum minimum exceed per every each give take add only just is are be if when until then between within after before as its your their these dr mr mrs vs some any";
+  var OPEN = "[\\x22\x27\u201c\\x28\\x5b*_]*", CLOSE = "[\\x22\x27\u201d\u2019\\x29\\x5d\\x7d*_]*", MARK = "^\\s*(?:[-*+\u2022]|#+)\\s+";
+  var SHUT = RegExp(CLOSE + "$");
+  var CAPITAL = RegExp("^" + OPEN + "[A-Z]"), ITEM = RegExp(MARK + OPEN + "[A-Za-z]");
+  var STOP = RegExp("(?:^|[-\\s\\x22\x27\u201c\\x28\\x5b*_])([A-Za-z]+)" + CLOSE + "\\.$");
+  var CRY = RegExp("[A-Za-z]" + CLOSE + "[!?]+$");
+  function word(w) {
+    var x = R.lexicon().index, s = w.replace(/(?:es|ed|s|ing|ly)$/, "");
+    return w.length < 4 ? among(SMALL, w) : !among(SHORT + " " + LEAN, w) && !among(SHORT, s) && (w in x || s.length > 3 && s in x);
+  }
+  // the white space from a to z of t: does a sentence end there?
+  function sure(t, a, z) {
+    var b = t.slice(Math.max(0, a - 80), a).replace(SHUT, ""), after = t.slice(z, z + 40), gap = t.slice(a, z), far = /\n\s*\n/.test(gap);
+    var item = /\n/.test(gap) && ITEM.test(after), capital = CAPITAL.test(after), m = STOP.exec(b);
+    if ((item || capital) && (m ? word(m[1].toLowerCase()) : CRY.test(b))) return true;
+    if (!item && !(capital && far)) return false;
+    m = /([A-Za-z]+)\.?$/.exec(b);
+    if (!/[\w\u00c0-\u024f.!?%]$/.test(b) || /\.\.$/.test(b) || m && among(LEAN, m[1].toLowerCase())) return false;
+    return far || RegExp(MARK).test(t.slice(t.lastIndexOf("\n", a - 1) + 1, a));
+  }
+  var PAIR = { "\x28": "\x29", "\x5b": "\x5d", "\x7b": "\x7d", "\u201c": "\u201d", "\x22": "\x22", "**": "**" };
+  // where t may be cut: never in code, between stars or in a pair (one never closed runs to the end)
+  function cuts(t) {
+    var re = /\x60{3}[\s\S]*?(?:\x60{3}|$)|\x60[^\x60\n]+\x60|\*\*|\*[^\s*][^*\n]*\*|[\x28\x29\x5b\x5d\x7b\x7d\u201c\u201d\x22]|\s+/g, open = [], out = [], m, k, i;
+    while ((m = re.exec(t))) {
+      k = m[0]; i = open.lastIndexOf(k);
+      if (i >= 0) open.splice(i, 1);
+      else if (PAIR[k]) open.push(PAIR[k]);
+      else if (/^\s/.test(k) && !open.length && sure(t, m.index, re.lastIndex)) out.push(re.lastIndex);
+    }
+    return out.concat(t.length);
+  }
+  R.floor = function (list, apart) {
+    var ts = list.map(str), all = ts.join(""), b = bare(all), units = [], from = 0, at = 0, k = 0, run = false;
+    if (!FIG.test(b)) return ts.map(function (t) { return { say: R.sentences(t), held: 0, first: "", clear: t }; });
+    cuts(all).forEach(function (z) {
+      var h = FIG.test(b.slice(from, z)), u = units[units.length - 1];
+      if (u && !u.held && !h) u.z = z; else units.push({ z: z, held: h, first: all.slice(from, z).replace(/\s+/g, " ").trim() });
+      from = z;
+    });
+    return ts.map(function (t) {
+      var x = { say: [], held: 0, first: "", clear: "" }, end = at + t.length, z, s, l;
+      run = run && !apart;
+      while (at < end) {
+        z = Math.min(end, units[k].z); s = all.slice(at, z);
+        if (!units[k].held) {
+          x.clear += s; l = R.sentences(s);
+          if (l.some(function (y) { return R.readText(y).length; })) { x.say = x.say.concat(l); run = false; }
+        } else if (!run && /\S/.test(s)) { run = true; x.held++; x.say.push(R.floorLine); x.first = x.first || units[k].first; }
+        at = z; if (at === units[k].z) k++;
+      }
+      return x;
+    });
+  };
+  // what a person is told: n fixed sentences, and what R.unread finds in the rest
+  function told(n, first, clear) {
+    var u = R.unread(clear), f = "\u201c" + (first.length > 60 ? first.slice(0, 60) + "\u2026" : first) + "\u201d";
+    return !n ? u : { count: n + u.count, first: first, all: false, figures: n, say: (n === 1 ? "Not read aloud, because of the figures in it: " + f + ". Read it on the screen." :
+      n + " parts were not read aloud, because of the figures in them (the first: " + f + "). Read them on the screen.") + (u.say ? " " + u.say : "") };
+  }
+  R.leftOut = function (what) {
+    var n = 0, first = "", clear = [];
+    [].concat(what).forEach(function (w) {
+      var x = w && typeof w === "object" ? w.floor || { held: 0, first: "", clear: str(w.text) } : R.floor([w])[0];
+      n += x.held; first = first || x.first; clear.push(x.clear);
+    });
+    return told(n, first, clear.join("\n\n"));
+  };
+  function solid(s) { return str(s).replace(/\s+/g, ""); }
+  R.floorNext = function (run, u) {
+    var q = u.near, l = q && q.list, x, say, n, left;
+    if (l && q.at in l && solid(l[q.at]).indexOf(solid(u.text)) >= 0) {
+      if (run.near !== l) { run.near = l; run.floors = R.floor(l, true); }
+      x = run.floors[q.at];
+    } else x = R.floor([u.text])[0];
+    say = x.say.slice(); n = x.held; left = R.unread(x.clear);
+    // a run of figures that the request before ended with goes on: it was told
+    if (n && run.on && say[0] === R.floorLine) { say.shift(); n--; }
+    if (say.length) run.on = say[say.length - 1] === R.floorLine;
+    run.held = (run.held || 0) + n; run.first = run.first || x.first;
+    run.clear = (run.clear || "") + (left.count ? x.clear + "\n\n" : "");
+    return { say: say, note: told(run.held, run.first, run.clear).say, all: left.all && !x.held };
+  };
+  });
+})();
+// ===========================================================================
+// MODULE: RES_FLOOR - END
+
 // MODULE: RES_REPLY - START
 // Depends: RES_CORE, RES_SPELL
 // Exports: NONE
@@ -7445,12 +7563,12 @@ Lantern.drawShapes = (function () {
 // ===========================================================================
 // MODULE: RES_CAST - END
 // MODULE: RES_SPEAK - START
-// Depends: RES_TEXT, RES_CUES, RES_CAST, RES_SOURCE
+// Depends: RES_TEXT, RES_FLOOR, RES_CUES, RES_CAST, RES_SOURCE
 // Exports: Lantern.resonance.speak(text, options) -> clip, Lantern.resonance.captions(srt, options) -> clip, Lantern.resonance.script(text, options) -> [clip], Lantern.resonance.wav(samples, rate)
 // Boundary: captions takes a text or [{start, end, text}] and its clip has late [{text, start, over}], bad and badFirst; Lantern.resonance.who(line) -> {who, text}, who "" when no name is there
 // ===========================================================================
 // Text to sound. Options: voice, speed (1; .4 to 1.8), pitch (1), feeling (1), hz (24000).
-// clip = {samples, rate, seconds, words: [{word, start, end}], sounds: [{p, word, start, end}], wav()}
+// clip = {samples, rate, seconds, words: [{word, start, end}], sounds: [{p, word, start, end}], wav(), floor (RES_FLOOR)}
 (function () {
   var L = window.Lantern;
   if (!L || !L.resonance) return;
@@ -7458,47 +7576,32 @@ Lantern.drawShapes = (function () {
     R.wav = function (s, rate) {
         var n = s.length, b = new Uint8Array(44 + 2 * n), v = new DataView(b.buffer), put = function (o, t) { for (var i = 0; i < 4; i++)
             b[o + i] = t.charCodeAt(i); };
-        put(0, 'RIFF');
-        v.setUint32(4, 36 + 2 * n, true);
-        put(8, 'WAVE');
-        put(12, 'fmt ');
-        v.setUint32(16, 16, true);
-        v.setUint16(20, 1, true);
-        v.setUint16(22, 1, true);
-        v.setUint32(24, rate, true);
-        v.setUint32(28, rate * 2, true);
-        v.setUint16(32, 2, true);
-        v.setUint16(34, 16, true);
-        put(36, 'data');
-        v.setUint32(40, 2 * n, true);
-        for (var i = 0; i < n; i++)
-            v.setInt16(44 + 2 * i, Math.max(-1, Math.min(1, s[i])) * 32767, true);
+        put(0, 'RIFF'); put(8, 'WAVE'); put(12, 'fmt '); put(36, 'data');
+        [[4, 36 + 2 * n], [16, 16], [24, rate], [28, rate * 2], [40, 2 * n]].forEach(function (x) { v.setUint32(x[0], x[1], true); });
+        [[20, 1], [22, 1], [32, 2], [34, 16]].forEach(function (x) { v.setUint16(x[0], x[1], true); });
+        for (var i = 0; i < n; i++) v.setInt16(44 + 2 * i, Math.max(-1, Math.min(1, s[i])) * 32767, true);
         return b;
     };
     var make = function (samples, rate, sounds) {
-        var words = [];
-        var last = null;
+        var words = [], last = null;
         sounds.forEach(function (e) { if (e.word && last && last.word === e.word && last.run === e.run)
             last.end = e.end;
-        else if (e.word)
-            words.push(last = { word: e.word, start: e.start, end: e.end, run: e.run }); });
+        else if (e.word) words.push(last = { word: e.word, start: e.start, end: e.end, run: e.run }); });
         return { samples: samples, rate: rate, seconds: samples.length / rate, words: words.map(function (w) { return ({ word: w.word, start: w.start, end: w.end }); }), sounds: sounds.map(function (e) { return ({ p: e.p, word: e.word, start: e.start, end: e.end }); }), wav: function () { return R.wav(samples, rate); } };
     };
     var num = function (v, d, l, h) { return isFinite(v) && v !== null && v !== '' ? Math.max(l, Math.min(h, +v)) : d; };
     function one(text, o) {
-        var phones = R.readText(text);
-        if (!phones.length)
-            return null;
+        // the last gate: whatever way a text came, no figure goes past here
+        var phones = R.readText(R.figure(text) ? R.floorLine : text);
+        if (!phones.length) return null;
         var who = R.voice(o.voice);
         who.pitch *= num(o.pitch, 1, .4, 2.5);
         who.expression = Math.min(1.6, who.expression * num(o.feeling, 1, 0, 3));
         // the score counts from .55: slower than that is a slower person
         var pace = num(o.speed, 1, .4, 1.8);
-        if (pace < .55)
-            who.speed *= pace / .55;
+        if (pace < .55) who.speed *= pace / .55;
         var run = 0;
-        phones.forEach(function (x) { if (!x.word)
-            run++; x.run = run; });
+        phones.forEach(function (x) { if (!x.word) run++; x.run = run; });
         var s = R.synthesize(phones, { person: who, rate: Math.max(.55, pace), hz: num(o.hz, 24000, 8000, 48000) });
         return { samples: s.samples, rate: s.rate, sounds: s.events.filter(function (e) { return e.type !== 'gap'; }).map(function (e) { return ({ p: e.p, word: e.word, start: e.start, end: e.end, run: phones[e.i].run }); }) };
     }
@@ -7511,16 +7614,16 @@ Lantern.drawShapes = (function () {
             out[o + i] += s[i]; x.clip.sounds.forEach(function (e) { return sounds.push({ p: e.p, word: e.word, start: e.start + x.at, end: e.end + x.at, run: k * 1e5 + e.run }); }); });
         return make(out, rate, sounds);
     }
-    R.speak = function (text, options) {
-        var o = options || {}, rate = num(o.hz, 24000, 8000, 48000);
-        var at = 0;
-        var list = [];
-        R.sentences(text).forEach(function (s) { var c = one(s, o); if (c) {
-            list.push({ at: at, clip: c });
-            at += c.samples.length / rate + .16;
-        } });
-        return join(list, rate);
-    };
+    function said(x, o) {
+        var rate = num(o.hz, 24000, 8000, 48000), at = 0, list = [];
+        x.say.forEach(function (s) { var c = one(s, o); if (c) { list.push({ at: at, clip: c }); at += c.samples.length / rate + .16; } });
+        return floored(join(list, rate), [x]);
+    }
+    function floored(clip, xs) {
+        clip.floor = xs.reduce(function (a, x) { return { held: a.held + x.held, first: a.first || x.first, clear: a.clear + x.clear }; }, { held: 0, first: '', clear: '' });
+        return clip;
+    }
+    R.speak = function (text, options) { return said(R.floor([text])[0], options || {}); };
     // Subtitles (RES_CUES reads them) to a voice track with every line at its own time. A line that is too long for its
     // slot is spoken faster, up to 1.6 times, and whole. clip.late lists the lines that still ran over; clip.bad counts
     // the cues whose times could not be read, clip.badFirst has the words of the first.
@@ -7528,41 +7631,35 @@ Lantern.drawShapes = (function () {
     function stamp(s) { var two = function (n) { return (n < 10 ? '0' : '') + n; }; s = Math.floor(s); return two(Math.floor(s / 3600)) + ':' + two(Math.floor(s / 60) % 60) + ':' + two(s % 60); }
     function fits(end, start, rate) {
         var h = Math.floor(MOST / rate / 3600);
-        if (end * rate > MOST)
-            throw Error('The subtitle at ' + stamp(start) + ' is too far on: a voice track here can be ' + h + (h === 1 ? ' hour' : ' hours') + ' long at most.');
+        if (end * rate > MOST) throw Error('The subtitle at ' + stamp(start) + ' is too far on: a voice track here can be ' + h + (h === 1 ? ' hour' : ' hours') + ' long at most.');
     }
     var has = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
     R.captions = function (text, options) {
-        var o = options || {}, rate = num(o.hz, 24000, 8000, 48000), cues = R.cues(text), list = [], late = [];
-        var free = 0;
+        var o = options || {}, rate = num(o.hz, 24000, 8000, 48000), cues = R.cues(text), list = [], late = [], free = 0;
         cues.list.forEach(function (c) { fits(c.start, c.start, rate); });
-        cues.list.forEach(function (c) {
-            // two people in one cue, each line with a dash before it: the dash is not a minus
-            var t = (/^[-\u2013\u2014] /.test(c.text) ? c.text.replace(/^[-\u2013\u2014] /gm, '') : c.text).replace(/\s*\n\s*/g, ' '), a = c.start, z = c.end, q = Object.assign({}, o), w = o.cast ? R.who(t) : null;
+        // all cues are one text: a sentence may run from one into the next
+        var all = cues.list.map(function (c) {
+            // two people in one cue, a dash before each line: it is no minus
+            var t = (/^[-\u2013\u2014] /.test(c.text) ? c.text.replace(/^[-\u2013\u2014] /gm, '') : c.text).replace(/\s*\n\s*/g, ' '), q = Object.assign({}, o), w = o.cast ? R.who(t) : null;
             if (w && w.who && has(o.cast, w.who) && o.cast[w.who] != null) {
-                q.voice = o.cast[w.who];
-                t = w.text;
+                q.voice = o.cast[w.who]; t = spoken(w, t);
             }
-            var k = one(t, q);
-            if (!k)
-                return;
+            return { q: q, text: t };
+        });
+        var xs = R.floor(all.map(function (y) { return y.text + '\n'; }));
+        cues.list.forEach(function (c, i) {
+            var q = all[i].q, x = xs[i], t = all[i].text, a = c.start, z = c.end, words = x.clear === t + '\n' ? t : x.say.join('\n'), k = one(words, q);
+            if (!k) return;
             // an end that is not after its start is no slot: the line is said at the ordinary speed
             var slot = z > a ? z - a : Infinity, long = k.samples.length / rate;
-            if (long > slot) {
-                q.speed = num(o.speed, 1, .4, 1.8) * Math.min(1.6, long / slot * 1.04);
-                k = one(t, q);
-            }
-            a = Math.max(a, free);
-            free = a + k.samples.length / rate;
+            if (long > slot) { q.speed = num(o.speed, 1, .4, 1.8) * Math.min(1.6, long / slot * 1.04); k = one(words, q); }
+            a = Math.max(a, free); free = a + k.samples.length / rate;
             fits(free, c.start, rate);
             list.push({ at: a, clip: k });
-            if (slot < Infinity && free > z + .12)
-                late.push({ text: t, start: c.start, over: free - z });
+            if (slot < Infinity && free > z + .12) late.push({ text: t, start: c.start, over: free - z });
         });
-        var r = join(list, rate);
-        r.late = late;
-        r.bad = cues.bad;
-        r.badFirst = cues.badFirst;
+        var r = floored(join(list, rate), xs);
+        r.late = late; r.bad = cues.bad; r.badFirst = cues.badFirst;
         return r;
     };
     // Who speaks: "MAYA: Look out!", "Dr. O'Neil: Sit.", "MAYA (whispering): Come." A name begins with a letter and has at
@@ -7572,34 +7669,33 @@ Lantern.drawShapes = (function () {
     var WORD = RegExp('[' + LETTER + '\\d]');
     R.who = function (line) {
         var l = String(line == null ? '' : line).replace(/[\r\n]+$/, ''), m = NAME.exec(l);
-        if (!m || !m[2] && /\d$/.test(m[1]) && /^\d/.test(m[3]))
-            return { who: '', text: l };
+        if (!m || !m[2] && /\d$/.test(m[1]) && /^\d/.test(m[3])) return { who: '', text: l };
         return { who: m[1], text: m[3].trim() };
     };
+    // A line without its name. One with a figure ("Under 5 kg: one tablet") may be no name: it stays.
+    function spoken(m, line) { return R.figure(line) && !R.figure(m.text) ? line : m.text; }
     // A script, one clip a line. options.cast = {MAYA: 'Bright', GUARD: 412}; anyone not in it is given a voice of their own.
     R.script = function (text, options) {
-        var o = options || {}, cast = Object.create(null), out = [];
-        Object.keys(o.cast || {}).forEach(function (k) { if (o.cast[k] != null)
-            cast[k] = o.cast[k]; });
+        var o = options || {}, cast = Object.create(null), lines = [];
+        Object.keys(o.cast || {}).forEach(function (k) { if (o.cast[k] != null) cast[k] = o.cast[k]; });
         String(text == null ? '' : text).split(/[\r\n]+/).forEach(function (l) {
-            var m = R.who(l), who = m.who, t = m.text;
-            if (!WORD.test(t))
-                return;
+            var m = R.who(l);
+            if (WORD.test(m.text) || R.figure(m.text)) lines.push({ who: m.who, text: m.text, all: spoken(m, l) });
+        });
+        // a line with a name begins anew; one with none runs on from the line before
+        var xs = R.floor(lines.map(function (m, i) { return m.all + (lines[i + 1] && lines[i + 1].who ? '\n\n' : '\n'); }), true);
+        return lines.map(function (m, i) {
+            var who = m.who;
             if (!(who in cast)) {
-                var h = 7, i, taken = Object.keys(cast).map(function (k) { return String(cast[k]); });
-                for (i = 0; i < who.length; i++)
-                    h = (h * 31 + who.charCodeAt(i)) % 9973;
-                while (taken.indexOf(String(h)) >= 0)
-                    h = (h + 1) % 9973;
+                var h = 7, j, taken = Object.keys(cast).map(function (k) { return String(cast[k]); });
+                for (j = 0; j < who.length; j++) h = (h * 31 + who.charCodeAt(j)) % 9973;
+                while (taken.indexOf(String(h)) >= 0) h = (h + 1) % 9973;
                 cast[who] = who ? h : o.voice;
             }
-            var c = R.speak(t, Object.assign({}, o, { voice: cast[who] }));
-            c.who = who;
-            c.text = t;
-            c.voice = cast[who];
-            out.push(c);
+            var c = said(xs[i], Object.assign({}, o, { voice: cast[who] }));
+            c.who = who; c.text = m.text; c.voice = cast[who];
+            return c;
         });
-        return out;
     };
   });
 })();
@@ -8292,7 +8388,7 @@ Lantern.drawShapes = (function () {
 // ===========================================================================
 // MODULE: RES_HEAR - END
 // MODULE: RES_PLAY - START
-// Depends: RES_SPEAK
+// Depends: RES_SPEAK, RES_FLOOR
 // Exports: Lantern.resonance.play(text or clip, options) -> {done, stop(), pause(), resume()}
 // ===========================================================================
 // Speak out loud in a browser, sentence by sentence, so a long page starts at once.
@@ -8300,6 +8396,7 @@ Lantern.drawShapes = (function () {
 // The handle also carries error. done never rejects: true when all was read; false when it was stopped (error null) or
 // when something could not be read (error an Error that names it). A sentence that fails is passed over and the rest is read. A sentence over
 // 300 characters (a parts list with no full stop) is made and heard in parts; onsentence tells it once, whole.
+// No figure is spoken (RES_FLOOR, before a text is cut; without it no text is): a text in a list that holds one is the fixed sentence.
 // Sound that does not start, or stops half way, is given up: when for 5 seconds the sound card does not run or its clock
 // stands still, a pause not counted, done is false and error says so. Then the next wait is 1 second, until something is heard.
 (function () {
@@ -8396,7 +8493,7 @@ Lantern.drawShapes = (function () {
             return self;
         }
         try {
-            (typeof what === 'string' ? R.sentences(what) : Array.isArray(what) ? what : [what]).forEach(function (t, k) { parts(k, t, list); });
+            (typeof what === 'string' ? R.floor([what])[0].say : Array.isArray(what) ? what : [what]).forEach(function (t, k) { parts(k, typeof t === 'string' && R.figure(t) ? R.floorLine : t, list); });
         }
         catch (e) {
             failed(what, e);
@@ -8479,19 +8576,22 @@ Lantern.drawShapes = (function () {
 // MODULE: RES_MIC - START
 // Depends: RES_PLAY
 // Exports: Lantern.resonance.record(options) -> {done: Promise -> {samples, rate}, stop(), cancel()}
-// Boundary: record's done has spoke and cut too. Also on Lantern.resonance: attend(options, hear) -> {done: what hear(samples, rate) gave, and spoke, cut, cancelled, clip; stop(), cancel()}.
-//   lent({synth, Utter, voice}, sentences, options, finish(whole, error)) -> {stop(), pause(), resume()}. voiceFor(voices, language) -> one or null.
+// Boundary: record's done has spoke and cut too; its handle has open: the browser gave the microphone and it is joined. Also Lantern.resonance.attend(options, hear) -> {done: what hear(samples, rate) gave, and spoke, cut, cancelled, clip; stop(), cancel()}.
 // ===========================================================================
-// What the device lends: its microphone, and its own voice.
+// What the device lends: its microphone.
 // Listen until the person stops talking. options.quiet: seconds of silence that end it (.9), longest: seconds from the
 // first word (20; cut is true when it ended there), wait: seconds to wait for the first word (8), onlevel(0..1),
 // hold (true: only stop() ends it, or longest). done rejects with words for a person, the browser's own name for the
-// error kept. However it ends, the microphone is let go.
+// error kept. However it ends, the microphone is let go: a microphone that gives no block of sound for 5 looks of a
+// second too, whatever the options, and then done rejects with the reason.
 (function () {
   var L = window.Lantern;
   if (!L || !L.resonance) return;
   L.resonance.part("RES_MIC", function (R) {
+    var DEAD = 'The microphone was turned off: no sound came from it on this device. Look at this device\u2019s sound, then try again.';
     function told(e) {
+        if (e && e.message === DEAD)
+            return e;
         var n = String(e && e.name || ''), x = Error(/NotFound/.test(n) ? 'No microphone was found on this device.' :
             /NotAllowed|Security|Permission/.test(n) ? 'The microphone was not allowed. Allow it in the browser\u2019s address bar, then try again.' :
             /NotReadable|TrackStart|Abort/.test(n) ? 'The microphone could not be started. Another program may be using it.' :
@@ -8501,14 +8601,16 @@ Lantern.drawShapes = (function () {
     }
     function free(stream) { stream.getTracks().forEach(function (k) { try { k.stop(); } catch (e) { /* it is off already */ } }); }
     R.record = function (options) {
-        var o = options || {}, nav = typeof navigator !== 'undefined' ? navigator : {}, self = {}, end = null;
-        function hear(stream) { return new Promise(function (resolve) {
+        var o = options || {}, nav = typeof navigator !== 'undefined' ? navigator : {}, self = { open: false }, end = null;
+        function hear(stream) { return new Promise(function (resolve, reject) {
                 var c = R.audio(), src = c.createMediaStreamSource(stream), n = 2048, box = c.createScriptProcessor(n, 1, 1), parts = [], rate = c.sampleRate;
                 var floor = .004, began = 0, still = 0, t = 0, over = false, longest = o.longest || 20, wait = o.hold ? Math.max(longest, o.wait || 0) : o.wait || 8;
-                var close = function (keep, cut) {
+                var eye = null, came = false, none = 0;
+                var close = function (keep, cut, dead) {
                     if (over)
                         return;
                     over = true;
+                    clearTimeout(eye);
                     free(stream);
                     box.onaudioprocess = null;
                     try {
@@ -8516,10 +8618,21 @@ Lantern.drawShapes = (function () {
                         box.disconnect();
                     }
                     catch (e) { /* it was not joined yet */ }
+                    if (dead)
+                        return reject(Error(DEAD));
                     var a = new Float32Array(keep ? parts.length * n : 0);
                     if (keep)
                         parts.forEach(function (p, i) { a.set(p, i * n); });
                     resolve({ samples: a, rate: rate, spoke: !!began, cut: !!cut });
+                };
+                // Once a second: did sound come? Counted by looks, so a machine that slept is not taken for silent.
+                var look = function () {
+                    none = came ? 0 : none + 1;
+                    came = false;
+                    if (none >= 5)
+                        close(false, false, true);
+                    else
+                        eye = setTimeout(look, 1000);
                 };
                 end = close;
                 if (self.wants !== undefined)
@@ -8527,6 +8640,7 @@ Lantern.drawShapes = (function () {
                 // unplugged while it listens: what was heard is kept
                 stream.getTracks().forEach(function (k) { k.onended = function () { close(true); }; });
                 box.onaudioprocess = function (e) {
+                    came = true;
                     var x = e.inputBuffer.getChannelData(0), s = 0, d = n / rate;
                     for (var i = 0; i < n; i++)
                         s += x[i] * x[i];
@@ -8555,6 +8669,8 @@ Lantern.drawShapes = (function () {
                 };
                 src.connect(box);
                 box.connect(c.destination);
+                self.open = true;
+                eye = setTimeout(look, 1000);
             }); }
         self.done = new Promise(function (ok) {
             if (!nav.mediaDevices || !nav.mediaDevices.getUserMedia)
@@ -8576,14 +8692,15 @@ Lantern.drawShapes = (function () {
             self.wants = false; };
         return self;
     };
-    // record, then have it worked out. Cancelled, it is over at once, and what was heard is not given.
+    // record, then have it worked out. Cancelled, it is over at once, and what was heard is not given. Stopped while the
+    // browser still asks, it is over at once too, as when nothing was said; a microphone given later is let go.
     R.attend = function (o, hear) {
         var h = {}, over = false, end, fail, rec = R.record(o);
         function none(cancelled) { return { text: '', words: [], sounds: '', note: '', spoke: false, cut: false, cancelled: cancelled }; }
         function finish(r) { if (!over) { over = true; end(r); } }
         function broke(e) { if (!over) { over = true; fail(e); } }
         h.done = new Promise(function (ok, no) { end = ok; fail = no; });
-        h.stop = rec.stop;
+        h.stop = function () { if (over) return; if (!rec.open) finish(none(false)); rec.stop(); };
         h.cancel = function () { if (over) return; finish(none(true)); rec.cancel(); };
         rec.done.then(function (a) {
             if (over) return;
@@ -8594,6 +8711,24 @@ Lantern.drawShapes = (function () {
         }, broke);
         return h;
     };
+  });
+})();
+// ===========================================================================
+// MODULE: RES_MIC - END
+
+// MODULE: RES_LENT - START
+// Depends: RES_CORE
+// Exports: NONE
+// Boundary: Lantern.resonance.lent({synth, Utter, voice}, sentences, options, finish(whole, error)) -> {stop(), pause(), resume()}: sentences read by a voice of the device, one after another, given up when it never begins. voiceFor(voices, language) -> one or null.
+// ===========================================================================
+// The device's own voice, lent. It may take the words and never begin (a voice of the network, with no network): no sign
+// of life for 8 looks of a second, a pause not counted, and it is told to stop and the reason given.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.resonance) return;
+  L.resonance.part("RES_LENT", function (R) {
+    // dumb: a sentence ended and no start was told. This device tells none, so nothing can be read from its silence
+    var LOOKS = 8, dumb = false;
     // "es" is the language of "es-ES" and of "es_ES"
     R.voiceFor = function (voices, lang) {
         var k = String(lang).toLowerCase().replace('_', '-');
@@ -8602,33 +8737,49 @@ Lantern.drawShapes = (function () {
     };
     // sentences read by a voice of the device, one after another
     R.lent = function (d, list, o, finish) {
-        var i = 0, off = false, held = false, bad = null, u;
-        function end(whole, e) { if (off) return; off = true; finish(whole, e); }
+        var i = 0, off = false, held = false, bad = null, u, eye = null, still = 0, heard = false;
+        function end(whole, e) { if (off) return; off = true; clearTimeout(eye); finish(whole, e); }
+        function look() {
+            if (!held && ++still >= LOOKS) {
+                off = true;
+                try { d.synth.cancel(); } catch (e) { /* it is given up all the same */ }
+                finish(false, Error(heard ? 'This device\u2019s voice did not begin again: the rest was not read aloud.' :
+                    'This device\u2019s voice did not begin: nothing was read aloud. Tap again, or choose one of Lantern\u2019s voices in the Voice tile.'));
+                return;
+            }
+            eye = setTimeout(look, 1000);
+        }
         function next() {
             if (off) return;
             if (i >= list.length) { end(!bad, bad); return; }
-            var at = i++, over = false;
+            var at = i++, over = false, began = false, alive = false;
+            function lives() { if (over || off) return; alive = heard = true; clearTimeout(eye); }
             u = new d.Utter(list[at]); u.voice = d.voice; u.lang = d.voice.lang; u.rate = o.speed || 1; u.pitch = o.pitch || 1;
             if (o.volume !== undefined && o.volume !== null) u.volume = o.volume;
-            u.onend = function () { if (!over) { over = true; next(); } };
+            u.onstart = function () { began = true; lives(); };
+            u.onboundary = lives;
+            u.onend = function () { if (over) return; lives(); over = true; if (!off && !began) dumb = true; next(); };
             u.onerror = function (e) {
                 if (over) return;
                 over = true;
+                if (!off) clearTimeout(eye);
                 // stopped by something else on the page: not a failure, and not a reason to go on
                 if (/^(?:interrupted|canceled)$/.test(e && e.error || '')) { end(false); return; }
                 bad = bad || Error('This device\u2019s voice could not read: \u201c' + list[at].slice(0, 80) + '\u201d.');
                 next();
             };
             if (o.onsentence) try { o.onsentence(at, list[at]); } catch (e) { /* the caller's own failed: the voice goes on */ }
-            if (!off) d.synth.speak(u);
+            if (off) return;
+            d.synth.speak(u);
+            if (!off && !over && !alive && !dumb) { still = 0; eye = setTimeout(look, 1000); }
         }
         next();
-        return { stop: function () { if (off) return; off = true; d.synth.cancel(); if (held) d.synth.resume(); }, pause: function () { if (!off) { held = true; d.synth.pause(); } }, resume: function () { held = false; d.synth.resume(); } };
+        return { stop: function () { if (off) return; off = true; clearTimeout(eye); d.synth.cancel(); if (held) d.synth.resume(); }, pause: function () { if (!off) { held = true; d.synth.pause(); } }, resume: function () { held = false; still = 0; d.synth.resume(); } };
     };
   });
 })();
 // ===========================================================================
-// MODULE: RES_MIC - END
+// MODULE: RES_LENT - END
 // MODULE: RES_HELPER - START
 // Depends: RES_HEAR, RES_SPEAK
 // Exports: Lantern.resonance.helper() -> {hear(...) -> Promise, speak(...) -> Promise, close()}
@@ -8836,7 +8987,8 @@ R.dataEar =
     return en ? "device:" + en.name : "Warden";
   }
   function none() { return { count: 0, first: "", say: "", all: false }; }
-  function unread(t) { var u; try { u = wake()[Array.isArray(t) ? "unreadClips" : "unread"](t); } catch (e) { /* what cannot be counted is not claimed */ } return u || none(); }
+  // what is not said: by a device's voice v, or by Lantern's, which says no figure
+  function unread(t, v) { var u; try { u = wake()[v ? "unread" : "leftOut"](t); } catch (e) { /* not counted, not claimed */ } return u || none(); }
   function stop() { var n = now; now = null; if (n) n.stop(); }
   function quiet() { [].concat(L.voice.hush || []).forEach(function (f) { try { f(); } catch (e) { /* Lantern speaks all the same */ } }); stop(); }
   function reason(e, before) { var m = String(e && e.message || e); return /^Unknown sound/.test(m) ? e : Error(before + (/ is not a function/.test(m) ? "a part of Lantern\u2019s voice is missing." : m)); }
@@ -8855,7 +9007,7 @@ R.dataEar =
   function failed(u, error) { return speech(u, function (finish) { finish(false, error); }); }
   function copy(o) { var q = {}, k; for (k in o || {}) q[k] = o[k]; return q; }
   function byEngine(u, what, o, id) {
-    if (!card()) return failed(u, Error(silent() || "This browser speaks only with this device\u2019s own voices: choose one."));
+    if (!card()) return failed(null, Error(silent() || "This browser speaks only with this device\u2019s own voices: choose one."));
     return speech(u, function (finish) {
       var q = copy(o), p; q.voice = id; p = wake().play(what, q);
       p.done.then(function (whole) { finish(whole, p.error); }, function (e) { finish(false, reason(e, WHY)); });
@@ -8873,21 +9025,18 @@ R.dataEar =
       if (!v) return failed(null, Error("Lantern\u2019s voice reads English only: this was not read."));
     } else if (!v && !given && !card()) v = wake().voiceFor(device(), "en") || device()[0];
     if (v && tongue(v.lang) !== "en") return byDevice(null, R.pieces ? R.pieces(t) : [t], o, v);
-    u = unread(t);
+    u = unread(t, v);
     if (u.all) return failed(u, Error("Nothing of this could be read aloud."));
     if (!v) return byEngine(u, t, o, id);
     try { list = wake().sentences(t); } catch (e) { list = [t]; }
     return byDevice(u, list, o, v);
   }
-  // clips made already, one after another
-  function play(clips, opts) {
-    var a = [].concat(clips || []).filter(Boolean); return byEngine(unread(a), a, opts, (opts || {}).voice);
-  }
+  function play(clips, opts) { var a = [].concat(clips || []).filter(Boolean); return byEngine(unread(a), a, opts, (opts || {}).voice); }
   function sound(letters) {
     try { return say(wake().asSounds(letters), { voice: "Warden", speed: 0.7 }); } catch (e) { return failed(null, reason(e, WHY)); }
   }
   function own(o) { var q = copy(o); if (q.voice === undefined || q.voice === null || isDevice(q.voice)) q.voice = "Warden"; return q; }
-  function noted(c, t) { if (!c.text) c.text = String(t); c.unread = unread(String(t)); return c; }
+  function noted(c, t) { if (!c.text) c.text = String(t); c.unread = unread(c); return c; }
   // a correction: "" when it is kept or taken out, else the sentence why not
   function fix(word, sounds) {
     var s = String(sounds === undefined || sounds === null ? "" : sounds).replace(/[\x5b\x5d]/g, " ").trim(), c = wake().oneWord(word, s, fixes());
@@ -8928,20 +9077,25 @@ R.dataEar =
 // ===========================================================================
 // A voice that leaves something out must say so where the person is looking,
 // in whatever tile that is. There is one line and never two: a second sentence
-// takes the place of the first. It covers no control: it lies at the foot of the
-// window; where a button is there, in the lowest free strip above it; where no
+// takes the place of the first. It covers no control and no warning: it lies at the foot
+// of the window; where one is there, in the lowest free strip above it; where no
 // strip is free (a wall of letters), between two rows of the page, which make room.
 (function () {
   var L = window.Lantern, line = null, flows = false, timer = null, eye = null;
   if (!L) return;
   var CONTROLS = "button,a,input,select,textarea,label,summary,[role=button]";
+  var WARNINGS = ",.danger,.la-own,.physresult,p"; // and of the paragraphs, those that begin with the warning sign
   var LOOK = "box-sizing:border-box;z-index:60;padding:10px 14px;background:#fff7d6;color:#3b2f00;border-top:1px solid #d9c36a;font-size:15px;line-height:1.4;cursor:pointer;";
   function box(e) { return e.getBoundingClientRect(); }
   function high() { return document.documentElement.clientHeight || window.innerHeight; }
 
-  // the controls in the window, as rectangles
+  // what the line may not lie over (controls and warnings) in the window, as rectangles
+  function keeps(e) {
+    if (line.contains(e)) return false;
+    return e.tagName !== "P" || /\bdanger\b|\bla-own\b|\bphysresult\b/.test(e.className) || /^\s*\u26a0/.test(e.textContent);
+  }
   function controls() {
-    return [].filter.call(document.querySelectorAll(CONTROLS), function (e) { return !line.contains(e); }).map(box)
+    return [].filter.call(document.querySelectorAll(CONTROLS + WARNINGS), keeps).map(box)
       .filter(function (r) { return r.width && r.height && r.bottom > 0 && r.top < high(); });
   }
   function free(rs, top, r) {
@@ -9037,7 +9191,7 @@ R.dataEar =
 // ===========================================================================
 // MODULE: VOICE_NOTE - END
 // MODULE: VOICE_STANDIN - START
-// Depends: VOICE, VOICE_NOTE, RES_CORE, RES_PLAY, RES_UNREAD
+// Depends: VOICE, VOICE_NOTE, RES_CORE, RES_PLAY, RES_FLOOR
 // Exports: (none) -- where a browser has no reading voice, gives the page one under the browser's own names
 // ===========================================================================
 // Writer, PDF and Learn to Read ask the browser for a voice (speechSynthesis);
@@ -9046,7 +9200,8 @@ R.dataEar =
 // on. Lantern's voice speaks when it is named, when it was chosen under "Read to me
 // with", or when the device has none. A list slow to fill looks empty: for the
 // first 3 seconds what is asked for waits. A run is what one tap asked for, in
-// onend too; one that Lantern began for want of a voice it reads to its end.
+// onend too; one that Lantern began for want of a voice it reads to its end. What a
+// run leaves unsaid (figures: RES_FLOOR, which reads u.near) is one note, counted on.
 (function () {
   var L = window.Lantern, V = L && L.voice, R = L && L.resonance;
   if (!V || !V.native || !R || !(window.AudioContext || window.webkitAudioContext)) return;
@@ -9063,7 +9218,7 @@ R.dataEar =
   }
   // Lantern's own: a tile that hears only onend is told that way
   function fail(u, why) { if (typeof u.onerror === "function") tell(u, "error", { error: why, lantern: true }); else tell(u, "end"); }
-  // a run {n: not over yet, pick, late: Lantern reads it all, bad: not read whole}
+  // a run {n: not over yet, pick, late: Lantern reads it all, bad: not read whole, told: its note; the rest is R.floorNext's}
   function note(t, run) { if (t) run.bad = true; if (L.voiceNote) try { L.voiceNote.show(t); } catch (e) {} }
   function drop() { if (now) now.bad = true; now = null; }
   function less(run) { if (--run.n) return; if (now === run) now = null; if (!run.bad) note("", run); }
@@ -9116,17 +9271,17 @@ R.dataEar =
     } catch (e) { gone(); run.bad = true; fail(u, "synthesis-failed"); less(run); }
   }
   function read(u, run) {
-    var me = cur = { u: u, h: null }, begun = false, left = null, id = u.voice && u.voice.lantern !== undefined ? u.voice.lantern : run.pick;
+    var me = cur = { u: u, h: null }, begun = false, x, id = u.voice && u.voice.lantern !== undefined ? u.voice.lantern : run.pick;
     function over(why) { if (cur !== me) return; cur = null; if (why) { run.bad = true; fail(u, why); } else { if (!begun) tell(u, "start"); tell(u, "end"); } less(run); later(); }
     if (tongue(u.lang)) { note("Lantern\u2019s voice reads English only: this was not read.", run); over("language-unavailable"); return; }
     try { V.stop(); } catch (e) {}
     try {
       mine(); R.wake();
-      try { left = R.unread ? R.unread(u.text) : null; } catch (e) { left = null; }
-      if (left && left.count) note(left.say, run);
-      if (left && left.all) { over("language-unavailable"); return; }
+      x = R.floorNext(run, u);
+      if (x.note && x.note !== run.told) note(run.told = x.note, run);
+      if (x.all) { over("language-unavailable"); return; }
       if (!theirs().length) { run.late = true; run.pick = id; }
-      me.h = R.play(u.text, { voice: id === null ? "Warden" : id, speed: u.rate, pitch: u.pitch, volume: u.volume, onsentence: function () { if (begun || cur !== me) return; begun = true; tell(u, "start"); } });
+      me.h = R.play(x.say, { voice: id === null ? "Warden" : id, speed: u.rate, pitch: u.pitch, volume: u.volume, onsentence: function () { if (begun || cur !== me) return; begun = true; tell(u, "start"); } });
       if (cur !== me) { me.h.stop(); return; }
       me.h.done.then(function (ok) { var e = me.h.error; if (e && cur === me && /^The(re is no)? sound/.test(e.message)) note(e.message, run); over(ok ? "" : e ? "synthesis-failed" : "interrupted"); });
     } catch (e) { over("synthesis-failed"); }
@@ -31490,8 +31645,9 @@ Lantern.RFB = (function () {
 // lets someone who reads slowly check a letter before sending it. Uses the
 // device's built-in voices (speechSynthesis), which work offline on most
 // phones and computers; sentence-sized pieces avoid the cut-off some
-// browsers apply to long speech. A sentence no voice here can read is counted
-// and said: "Finished." alone means that nothing was left out for its language.
+// browsers apply to long speech. A sentence whose voice failed is counted and
+// said, so "Finished." stands alone only when all was read. One in other letters
+// than a device voice\x27s language is handed over, and said to be perhaps not read.
 (function () {
   var L = window.Lantern;
   if (!L || !L.el) return;
@@ -31509,10 +31665,20 @@ Lantern.RFB = (function () {
 
   // a letter or a figure of any script (signs, arrows and pictures are none)
   var LETTER = /[\w\u00aa\u00b5\u00ba\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u1fff\u2c00-\u2dff\u3005-\u3007\u3021-\u3029\u3031-\ud7ff\ud800-\ud83b\ud840-\udbff\uf900-\ufdff\ufe70-\ufefc\uff10-\uff19\uff21-\uff3a\uff41-\uff5a\uff66-\uffdc]/;
-  function unread(n) { return n + (n === 1 ? " sentence" : " sentences") + " could not be read aloud"; }
+  function sentences(n) { return n + (n === 1 ? " sentence" : " sentences"); }
+  function unread(n) { return sentences(n) + " could not be read aloud"; }
+  // a device\x27s voice for a language written in Latin letters, and a sentence with none of them and no figure
+  var LATIN = /^(en|es|fr|pt|de|it|nl|sw|id|ms|fil|tl|pl|ro|sv|da|no|nb|fi|tr|vi)(?![a-z])/i;
+  var ABC = /[A-Za-z0-9\u00aa\u00ba\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u1e00-\u1eff\uff10-\uff19\uff21-\uff3a\uff41-\uff5a]/;
+  function foreign(u) { var v = u.voice; return !!v && v.lantern === undefined && LATIN.test(v.lang || "") && !ABC.test(u.text); }
+  function other(n) {
+    return sentences(n) + (n === 1 ? " is" : " are") + " in other letters than this voice\u2019s language: " +
+      (n === 1 ? "it" : "they") + " may not have been read.";
+  }
 
-  // refused: sentences in a language no voice read; ours: those that Lantern's own voice refused
-  var state = { queue: [], i: 0, refused: 0, ours: 0, playing: false, model: null, page: null };
+  // refused: sentences whose voice failed; ours: those in a language Lantern\x27s own voice refused; other: in other letters;
+  // near: the pieces the document was cut in
+  var state = { queue: [], near: [], i: 0, refused: 0, ours: 0, other: 0, playing: false, model: null, page: null };
   function stop() {
     state.playing = false; state.queue = [];
     if (synth) try { synth.cancel(); } catch (e) {}
@@ -31557,7 +31723,8 @@ Lantern.RFB = (function () {
       if (!state.playing || state.i >= state.queue.length) {
         var done = state.playing && state.queue.length;
         state.playing = false; playBtn.textContent = "\u25b6 Read";
-        now.textContent = state.queue.length ? "Finished." + (state.refused ? " " + unread(state.refused) + "." : "") : "";
+        now.textContent = state.queue.length ? "Finished." + (state.refused ? " " + unread(state.refused) + "." : "") +
+          (state.other ? " " + other(state.other) : "") : "";
         if (done && state.ours && L.voiceNote) L.voiceNote.show(unread(state.ours) + ": Lantern\u2019s voice reads English only.");
         return;
       }
@@ -31565,12 +31732,15 @@ Lantern.RFB = (function () {
       if (L.compose && L.compose.dom) L.compose.dom.select(state.model, s.start, s.end);
       now.textContent = "Sentence " + (state.i + 1) + " of " + state.queue.length;
       var u = new Utter(s.text);
+      u.near = { list: state.near, at: state.i }; // for Lantern\x27s own voice: a sentence may be cut in two here
       var vs = synth.getVoices() || [];
       if (voice.value && vs[+voice.value]) { u.voice = vs[+voice.value]; u.lang = vs[+voice.value].lang; }
       u.rate = parseFloat(rate.value) || 1;
-      u.onend = function () { state.i++; next(); };
+      u.onend = function () { if (foreign(u)) state.other++; state.i++; next(); };
       u.onerror = function (e) {
-        if (e && e.error === "language-unavailable") { state.refused++; if (e.lantern) state.ours++; }
+        var why = e && e.error;
+        if (why !== "interrupted" && why !== "canceled") state.refused++;
+        if (why === "language-unavailable" && e.lantern) state.ours++;
         state.i++; next();
       };
       synth.speak(u);
@@ -31583,7 +31753,9 @@ Lantern.RFB = (function () {
       sents = sents.filter(function (s) { return LETTER.test(s.text); });
       var startAt = 0, so = C && C.dom ? C.dom.selectionOffsets(M) : null;
       if (so) for (var k = 0; k < sents.length; k++) if (sents[k].end > so[0]) { startAt = k; break; }
-      state.queue = sents; state.i = startAt; state.refused = state.ours = 0; state.model = M; state.playing = true;
+      // joined as they stand they are the document: what lies between two sentences goes with the second
+      state.near = sents.map(function (s, k) { return s.end === undefined ? s.text + "\n" : M.text.slice(k ? sents[k - 1].end : 0, s.end); });
+      state.queue = sents; state.i = startAt; state.refused = state.ours = state.other = 0; state.model = M; state.playing = true;
       playBtn.textContent = "\u21ba Restart";
       next();
     }
@@ -113214,152 +113386,180 @@ Lantern.RFB = (function () {
 // MODULE: VOICE_REPLY_SUMS - END
 
 // MODULE: VOICE_REPLY - START
-// Depends: VOICE, VOICE_REPLY_SUMS
+// Depends: none
 // Exports: NONE
-// Boundary: Lantern.voiceReply = {text(rec, button) -> text}: what Read aloud says of a reply in Chat: what the page shows under it, the worked-out answer and Lantern's own sentences. Reads the page, changes nothing.
+// Boundary: Lantern.voiceReply = {text(rec, button) -> text}: what Read aloud says of a reply in Chat: the lines the page shows of it, in order, or a fixed sentence at their place. "": the page shows no line. rec is not looked at. Reads the page, changes nothing.
 // ===========================================================================
-// Who listens must hear what who looks can see: the model's words (rec.final)
-// with the answer line as Lantern filled it, each other number by the sum the
-// page shows above it; then what Lantern put under it: each warning, what was
-// made or not, where the answer is from. Sums, the blocks Lantern makes and
-// programs are left out; programs and made things are said to be.
-// Lantern.assist, aiAct, chatCode, voiceReplySums: used when they are there.
+// Who listens is told what who looks can see: each line as it stands on the
+// page, nothing filled in, taken off or joined to it. A line is told and not
+// read only by a sure test, below; when the test does not hold, it is read.
+// The model's own text is not looked at. One new line stands between two lines
+// of one block of the page, an empty line elsewhere and round a fixed sentence.
+// Lantern.chatCode and Lantern.aiActions: used when they are there.
 (function () {
   var L = window.Lantern;
-  if (!L || !L.voice || !L.voice.plain) return;
-  var CODE = "\n\nA block of code, not read.\n\n", FENCE = "\x60\x60\x60\n", GAP = "a missing number", ON = "The sources are on the page, not read.";
+  if (!L) return;
+  // the fixed sentences: no figure stands in them (the one for "" is VOICE_CHAT's)
+  var SAY = {
+    WORK: "Some lines here are Lantern\u2019s working: see the screen.",
+    ANSWER: "The answer follows.",
+    GAP: "A number is missing in a line here: see the screen.",
+    CODE: "A program is here: see the screen.",
+    SENT: "An earlier reply that Lantern sent back is here: see the screen.",
+    SAME: "The same reply is here again.",
+    BOX: "More is shown here: see the screen."
+  };
+  // the blocks Lantern makes (the list of RES_REPLY), and those of aiActions; "MAKE SURE: ..." is a sentence
+  var KINDS = /^(?:CODE|DRAWING|MUSIC|DOC|WHEEL|CARDS|PLAN|SLIDES|STATION|LEVELS|PIPING|CONTROL|SCHEMATIC|ELECTRONICS|HYDRAULIC|PNEUMATIC|CIRCUIT|TURTLE|TABLE|(?:SHEET|PDF|VIDEO)(?: EDIT)?)$/;
+  // a number not filled in: braces with the word result or ans (ANS1)
+  var MARK = /\x7B[^\x7B\x7D\n]*\b(?:result|ans)\d*\b[^\x7B\x7D\n]*\x7D/i;
+  var BLOCK = /^(?:P|DIV|LI|UL|OL|DL|DT|DD|TR|H[1-6R]|BR|SECTION|ARTICLE|ASIDE|HEADER|FOOTER|BLOCKQUOTE|FIGURE|FIGCAPTION|FIELDSET|LEGEND)$/;
+  var SEEN = /^(?:TABLE|PRE|CANVAS|SVG|IMG|VIDEO|AUDIO|DETAILS|IFRAME|OBJECT|EMBED)$/;
+  var KNOB = /^(?:BUTTON|INPUT|SELECT|TEXTAREA|STYLE|SCRIPT)$/;
   function has(n, c) { return (" " + n.getAttribute("class") + " ").indexOf(" " + c + " ") >= 0; }
-  function text(n) { return String(n && n.textContent || "").replace(/\s+/g, " ").replace(/^ | $/g, ""); }
-  function list(n, q) { return [].slice.call(n.querySelectorAll(q)); }
-  // one of Lantern's sentences: its sign as a word, and an end to it
-  function said(n) {
-    var s = text(n).replace(/^\u26a0\ufe0f?\s*/, "Warning: ").replace(/^[\u25e6\u2717]\s*/, "");
-    return /[.!?:\u2026]\W?$/.test(s) ? s : s + ".";
-  }
-  // a line that is a sentence for a person, not one of a program or a block
-  function prose(l, few) { return (few ? /^\W*[A-Z]\S*(?:\s+\S+)+[.!?]\W*$/ : /^\W*[A-Z]\S*(?:\s+\S+){3,}[.!?]\W*$/).test(l) && !/[;{}<>#|_]|\w\x28(?!s\x29)/.test(l); }
-  function number(v) { return L.voiceReplySums ? L.voiceReplySums.say(v) : v === null || v === undefined ? GAP : typeof v === "number" ? L.assist.fmtResult(v) : String(v); }
-  // where a block with no end of its own stops: at the first sentence after an empty line
-  function stop(ls, k, to) { while (++k < to) if (/^\s*(?:[\x60~]{3}.*)?$/.test(ls[k - 1]) && prose(ls[k], true)) break; return Math.min(k, to); }
-  // the blocks Lantern makes out, as it finds them; any other ("MAKE SURE: ...") is words for the person
-  function blocks(t, rec) {
-    var ls = t.split("\n");
-    if (L.aiAct) L.aiAct.find(t).forEach(function (b, i, all) {
-      if (!b.action || !/^\W*MAKE\s+[A-Z]{2}/.test(ls[b.from]) && !rec.made) return;
-      var next = all[i + 1] ? all[i + 1].from : ls.length, papers = /^(?:DOC|LETT|REP|WRI|SLI|DECK|PRES|CARD|FLASH|PLAN|SCHE|CAL)/.test(b.kind), to = b.to + 1, k;
-      if (!b.closed) to = papers ? next : stop(ls, b.from, next);
-      // an END inside it (a turtle's REPEAT) ended it too soon: on to the last, unless a sentence comes first
-      else for (k = to; k < next && !papers && !prose(ls[k]); k++) if (/^\s*END\s*$/.test(ls[k])) to = k + 1;
-      for (k = b.from; k < to; k++) ls[k] = "";
-    });
-    return ls.join("\n");
-  }
-  // a program that stands in no fence out; those in fences are out already (R.reply)
-  function code(t) {
-    var ls = t.split("\n"), m;
-    if (L.chatCode) L.chatCode.blocks(t).forEach(function (b) {
-      m = CODE;
-      ls = ls.map(function (l) {
-        if (/^\s*(?:<\x2F?title>.*|language\s+\w+|<<<|>>>|END)\s*$/i.test(l)) return "";
-        if (prose(l) || !b.text.split("\n").some(function (o) { o = o.trim(); return o && (l.trim() === o || (o[4] && l.indexOf(o) >= 0)); })) return l;
-        var c = m; m = ""; return c;
-      });
-    });
-    return ls.join("\n");
-  }
-  // the numbers of the passages the page shows as sources
-  function passages(ns) {
-    var out = [];
-    ns.forEach(function (n) { if (has(n, "la-sources")) list(n, "a,b").forEach(function (x) { var m = /^\[(\d+)\] /.exec(x.textContent); if (m) out.push(m[1]); }); });
+  function text(n) { return String(n && n.textContent || ""); }
+  function flat(t) { return t.replace(/\s+/g, " ").replace(/^ | $/g, ""); }
+  function close(t) { return t.replace(/\s+/g, ""); }
+  function hidden(n) { return n.hidden || !!n.style && n.style.display === "none"; }
+  function mono(n) { return !!(n && n.style) && /mono/.test(n.style.fontFamily || ""); }
+  // no line at all: an empty one, dots, or a rule of one sign (---, a table's |---|---|). +++ and *** can be values: read
+  function empty(t) { return !close(t) || /^(?:\s*[.\u2026]){3,}\s*$/.test(t) || /^[|:\s]*([-=_\u2013\u2014])\1\1(?:\1|[|:\s])*$/.test(t); }
+
+  // ---- what stands in the conversation
+  function bubble(n) { return !!n.style && n.style.maxWidth === "92%"; }
+  function sums(n) { return bubble(n) && mono(n.firstChild); }
+  function reply(n) { return bubble(n) && !sums(n); }
+  function theirs(n) { return !!n.style && (n.style.marginLeft === "auto" || /margin-left:\s*auto/.test(n.getAttribute("style") || "")); }
+  // from the person's question before the button (no button: before the end) to their next one
+  function part(button) {
+    var on = button && button.parentNode, log = on || document.querySelector("[aria-label=\x22Conversation\x22]"), at = on ? button : log && log.lastChild, out = [];
+    while (at && !(at.nodeType === 1 && theirs(at)) && at.previousSibling) at = at.previousSibling;
+    if (at && at.nodeType === 1 && theirs(at)) at = at.nextSibling;
+    for (; at && !(at.nodeType === 1 && theirs(at)); at = at.nextSibling)
+      if (at.nodeType === 1 && !/(?:^|\s)vc-/.test(at.getAttribute("class") || "") && !hidden(at)) out.push(at);
     return out;
   }
-  // the model's own words, as a person would read them out. values: of its sums
-  function words(raw, rec, values, ns, answer) {
-    var t = String(raw || "").replace(/\r/g, ""), S = L.voiceReplySums;
-    if (answer) {
-      if (/\x7B\s*(?:result|ans)/i.test(t)) answer = answer.replace(/(^|[^\w\x29.!?])\?/g, "$1" + GAP);
-      // "12 volts" is "The answer is 12 volts"; a sentence stands by itself
-      t = t.replace(/^(\s*)ANSWER:\s*(.+)$/m, function (m, s) { return s + (/^[A-Z][a-z\x27]* +\S/.test(answer) ? "" : "ANSWER: ") + answer; });
+
+  // ---- lines: {t: the line, why: "" (it is read) or the name of its sentence, on: it follows the line before it in the same block}
+  function add(out, t, why, on) { out.push({ t: flat(t), why: why || "", on: !!on }); }
+  // what Lantern put there: each block of text is a line; a table, a picture, a closed part are not read
+  function box(n, out) {
+    var buf = "";
+    function flush() {
+      var on = false;
+      buf.split("\n").forEach(function (l) { var no = empty(l); if (!no) add(out, l, "", on); on = !no; });
+      buf = "";
     }
-    t = S ? S.fill(t, 0, values) : t.replace(/\{\s*(?:result|ans)[^{}\n]*\}/gi, GAP);
-    // a question the AI asks the person is the reply itself
-    t = blocks(t, rec);
-    t = (S ? S.marks(t, passages(ns)) : t).replace(/^[ \t*]*NEED:[ \t*]*(\S.*)$/gm, "The AI asks: $1");
-    return code(L.voice.plain(t)).replace(/\s*\n\s*\n\s*/g, "\n\n").replace(/^\s+|\s+$/g, "");
-  }
-  // ---- the page: what stands between the person's question and the button (or the end, before the button is there)
-  function part(button) {
-    var on = button && button.parentNode, log = on || document.querySelector("[aria-label=\x22Conversation\x22]"), at = on ? button.previousSibling : log && log.lastChild, out = [];
-    for (; at; at = at.previousSibling) if (at.nodeType === 1) {
-      if (at.style.marginLeft === "auto" || has(at, "vc-read")) return out;
-      if (!has(at, "vc-note")) out.unshift(at);
+    function go(x) {
+      var tag = String(x.tagName || "").toUpperCase(), b;
+      if (x.nodeType === 3) buf += x.nodeValue;
+      if (x.nodeType !== 1 || hidden(x)) return;
+      if (KNOB.test(tag)) { buf += " "; return; }
+      if (SEEN.test(tag) || has(x, "la-song") || has(x, "suite-chips") || mono(x)) {
+        if (close(text(x)) || !/^(?:TABLE|PRE|DETAILS|DIV|SPAN|P|CODE)$/.test(tag)) { flush(); add(out, "", "BOX"); }
+        return;
+      }
+      b = BLOCK.test(tag);
+      if (b) flush();
+      [].forEach.call(x.childNodes, go);
+      if (b) flush();
     }
-    return on ? out : [];
-  }
-  function bubble(n) { return n.style.maxWidth === "92%"; }
-  function sums(n) { return bubble(n) && /mono/.test(n.firstChild.style.fontFamily); }
-  function reply(n) { return bubble(n) && !sums(n); }
-  // what the page shows as worked out for the sums of reply k (the last time, where Lantern ran them again)
-  function values(ns, k, t) {
-    var S = L.voiceReplySums, v = [];
-    while (S && ++k < ns.length && !reply(ns[k])) if (sums(ns[k])) v = S.shown(ns[k].firstChild.textContent);
-    return S && v.length === S.count(t) ? v : [];
-  }
-  // an earlier reply that Lantern worked with and did not send back (its sum done, its part made) begins the answer
-  function kept(ns, k) {
-    for (var good = false; ++k < ns.length && !reply(ns[k]);) {
-      if (/again\u2026$|^Lantern (?:questioned|checked)/.test(text(ns[k]))) return false;
-      if (bubble(ns[k]) || /^Lantern made/.test(text(ns[k]))) good = true;
-    }
-    return good;
-  }
-  // an earlier reply, from the page; its lines of code between fences again
-  function shown(n) {
-    var b = n.firstChild.cloneNode(false);
-    b.innerHTML = (n.firstChild.innerHTML + "\n").replace(/^(?:<code>(?!\s*=)(?:(?!<\x2Fcode>).)*<\x2Fcode>\n)+/gm, FENCE + "$&" + FENCE);
-    return b.textContent;
-  }
-  function dangers(n) {
-    return list(n, "p.danger,div.danger,.danger li,li.danger").map(said);
-  }
-  // a box Lantern made: its first line, that the thing is not read, and its warnings
-  function box(n) {
-    var s = said(n.firstChild), m = /^Lantern made an? ([^:\u2014]*[^:\u2014s\s])\s*[:\u2014.]/.exec(s);
-    if (/^Lantern made /.test(s)) s += m ? " The " + m[1] + " itself is not read." : " It is not read.";
-    return (/^(?:Lantern (?:made|could)|Code in)/.test(s) ? [s] : []).concat(dangers(n));
-  }
-  function added(n, late, rec) {
-    var t = text(n), out = [], inner = has(n, "la-make") ? [n] : list(n, ".la-make");
-    if (n.tagName === "P") {
-      if (/computed (?:result|number)/.test(t)) out.push("Lantern worked out " + number(rec.value) + ".");
-      if (has(n, "danger") || /^Lantern left out what/.test(t) || (late && !/\u2026$/.test(t))) out.push(said(n));
-    } else if (bubble(n)) return out;
-    else if (inner[0]) inner.forEach(function (x) { out = out.concat(box(x)); });
-    else if (has(n, "la-lesson-shown") || /^Module proposal:/.test(t)) list(n, "div").forEach(function (x) { out.push(said(x)); });
-    else if (late) out = dangers(n);
-    // which sentences are the AI's own, by the check; and that it used nothing of what it was given
-    if (has(n, "la-ground")) list(n, "div.muted").forEach(function (x) {
-      out.push(said(x).replace(/:$/, "."));
-      if (!/no sentence states/.test(text(n.firstChild))) list(x.nextSibling, "li").forEach(function (y) { out.push(said(y)); });
+    if (has(n, "la-sources")) [].forEach.call(n.children, function (row, i) {
+      if (!i) go(row);
+      flush();
+      if (!i) return;
+      add(out, "", "BOX");
+      // a quote that was not found
+      [].forEach.call(row.querySelectorAll(".danger"), function (d) { go(d); flush(); });
     });
-    if (has(n, "la-sources") && /\u2014/.test(text(n.firstChild))) out.push(said(n.firstChild));
-    if (has(n, "la-sources") || has(n, "la-ground")) out.push(ON);
+    else { go(n); flush(); }
+  }
+
+  // ---- the sure tests for the lines of a reply
+  // the first line of a block for Lantern
+  function make(l) {
+    var m = /^[\s>*\x28\x60]*MAKE +([A-Z][A-Z ]{0,20}?) *\** *:/.exec(l), k = m && m[1];
+    return !!k && (KINDS.test(k) || (L.aiActions || []).some(function (a) { return !!a && (a.kinds || [a.kind]).indexOf(k) >= 0; }));
+  }
+  function end(l) { return /^\s*END\s*$/.test(l); }
+  // the line is wholly one piece of code, and no sum
+  function code(h) { return /^<code>(?!\s*=)(?:(?!<\x2F?code>)[\s\S])*<\x2Fcode>$/.test(h || ""); }
+  function program(ls) {
+    try { return L.chatCode.blocks("\x60\x60\x60\n" + ls.join("\n") + "\n\x60\x60\x60").length > 0; } catch (e) { return false; }
+  }
+  // the same line stands in what Lantern worked out, with a result
+  function worked(l, done) {
+    return /^\s*=/.test(l) && done.some(function (d, i) { return close(d) === close(l) && /^ {2}-> (?!error: )/.test(done[i + 1] || ""); });
+  }
+  // the line is the one the page shows under it as the answer: all its words, in their order
+  function answered(l, answer) {
+    function bare(t) { return t.replace(/[\s*\x60#]+/g, ""); }
+    var m = /^\s*ANSWER:\s*(\S.*)$/.exec(l), all = bare(answer), at = 0, ps, last;
+    if (!m || !all) return false;
+    ps = m[1].split(/\x7B[^\x7B\x7D]*\x7D/).map(bare);
+    last = ps.length - 1;
+    if (!last) return ps[0] === all;
+    return ps.every(function (p, i) {
+      var k = i === last ? all.length - p.length : i ? all.indexOf(p, at) : 0;
+      if (k < at || all.substr(k, p.length) !== p) return false;
+      at = k + p.length;
+      return true;
+    });
+  }
+  function lines(n, done, answer, out) {
+    var ls = text(n.firstChild).split("\n"), hs = String(n.firstChild && n.firstChild.innerHTML || "").split("\n"), why = [], first = -1, i, j, k;
+    for (i = 0; i < ls.length; i++) if (make(ls[i])) {
+      for (j = i + 1; j < ls.length && !end(ls[j]) && !make(ls[j]); j++) { /* on */ }
+      if (j < ls.length && end(ls[j])) { while (i <= j) why[i++] = "WORK"; i--; }
+    }
+    for (i = 0; i < ls.length && hs.length === ls.length; i = Math.max(j, i + 1)) {
+      for (j = i; j < ls.length && !why[j] && code(hs[j]); j++) { /* on */ }
+      if (j > i && program(ls.slice(i, j))) for (k = i; k < j; k++) why[k] = "CODE";
+    }
+    ls.forEach(function (l, q) {
+      // the page's answer is the first
+      if (first < 0 && /^\s*ANSWER:/.test(l)) first = q;
+      if (!empty(l)) add(out, l, why[q] || (worked(l, done) ? "WORK" : q === first && answered(l, answer) ? "ANSWER" : MARK.test(l) ? "GAP" : ""), q && !empty(ls[q - 1]));
+    });
+  }
+
+  // ---- the reply as the page shows it
+  function shown(button) {
+    var out = [], ns = part(button), before = null, marks = false;
+    ns.forEach(function (n, k) {
+      var t = text(n), done = [], answer = "", sent = false, j, m;
+      if (sums(n)) return add(out, "", "WORK");
+      if (reply(n)) {
+        for (j = k + 1; j < ns.length && !reply(ns[j]); j++) {
+          m = ns[j];
+          if (sums(m)) done = done.concat(text(m).split("\n"));
+          else if (has(m, "physresult")) answer = answer || text(m);
+          else if (m.tagName === "P" && has(m, "muted") && /^\s*Lantern [\s\S]*again\u2026\s*$/.test(text(m))) sent = true;
+        }
+        t = text(n.firstChild);
+        marks = MARK.test(t);
+        if (sent) add(out, "", "SENT");
+        else if (t === before) add(out, "", "SAME");
+        else lines(n, done, answer, out);
+        before = sent ? null : t;
+        // nothing else is put in a reply today; if it is, it is read too
+        for (m = n.firstChild && n.firstChild.nextSibling; m; m = m.nextSibling) if (m.nodeType === 1) box(m, out);
+      } else if (has(n, "physresult")) {
+        // Lantern writes ? where it had no number
+        if (!empty(t)) add(out, t, MARK.test(t) || marks && /(?:^|[^\w\x29\x5D.!?\x22\x27\u2019\u201d])\?/.test(t) ? "GAP" : "");
+      } else if (n.tagName === "P" && has(n, "muted") && /\u2026\s*$/.test(t) && !/^\s*\u26a0/.test(t)) add(out, "", "WORK");
+      else box(n, out);
+    });
     return out;
   }
   L.voiceReply = { text: function (rec, button) {
-    var ns = part(button), last = -1, own, S = L.voiceReplySums, out = [];
-    ns.forEach(function (n, k) { if (reply(n)) last = k; });
-    own = words(rec.final, rec, last < 0 ? S && S.run(rec.final, rec.value) : values(ns, last, rec.final), ns, rec.answerText);
-    if (last < 0) out.push(own);
-    ns.forEach(function (n, k) {
-      if (k === last) out.push(own);
-      else if (reply(n) && kept(ns, k)) { n = shown(n); out.push(words(n, rec, values(ns, k, n), ns)); return; }
-      out = out.concat(added(n, k > last, rec));
+    var out = "", run = [];
+    shown(button).forEach(function (x) {
+      if (!x.why) { out += (!out ? "" : x.on && !run.length ? "\n" : "\n\n") + x.t; run = []; return; }
+      // of a run of lines not read, each sentence once
+      if (run.indexOf(x.why) < 0) { run.push(x.why); out += (out ? "\n\n" : "") + SAY[x.why]; }
     });
-    // a sum whose number no sentence says
-    if (typeof rec.value === "number" && !/\d/.test(own)) out.push("Lantern worked out " + number(rec.value) + ".");
-    if (/^\s*(?:QUOTE|SOURCES?)\s*[:\x5B]/m.test(rec.final)) out.push(ON);
-    return out.filter(function (s, i) { return s && out.lastIndexOf(s) === i; }).join("\n\n");
+    return out;
   } };
 })();
 // ===========================================================================
@@ -113437,14 +113637,16 @@ Lantern.RFB = (function () {
 // ===========================================================================
 // What Talk heard goes in the box, and the person sends it. Back and forth sends
 // by itself; its tick says what is so. Stop sends nothing. Leaving Chat ends it
-// all. Chat's hooks, VOICE_REPLY and VOICE_HEARD are feature-detected.
+// all, and a question sent while Talk listens ends Talk. "Listening" is said from
+// the first sound on. What is read of a reply is VOICE_REPLY's to say. Chat's hooks, VOICE_REPLY and VOICE_HEARD are feature-detected.
 (function () {
   var L = window.Lantern;
   if (!L || !L.el || !L.voice) return;
   // now: the listening; gen: new when Chat is left or the tick goes, so nothing begun before goes on; turns: sent with no
   // tap; wait: for a reply (0: none due); nth: replies so far
   var el = L.el, V = L.voice, said = [], both, spoken, now, C, btn, chk, gen = 0, turns = 0, place, timer, wait, got, nth = 0,
-    TITLE = "Talk to the AI: Lantern listens and writes down what it hears, on this device", GO = ". Tick it to go on.";
+    TITLE = "Talk to the AI: Lantern listens and writes down what it hears, on this device", GO = ". Tick it to go on.",
+    NONE = "Nothing of this reply can be read aloud: see the screen.";
   // the words of what was heard (VOICE_HEARD); without it they go at the end of what is typed
   function heard() {
     return L.voiceHeard || { likely: function () { return []; }, look: function () {}, row: function (h, i) { i.value = i.value.replace(/(\S)\s*$/, "$1 ") + h.text; } };
@@ -113466,9 +113668,11 @@ Lantern.RFB = (function () {
   function stopped() { set(false); note("Back and forth is off: you pressed Stop" + GO); }
   function talk() { if (!now && C.busy()) note("The AI is still answering. Press Talk when its answer is here."); else listen(); }
   function drop() { var s = now; now = null; if (s) { face(); s.h.cancel(); C.status(""); } }
+  // a question went while Talk listens: Chat's line is the answer's now, so the microphone goes off
+  function sent() { if (!now || !C.busy()) return false; drop(); note("Talk was stopped: your question was sent."); return true; }
   function leave() { gen++; set(false); drop(); }
   function listen() {
-    if (now) { if (both) { now.off = true; set(false); } return now.h.stop(); }
+    if (now) { now.early = !now.on; if (both) { now.off = true; set(false); } return now.h.stop(); }
     if (C.busy()) return;
     var s = now = {};
     function gone() { if (now === s && location.hash !== place) drop(); if (now !== s) return true; now = null; face(); C.status(""); }
@@ -113478,13 +113682,15 @@ Lantern.RFB = (function () {
       tell(/ermission|denied|NotAllowed/i.test(e.name + t) ? "The microphone was not allowed. Allow it in the browser\x27s address bar, then press Talk again." : /NotFound|not found/i.test(e.name + t) ? "No microphone was found on this device." : t);
       if (s.off) stopped();
     }
-    C.status("Listening\u2026 speak, then pause."); face(true);
+    // at each block of sound: the microphone is on, and Chat's line says so (another tool may have emptied it)
+    function level() { if (now !== s || sent()) return; s.on = true; C.status("Listening\u2026 speak, then pause."); }
+    C.status("Waiting for the microphone. Allow it if the browser asks."); face(true);
     new Promise(function (ok) {
-      s.h = V.listen({ words: heard().likely(said.slice(-6)), quiet: 1, onheard: function () { if (now === s) C.status("Working out the words\u2026"); } });
+      s.h = V.listen({ words: heard().likely(said.slice(-6)), quiet: 1, onlevel: level, onheard: function () { if (now === s) C.status("Working out the words\u2026"); } });
       ok(s.h.done);
     }).then(function (h) {
       if (gone()) return;
-      if (!h.text) return s.off ? stopped() : tell(h.spoke ? "That did not sound like speech." : "Nothing was heard. Check the microphone, then press Talk and speak.");
+      if (!h.text) return s.off ? stopped() : tell(h.spoke ? "That did not sound like speech." : s.early ? "Nothing was heard: the microphone was not on yet." : "Nothing was heard. Check the microphone, then press Talk and speak.");
       var row, alone = !/\S/.test(C.input.value), clear = h.words.every(function (w) { return w.sure >= 0.6; });
       spoken = true;
       row = heard().row(h, C.input); if (row) C.node(row);
@@ -113495,7 +113701,7 @@ Lantern.RFB = (function () {
     }, failed);
   }
   // somebody is there; the box may be sent
-  ["click", "keydown"].forEach(function (n) { document.addEventListener(n, function () { turns = 0; setTimeout(function () { heard().look(); }, 0); }, true); });
+  ["click", "keydown"].forEach(function (n) { document.addEventListener(n, function () { turns = 0; setTimeout(function () { sent(); heard().look(); }, 0); }, true); });
   window.addEventListener("hashchange", leave);
   (L.chatTools = L.chatTools || []).push({ id: "talk", label: "Talk", title: TITLE, run: talk, init: function (capi) {
     C = capi; leave(); place = location.hash;
@@ -113505,19 +113711,13 @@ Lantern.RFB = (function () {
     chk.onchange = function () { if (chk.checked) { set(true); if (!now) listen(); } else { leave(); V.stop(); } };
     setTimeout(function () { if (row.parentNode) row.parentNode.insertBefore(el("label", { "class": "muted", style: "font-size:13px;display:flex;gap:6px;align-items:center;margin:4px 0" }, [chk, el("span", { text: say })]), row); }, 0);
   } });
-  // without VOICE_REPLY: the answer as Lantern filled it, and a number only where there was one sum
-  function bare(rec) {
-    var t = String(rec.final), one = (t.match(/^\s*=/gm) || []).length === 1 && typeof rec.value === "number", n = one ? L.assist ? L.assist.fmtResult(rec.value) : rec.value : "a missing number";
-    if (rec.answerText) t = t.replace(/^(\s*ANSWER:\s*).+$/m, function (m, a) { return a + rec.answerText; });
-    return V.plain(t.replace(/\{\s*(?:result|ans)[^{}\n]*\}/gi, n));
-  }
-  function words(rec, b) { try { return L.voiceReply.text(rec, b); } catch (e) { return bare(rec); } }
+  // the page's lines, as VOICE_REPLY gives them; "" without it, or where all of them are stops and signs
+  function words(rec, b) { var t = ""; try { t = L.voiceReply.text(rec, b) || ""; } catch (e) { /* none */ } return /[^\s!-\/:-@\x5b-\x60\x7b-~\u2000-\u206f]/.test(t) ? t : ""; }
   (L.chatReplyViews = L.chatReplyViews || []).push({ id: "read aloud", view: function (rec, q) {
     var b, on, due = both || spoken, g = gen, mine = ++nth;
     said = said.concat(q, rec.final).slice(-12);
     wait = 0; spoken = false; got = true;
-    if (due) setTimeout(function () { if (due && g === gen && !now) if (b) read(true); else tell("", ": there was nothing to read aloud in the reply" + GO); due = 0; }, 60);
-    if (!/[a-z0-9]/i.test(words(rec))) return null;
+    if (due) setTimeout(function () { if (due && g === gen && !now) if (!both || words(rec, b)) read(true); else tell("", ": there was nothing to read aloud in the reply" + GO); due = 0; }, 60);
     // goOn: then listen
     function read(goOn) {
       var h = on = {}, g = gen;
@@ -113530,7 +113730,7 @@ Lantern.RFB = (function () {
         else if (goOn && !now) if (whole && turns < 5) listen(); else tell("", (whole ? ": it stopped after 5 turns with no tap" : ": the reading was stopped") + GO);
       }
       b.textContent = "Stop reading";
-      new Promise(function (ok) { on = h = V.say(words(rec, b)); ok(h.done); }).then(function (whole) { over(whole, h.error); }, function (e) { over(false, e); });
+      new Promise(function (ok) { on = h = V.say(words(rec, b) || NONE); ok(h.done); }).then(function (whole) { over(whole, h.error); }, function (e) { over(false, e); });
       if (h.unread && h.unread.say) note(h.unread.say);
     }
     return b = el("button", { "class": "vc-read", text: "Read aloud", style: "margin:2px 0 8px;font-size:13px;align-self:flex-start", onclick: function () {
@@ -113554,7 +113754,7 @@ Lantern.RFB = (function () {
 (function () {
   var L = window.Lantern;
   if (!L || !L.el || !L.register || !L.voice || !L.resonance) return;
-  var el = L.el, V = L.voice, NOTHING = "There is nothing to say yet.";
+  var el = L.el, V = L.voice, NOTHING = "There is nothing to say yet.", WORDS = "To have them said, write them in words.";
   function card(title, kids) { return el("div", { "class": "vt-card", style: "margin:10px 0;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff" }, [el("h3", { style: "margin:0 0 6px", text: title })].concat(kids)); }
   function file(name) { return String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "voice"; }
   function save(name, clip) { L.download(name + ".wav", new Blob([clip.wav()], { type: "audio/wav" }), "audio/wav"); }
@@ -113570,29 +113770,29 @@ Lantern.RFB = (function () {
     if (V.silent) return V.silent();
     return window.AudioContext || window.webkitAudioContext || V.names().some(device) ? "" : "There is no sound on this device: Lantern cannot read aloud here.";
   }
-  // what of a text no voice here can say, as a sentence; "" when nothing is left out
-  function unread(t) { try { return L.resonance.wake().unread(t).say || ""; } catch (e) { return ""; /* no RES_UNREAD */ } }
-  function speaks(t) { try { var R = L.resonance.wake(); return R.sentences(t).some(function (s) { return R.readText(s).length > 0; }); } catch (e) { return true; /* the voice says why */ } }
+  // what of a text, a clip or a list of them Lantern's voice does not say {say, figures ..}; unread: as a sentence, or ""
+  function leftOut(x) { try { return L.resonance.wake().leftOut(x); } catch (e) { return { say: "" }; /* no RES_FLOOR */ } }
+  function unread(t) { return leftOut(t).say; }
+  function speaks(t) { try { var R = L.resonance.wake(); return R.floor([t])[0].say.some(function (s) { return R.readText(s).length > 0; }); } catch (e) { return true; /* the voice says why */ } }
   // Say in a card's line what happened: a sentence, an Error, or a handle of speech (its error, what it could not read).
-  // before: what to say when it goes well; note: the unread sentence, when the caller knows it better. Speech that ends
-  // late never writes over a newer sentence.
+  // before: what to say when it goes well; note: what was left out, when the caller knows it better. Figures left out:
+  // the way to have them said is added, once. Speech that ends late never writes over a newer sentence.
   function say(line, what, before, note) {
     var turn = line.vtTurn = (line.vtTurn || 0) + 1, h = what && what.done ? what : null;
     function put(e, ok) {
-      var bits = [];
-      [e ? String(e.message || e) : ok === false && silent() || before, note || h && h.unread && h.unread.say].forEach(function (t) { if (t && bits.indexOf(t) < 0) bits.push(t); });
+      var bits = [], u = note || h && h.unread || {};
+      [e ? String(e.message || e) : ok === false && silent() || before, u.say, u.figures && WORDS].forEach(function (t) { if (t && bits.indexOf(t) < 0) bits.push(t); });
       if (line.textContent !== bits.join(" ")) line.textContent = bits.join(" ");
     }
     if (!h) { if (typeof what === "string") { before = what; what = null; } put(what); return; }
     put(h.error);
     h.done.then(function (ok) { if (line.vtTurn === turn) put(h.error, ok); }, function (e) { if (line.vtTurn === turn) put(e); });
   }
-  // what a voice track left out or could not fit in
+  // what a voice track could not read or fit in
   function left(c) {
     var out = [], bad = c.bad || 0, late = c.late || [], many = late.length > 1, q = late[0];
     if (bad) out.push(bad + (bad > 1 ? " subtitles" : " subtitle") + " could not be read" + (c.badFirst ? " (" + (bad > 1 ? "the first: " : "") + bit(c.badFirst) + ")." : "."));
-    if (q) out.push(late.length + (many ? " lines run past their slots, the first by " : " line runs ") + q.over.toFixed(1) + " seconds" + (many ? ": " : " past its slot: ") + bit(q.text) + ". Shorten it or give it more time.");
-    if (c.unread && c.unread.say) out.push(c.unread.say);
+    if (q) out.push(late.length + (many ? " lines run past their slots, the first by " : " line runs ") + q.over.toFixed(1) + " seconds" + (many ? ": " : " past its slot: ") + bit(q.text) + (c.unread && c.unread.figures ? ". Give it more time." : ". Shorten it or give it more time."));
     return out.join(" ");
   }
   function mount(ws) {
@@ -113619,9 +113819,9 @@ Lantern.RFB = (function () {
     function keep() {
       var t = txt.value;
       work(msg, t.length, function () {
-        var c = V.clip(t, opts()), u = c.unread && c.unread.say || "";
-        if (!c.samples.length) { say(msg, u || unread(t) || NOTHING); return; }
-        save(file(t.trim().split(/\s+/).slice(0, 5).join(" ")), c); say(msg, "Saved " + secs(c.seconds) + " of speech." + (u ? " " + u : ""));
+        var c = V.clip(t, opts());
+        if (!c.samples.length) { say(msg, unread(t) || NOTHING); return; }
+        save(file(t.trim().split(/\s+/).slice(0, 5).join(" ")), c); say(msg, "Saved " + secs(c.seconds) + " of speech.", "", c.unread);
       });
     }
     wrap.appendChild(card("Say it", [txt, row([pick, num, dice, sp.el, pi.el, fe.el]),
@@ -113632,15 +113832,15 @@ Lantern.RFB = (function () {
     function track() {
       var t = cap.value;
       work(cm, t.length, function () {
-        var c = V.captions(t, opts()), more = left(c);
-        if (c.samples.length) { save("voice-track", c); say(cm, "Saved " + secs(c.seconds) + ", in the voice chosen above." + (more ? " " + more : "")); return; }
-        say(cm, /\d\s*-->\s*\d/.test(t) ? more || "These subtitles have no words to speak." : "No subtitle times were found. Each needs a line like 00:00:01,000 --> 00:00:04,000.");
+        var c = V.captions(t, opts()), more = left(c), u = c.unread;
+        if (c.samples.length) { save("voice-track", c); say(cm, "Saved " + secs(c.seconds) + ", in the voice chosen above." + (more ? " " + more : ""), "", u); return; }
+        say(cm, /\d\s*-->\s*\d/.test(t) ? more || u && u.say || "These subtitles have no words to speak." : "No subtitle times were found. Each needs a line like 00:00:01,000 --> 00:00:04,000.");
       });
     }
     wrap.appendChild(card("A voice track for a video", [el("p", { "class": "muted", text: "Each line is spoken at its own time, faster when the slot is short. In the Video tile, Speak the captions does this and puts it on the timeline." }), cap,
       row([el("button", { text: "Open a file\u2026", onclick: function () { fi.click(); } }), fi, el("button", { "class": "primary", text: "Save voice track", onclick: track })]), cm]));
     // ---- the cards of the other two modules. past: speech that Lantern.voice does not know of, so quiet() stops it
-    kit = { el: el, card: card, area: area, file: file, save: save, secs: secs, own: own, opts: opts, say: say, leaving: function (f) { leave.push(f); }, work: work, quiet: quiet, unread: unread, bit: bit, past: null };
+    kit = { el: el, card: card, area: area, file: file, save: save, secs: secs, own: own, opts: opts, say: say, leaving: function (f) { leave.push(f); }, work: work, quiet: quiet, unread: unread, leftOut: leftOut, bit: bit, past: null };
     ["cast", "reads", "ear"].forEach(function (n) { var f = L.voiceCards && L.voiceCards[n]; if (f) wrap.appendChild(f(kit)); });
     ws.appendChild(wrap);
     say(msg, silent());
@@ -113687,12 +113887,17 @@ Lantern.RFB = (function () {
       });
     }
     scr.oninput = people;
-    // make the lines, and hand them on with what of the script could not be read
+    // what was left out, in the order of the script: of each line made, and of the lines with nothing to say
+    function missed(t, c) {
+      var k = 0;
+      return kit.leftOut(read(t).map(function (x) { return c[k] && c[k].who === x.who && c[k].text === x.text ? c[k++] : x.text; }));
+    }
+    // make the lines, and hand them on with what of the script was left out
     function lines(then) {
       var t = scr.value;
       kit.work(sm, t.length, function () {
-        var c = V.script(t, { cast: cast, speed: kit.opts().speed }), note = kit.unread(read(t).map(function (x) { return x.text; }).join("\n"));
-        if (c.length) then(c, note); else kit.say(sm, note || NONE);
+        var c = V.script(t, { cast: cast, speed: kit.opts().speed }), note = missed(t, c);
+        if (c.length) then(c, note); else kit.say(sm, note.say || NONE);
       });
     }
     function stop() { if (scene && scene.stop) scene.stop(); scene = null; }
@@ -113702,14 +113907,14 @@ Lantern.RFB = (function () {
       if (R.audio) R.audio(); // the sound is opened while the press counts: some browsers refuse it once a long script is made
       lines(function (c, note) {
         if (V.play) scene = V.play(c); else scene = kit.past = L.resonance.play(c);
-        kit.say(sm, scene, count(c.length), note);
+        kit.say(sm, scene, count(c.length) + (note.say ? "." : ""), note);
       });
     }
     function keep() {
       lines(function (c, note) {
         var fs = c.map(function (x, i) { return { name: ("00" + (i + 1)).slice(-3) + "-" + kit.file(x.who || "line") + "-" + kit.file(x.text.split(/\s+/).slice(0, 4).join(" ")) + ".wav", bytes: x.wav() }; });
         if (L.zip && L.zip.write) { var z = L.zip.write(fs.map(function (f) { return { name: f.name, data: f.bytes }; })); L.download("voices.zip", new Blob([z], { type: "application/zip" }), "application/zip"); } else fs.forEach(function (f) { L.download(f.name, new Blob([f.bytes], { type: "audio/wav" }), "audio/wav"); });
-        kit.say(sm, "Saved " + count(c.length) + "." + (note ? " " + note : ""));
+        kit.say(sm, "Saved " + count(c.length) + ".", "", note);
       });
     }
     kit.leaving(stop);
@@ -113770,12 +113975,14 @@ Lantern.RFB = (function () {
     function line(t) { heard.appendChild(el("p", { "class": "muted", text: t })); }
     var go = el("button", { "class": "primary", text: "Listen", onclick: function () {
       if (busy) { busy.stop(); return; }
-      var h;
-      kit.quiet(); heard.textContent = "Speak, then pause."; go.textContent = "Stop"; go.setAttribute("aria-label", "Stop listening");
-      try { h = busy = V.listen({ words: only.value, only: !!only.value.trim(), onlevel: function (x) { if (busy) bar.style.width = Math.round(x * 100) + "%"; } }); } catch (e) { rest(String(e.message || e)); return; }
+      var h, on = false;
+      // the first block of sound says that the microphone is on
+      function level(x) { if (!busy || busy !== h) return; if (!on) { on = true; heard.textContent = "Speak, then pause."; } bar.style.width = Math.round(x * 100) + "%"; }
+      kit.quiet(); heard.textContent = "Waiting for the microphone. Allow it if the browser asks."; go.textContent = "Stop"; go.setAttribute("aria-label", "Stop listening");
+      try { h = busy = V.listen({ words: only.value, only: !!only.value.trim(), onlevel: level, onheard: function () { if (busy && busy === h) heard.textContent = "Working out the words\u2026"; } }); } catch (e) { rest(String(e.message || e)); return; }
       h.done.then(function (r) {
         if (busy !== h) return; // the tile was left
-        rest(r.cancelled || r.text ? "" : r.spoke ? "That did not sound like speech." : "Nothing was heard.");
+        rest(r.cancelled || r.text ? "" : r.spoke ? "That did not sound like speech." : on ? "Nothing was heard." : "Nothing was heard: the microphone was not on yet.");
         if (r.cancelled) return;
         if (r.text) {
           heard.appendChild(el("p", { style: "font-size:18px;margin:6px 0", text: r.text })); line(r.words.map(function (x) { return x.word + " " + Math.round(x.sure * 100) + "%"; }).join("   ")); line("Sounds: " + r.sounds);
@@ -113889,10 +114096,10 @@ Lantern.RFB = (function () {
   if (!L || !L.voice) return;
   if (L.guide && L.guide.add) L.guide.add("voice", "Voice", [
     ["What it does", "<p>Lantern can speak and listen with no internet and with nothing installed. Its voice is worked out by arithmetic as you wait: there are no recordings in it. It sounds like a machine. It speaks English only: words in other letters could not be read, and Lantern says how many. The ear hears English only.<\u002Fp>"],
-    ["Say it", "<p>Type the words, pick a voice and press <b>Play<\u002Fb>. <b>Someone new, by number<\u002Fb> gives an invented person: the same number is always the same person, so number 412 can be your baker in every film. <b>Speed<\u002Fb>, <b>Pitch<\u002Fb> and <b>Feeling<\u002Fb> change how it is said. <b>Save WAV<\u002Fb> keeps it as a sound file any video or game program opens.<\u002Fp><p>Example: <i>Set it to 25\u00b0C for 1/2 h, then add 3 kg.<\u002Fi> is read as set it to twenty five degrees Celsius for one half hour, then add three kilograms. Where the writing can mean two things the sign itself is said: 4 - 6 is four dash six, 1:50 is one colon fifty.<\u002Fp>"],
-    ["A voice for a film", "<p>In the Video tile, open <b>Captions<\u002Fb>, type or import the words, then press <b>Speak the captions<\u002Fb>. Each is said at its own time on a new audio track. Press it again after a change: the new voice takes the place of the old one. A caption too long for its time is said faster, and Lantern tells you when one still runs over. Lantern counts the subtitles it could not read. For another video program, paste the subtitles here and press <b>Save voice track<\u002Fb>.<\u002Fp>"],
+    ["Say it", "<p>Type the words, pick a voice and press <b>Play<\u002Fb>. <b>Someone new, by number<\u002Fb> gives an invented person: the same number is always the same person, so number 412 can be your baker in every film. <b>Speed<\u002Fb>, <b>Pitch<\u002Fb> and <b>Feeling<\u002Fb> change how it is said. <b>Save WAV<\u002Fb> keeps it as a sound file any video or game program opens.<\u002Fp><p>Lantern\u2019s own voice speaks no figure, so that it never says an amount wrong. A sentence with a figure in it (a digit, or a sign such as \u00bd, even the number of a step in a list) is not read at all. In its place it says, once for a run of such sentences, that there is a line with figures, to be read on the screen. Where it cannot be sure where a sentence ends, it passes over the whole line or paragraph. A dash or a colon between figures is not read either: a range or a time of day goes with its sentence.<\u002Fp><p>To have a number said, write it in words (five, half). Example: <i>Add half a cup, then wait five minutes.<\u002Fi> is read as add half a cup, then wait five minutes. This device\u2019s own voices, where Lantern uses one, are not held back this way: they still read figures, so check those on the screen.<\u002Fp>"],
+    ["A voice for a film", "<p>In the Video tile, open <b>Captions<\u002Fb>, type or import the words, then press <b>Speak the captions<\u002Fb>. Each is said at its own time on a new audio track. Press it again after a change: the new voice takes the place of the old one. A caption too long for its time is said faster, and Lantern tells you when one still runs over. Lantern counts the subtitles it could not read. For another video program, paste the subtitles here and press <b>Save voice track<\u002Fb>. A sentence with a figure in it is not spoken on the track: it says there is a line with figures to read, so write a number in words to have it said.<\u002Fp>"],
     ["A cast for a game", "<p>Write one line for each thing said, with the name first:<\u002Fp><p><code>MAYA: Did you hear that?<\u002Fcode><br><code>GUARD: Hear what?<\u002Fcode><\u002Fp><p>Each name has a voice of its own. <b>Save every line<\u002Fb> gives one numbered WAV for each.<\u002Fp>"],
-    ["How Lantern reads", "<p>Chat uses the voice chosen under <b>Read to me with<\u002Fb>. Learn to Read and PDF use it when it is one of Lantern\u2019s; else they use this device\u2019s own voice, or Lantern\u2019s when it has none. Writer has its own list, and opens on yours when it is one of Lantern\u2019s. A name said wrong can be corrected: look it up, change its sounds, and keep it. To take a correction out, keep the word with its sounds left empty.<\u002Fp>"],
+    ["How Lantern reads", "<p>Chat uses the voice chosen under <b>Read to me with<\u002Fb>. Learn to Read and PDF use it when it is one of Lantern\u2019s; else they use this device\u2019s own voice, or Lantern\u2019s when it has none. Writer has its own list, and opens on yours when it is one of Lantern\u2019s. A name said wrong can be corrected: look it up, change its sounds, and keep it. To take a correction out, keep the word with its sounds left empty. When Lantern\u2019s own voice reads, in any tile, it passes over every sentence with a figure; a device\u2019s own voice still reads them.<\u002Fp>"],
     ["Talk to the AI", "<p>In Chat press <b>Talk<\u002Fb>, speak, and pause. What was heard appears word by word: tap a word to change it, then Send. With <b>Back and forth<\u002Fb> ticked, Lantern sends what it hears by itself when it is sure of every word, reads the reply aloud and listens again. It stops after 5 turns with no tap. Leaving Chat turns the microphone off.<\u002Fp><p>It listens for 20 seconds at a time. Check every number and unit it heard before you send: it takes milligrams for kilograms and fifteen for fifty, and sounds sure of it. So leave <b>Back and forth<\u002Fb> unticked when a number or a unit matters.<\u002Fp><p>The ear is small and makes mistakes, most with free speech from someone new. Speak plainly, close to the microphone, in a quiet room. Nothing you say leaves the page.<\u002Fp><p>Browsers allow a microphone when Lantern is opened from a file on this device or at localhost. A phone that opens Lantern from another computer on the network can speak but is not allowed to listen.<\u002Fp>"],
     ["Where it comes from", "<p>How words are said was learned from the CMU Pronouncing Dictionary, copyright 1993\u20132015 Carnegie Mellon University. The ear learned from speech made by Lantern itself and by CMU Flite, from a part of LibriSpeech (CC BY 4.0, Vassil Panayotov and others) and from Google Speech Commands (CC BY 4.0, Google). None of their recordings are in Lantern.<\u002Fp>"]
   ]);

@@ -42,3 +42,45 @@ Each is mended as the review says is right, or the thing that cannot be made sur
 Not "does it read this dose rightly" but: (a) is any figure ever handed to Lantern's own voice; (b) is any part
 of a sentence with a figure spoken; (c) does Read aloud say anything that is not on the page at that place, or
 pass over a line without saying so; (d) is prose with no figure read as before (the 12,857 texts).
+
+# The second ruling of the round (2026-12-25, after the fourth reviews)
+
+The fourth review of the reading (`tests/fixtures/review4_1267_voice_floor_reading/FINDINGS.md`) found no figure
+read as a number in 20,000 strings, but 49 rows where words of a sentence with a figure were spoken (a line with
+no full stop, "Pot." taken for a sentence end, a list checked text by text) and 41 where what WAS spoken misled
+with the figure's sentence gone ("What NOT to do in the first 10 minutes" held back, then "Give water. Pull out
+the knife." read). Cutting by the sentence cannot be made sure: where a sentence ends is itself a guess, and a
+sentence with no figure can depend on one that has. So the unit is made as large as it can be.
+
+## F2. All or nothing
+
+1. Lantern's own voice reads a text only when the WHOLE of what it was handed holds no figure. The whole is: the
+   text of one call (speak, play with a string, script); every text of a list given to play; every cue of a
+   subtitle track; the whole document or page a tile reads piece by piece (what WRITER_SPEAK gives as
+   `u.near.list`, and the like for PDF and Learn to Read); the whole of a Chat reply as Read aloud hands it over;
+   every line of a cast or of "Save every line".
+2. If it holds a figure anywhere, NOTHING of it is spoken. It says once: "This text has figures: read it on the
+   screen." and what a person is told on the page says the same, with no count of parts.
+3. The same holds for a letter the voice cannot say (a letter of a script it has no sounds for, such as a CJK
+   numeral or word, Cyrillic, Arabic): the whole is not spoken, and the page says so ("This text has letters
+   Lantern's voice cannot say: read it on the screen."). Signs and emoji that are only left out stay as today.
+4. No sentence is cut, no paragraph is cut, no name is weighed: the code that did those for the floor comes OUT.
+   A figure is what the first ruling lists, tested over the whole text, at the first gate and again at the last
+   (the one call of R.synthesize refuses any text with a figure, whatever came before).
+5. The device's own voices are handed what 1.24.66 handed them. Unchanged.
+
+## C2. Chat's Read aloud: four cuts and a button
+
+1. The CODE test comes out: a program is read as the page shows it (a dose table in a plain fence was told "A
+   program is here").
+2. "A number is missing" only where the page itself shows an unfilled mark: braces that hold nothing but the
+   word result or ans (digits may follow). No test on "?" unless the "?" stands exactly where the page put it
+   for a mark and that can be known from the page; if it cannot be known, the line is read as it stands.
+3. A MAKE block is "Lantern's working" only when the page shows the thing was made; else its lines are read.
+4. A reply whose request to Lantern failed (a warning shown, then the server fails) still has its button.
+
+## M2. Words
+
+While the microphone may already be on, the page does not say or imply that it is off: the waiting line says
+only that Lantern is waiting for sound, and Stop then does not say "was not on yet". Writer: "Finished." is
+never said alone after a sentence the device interrupted or could not say; such a sentence is counted.
