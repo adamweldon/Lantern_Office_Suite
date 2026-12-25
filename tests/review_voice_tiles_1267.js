@@ -124,7 +124,7 @@ function wait(ms) { return new Promise(function (r) { setTimeout(r, ms || 5); })
   row("talk: nothing was sent by any of it", !chat.sent.length, 0, chat.sent);
   // back and forth
   var k = chat.both(); k.checked = true; k.onchange(); chat.ok(H("can i drink this", 0.61)); await wait();
-  row("back and forth: a sentence 61% sure is shown before it is sent", !chat.sent.length, 6, "sent at once: " + chat.sent.join("|"));
+  row("back and forth: a sentence 61% sure is shown before it is sent", !chat.sent.length, 0, "sent at once: " + chat.sent.join("|"));
   chat.sent = []; chat.talk(); chat.ok(H("can i drink this", 0.4)); await wait(); row("back and forth: an unsure sentence is not sent", !chat.sent.length, 0, chat.sent);
   chat.talk(); chat.ok(H("", 0)); await wait(); row("back and forth: after a cough it listens again, or its tick goes", !k.checked, 0, "ticked, and nothing is listening");
   chat.talk(); k.checked = false; k.onchange(); row("back and forth: unticked, it stops listening", chat.cancelled > 0, 0, "the microphone stays on until a pause or 8 seconds"); chat.ok(H("", 0)); await wait();

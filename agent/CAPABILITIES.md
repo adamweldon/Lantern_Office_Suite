@@ -19,6 +19,12 @@ chat "send me the capability list").
 One line each: the date, the version, the tile, what a person can do now, and
 how the AI reaches it ("by hand only" when it cannot yet).
 
+- 2026-12-24, 1.24.67, Voice (new tile): type words and hear them or save a WAV; subtitles to one voice track; a script to a cast of voices; a word's sound corrected; an ear that writes down what is said. English, offline. Lantern's own voice reads no text that holds a figure. The AI: `Lantern.voice` for a module; no line of its own (owes its door).
+- 2026-12-24, 1.24.67, Chat: Talk. Speak a question; the words heard go in the box to check and are never sent by themselves (Back and forth, off by default, does). The AI: gets the question as typed text.
+- 2026-12-24, 1.24.67, Chat: Read aloud under every reply. It says what the page shows, in order, and tells what it leaves out; where Lantern's own voice reads, a reply with a figure is left to the screen. The AI: by hand only.
+- 2026-12-24, 1.24.67, Writer, PDF, Learn to Read: a reading voice on a device that has none, only for a text with no figure in it (numbered steps and dates count); a device's own voices read as before. The AI: by hand only.
+- 2026-12-24, 1.24.67, Video: Speak the captions, each at its own time on an audio track; one figure in any caption and none is spoken. The AI: `Lantern.voice.narrate` for a module; no line of its own.
+- 2026-12-24, 1.24.67, Chat and Voice: the microphone is let go after a pause, at every send, when the tile is left and when no sound comes; "Listening" is said only once it hears. The AI: by hand only.
 - 2026-12-22, 1.24.66, Backup (every tile’s documents): a restore can join. Everything here is kept, a document only in the backup is added, one that differs in both is kept twice with the backup’s named "(copy from backup)"; Join is the choice ticked where there is work here, and the review says the counts first. The AI: by hand only (owes its door).
 - 2026-12-22, 1.24.66, Turtle Code: colours, pen width, sums, numbers with names and words of one’s own (TO ... END); a mistake said with its line, the line selected; a drawing at once, fast, slow or a step at a time, and Stop. The AI: `Lantern.turtleTools` for a module; no line of its own (owes its door).
 - 2026-12-22, 1.24.66, Turtle Code: My programs (kept by name, opened, renamed, deleted, in a backup) and Save picture (a PNG). The AI: by hand only.
@@ -136,6 +142,7 @@ against, and says so in the tile's sheet.
 | Backup, About, Charter, Deckplate, RF Bench | a backup tool; a drawing register; a Smith chart and RF calculator | never | |
 | Learn to Read, Learn Math, Physics, Chemistry, Biology, Sky, Earth, Weather, Clear Thinking, Connections | a school course of the same subject, by what it teaches at each level | never | |
 | Health, Food, Farming, Animals, Repair, Engineering, Community | the handbooks of the field (the coverage list of 2026-11-30) | Repair and Farming audited in 1.24.45 and 1.24.46 | the queue, "Tiles" |
+| Voice | a text-to-speech program; dictation | never (new in 1.24.67) | `agent/tiles/voice.md` (what it does; no product read) |
 
 ## Not feasible in a page
 

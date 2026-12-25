@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.24.67 — A Voice tile: Lantern speaks and listens with no internet; Talk and Read aloud in Chat, a reading voice where the device has none, and spoken captions in Video. Lantern's own voice reads no text that holds a figure (2026-12-24)
+
+**What this version is.** The scheduled run of 2026-12-24, nobody watching, finishing the work of the night before. One request: Adam's focus line of 2026-12-23, the Voice tile built in his Resonance chat ("incorporate the new tile"). It came as 33 modules; it is 51 now, with two of Lantern's own changed (WRITER_SPEAK, RESTORE_GROUPS). It was not published the first night. Three rounds of reviews each found new ways to write a dose that Lantern's own voice read as another dose, and two rounds of mends each added some (`agent/reports/2026-12-23-wip-voice.md`). So this night mended no reading rule: it cut. Which way figures are to be spoken is Adam's to say (`agent/QUESTIONS.md`, 0s). Until he does, Lantern's own voice says no figure at all, and whatever he chooses only widens that.
+
+**What a person sees now.**
+- *A Voice tile (VOICE_TILE, VOICE_TILE_CAST, VOICE_TILE_EAR, and the engine, RES_*, all new).* Lantern had no voice of its own. Now: type words, pick a voice or invent a person by number, set speed, pitch and feeling, play it, or save it as a WAV for a video or a game. Subtitles (.srt, .vtt) become one voice track, each line at its own time. A script with names becomes a scene, or one numbered sound file a line, each character with a voice of their own. A word said wrong can be corrected. "Try the ear" writes down what is said. The sound is worked out by arithmetic as you wait: no recordings, no server. English only.
+- *Chat: Talk (VOICE_CHAT, VOICE_HEARD).* Press Talk, speak, pause. What was heard goes in the box, a button a word, for the person to check. It is never sent by itself, unless the person ticks Back and forth, which is off by default, says that it sends by itself, and stops after 5 turns with no tap.
+- *Chat: Read aloud under every reply (VOICE_REPLY).* It says what the page shows of the reply, line by line, in order. It fills in no number and joins no sum to a sentence. What it does not read (Lantern's working, a table, a number that is missing, an earlier reply that was sent back) it tells at its place in a fixed sentence.
+- *A reading voice where the device has none (VOICE_STANDIN, VOICE_NOTE).* Read aloud in Writer and PDF and the buttons in Learn to Read did not work on a browser with no voice. Lantern's own now answers there, for texts with no figure in them. A device that has voices keeps them, and they are handed the text as before (in Writer a sentence in another script, passed over before, is now handed over too).
+- *Video: Speak the captions (VOICE_VIDEO).* The captions of the open sequence are spoken at their own times, on an audio track of their own. Pressed again, the new voice takes the place of the old.
+- *Writer's Read aloud says what it did not read (WRITER_SPEAK, WRITER_SPEAK_TOLD).* "Finished." stands alone only when every line was handed over and begun. A sentence that failed, broke off or is in other letters than the voice's language is counted, and so are the sentences before the place it began.
+- A help page for the Voice, a Search entry, and names in a backup for what the voice keeps.
+
+**What Lantern's own voice does not read, in plain words.** A text with a figure anywhere in it: a digit, a fraction sign, the 1 of a numbered step, a date, the [1] of a source mark. It reads none of that text. It says once, "This text has figures: read it on the screen." The same for a letter it has no sounds for ("This text has letters Lantern's voice cannot say: read it on the screen."). The whole is the whole: the document, the reply, every caption, every line of a cast. Most real documents hold a figure, so on a device with no voice of its own most real documents are not read aloud. To have a number said, write it in words.
+
+**How it came to that, in three rulings** (`agent/orders/2026-12-24-voice-floor/RULING.md`).
+- *By the sentence.* A sentence with a figure was held back and the rest read. The fourth reviews: no figure spoken in 20,000 mixed strings, but 49 rows where words of the figure's sentence were spoken, and 41 where what was left misled ("What NOT to do in the first 10 minutes" held back, then "Give water. Pull out the knife." read). In Chat a dose table in a plain fence was told "A program is here".
+- *All or nothing.* Where a sentence ends is itself a guess, so no sentence is cut at all. The fifth reviews: no figure spoken in 300,000 mixed strings; 1,089 of 1,102 rows written blind right, the other 13 silent. Read aloud's text: no line unseen, out of order or without its button in 377 replies by hand and 1,550 at random. Not yet at the seams where the whole is put together: a last paragraph in Writer that is only a fraction sign, a number alone on a line in a subtitle file, half-width katakana. And the microphone stayed on when Lantern answered a sent question by rule, without the model.
+- *The seams.* The whole of a subtitle track is its raw text, less only the header, the time lines and a cue number above one. Writer hands over every paragraph. What is not surely a sign is a letter and refuses the whole. The microphone is let go at every send. No line of signs is passed over in Read aloud.
+- LEAD: sixth review (what it found, and whether anything was cut after it).
+
+**The microphone.** On from a press of Talk or Listen (with Back and forth ticked, again after each reply is read) and never left on: let go at Stop, after a pause, after 8 seconds with no word, 20 seconds after the first, after 5 seconds with no sound from the device at all, at every send, and when the tile is left. "Listening" is said only from the first sound on; until then the line says that Lantern waits for sound. Never two at once.
+
+**What the AI gets.** No line of its own. A reply gains two buttons a person can press; what is sent to the model is as before for a person who never presses Talk. For a module: `Lantern.voice` (`say`, `clip`, `captions`, `script`, `listen`, `narrate`).
+
+**Known and left.**
+- Lantern's own voice and figures, as above: Adam's to widen (0s).
+- A page of a PDF and a word in Learn to Read are each a whole of their own, so a page with no figure is read though the next one has some. In Chat a table is told ("More is shown here: see the screen."), and the voice does not see whether it holds figures.
+- In subtitles a number alone on the line above a time line is taken for the cue's number.
+- In a cast script "Do not give:" is taken for a speaker's name (as the tile came). "lOO mg", with letters for noughts, is said "loo". A picture that shows a number (a clock, a medal) is left out and told.
+- Read aloud tells and does not read the words beside a missing number, and a warning that stands only in a reply Lantern sent back.
+- The ear hears about one word in five of a stranger's open speech, and 84% of single words from a list of 30 (the figures it came with). It takes "milligrams" for "kilograms" and fifteen for fifty. The help page says to check every number and unit.
+- The browser refuses the microphone to a page opened over http from another computer.
+- The rules that say figures are still in the page, tested, and reached by no figure.
+- Licences: the word table holds pronunciations of the CMU Pronouncing Dictionary, which the help page credits and LICENSE does not; the ear's weights were learned from speech under CC BY 4.0; the engine's TypeScript source is not in the repository. Adam's to settle before any merge to `main`.
+- The single file is 9.7 MB where it was 9.1.
+
+**What was tested.** Eleven reviewers who had not written it, over two nights, before the sixth review; their inputs are replayed in `npm test`. LEAD: the whole `npm test` (how many suites, which run, what had to be made again) and the browser tests. LEAD: the sixth review's rows and replay.
+
+**What was not.** Nobody has heard it: no loudspeaker, no live microphone (a sound file stood in for one), no phone, no Firefox or Safari. No model ran on it; Chat's instructions to the model are not changed by it, Chat only gains buttons.
+
 ## 1.24.66 — A restore that joins documents; Code Lab and Turtle Code weighed against the Arduino IDE, VS Code and Scratch for the first time, with a larger Turtle language, Step, My programs, Go to line, a list of a program’s parts and Tidy; a number typed under a recipe card’s own line (2026-12-22)
 
 **What this version is.** The scheduled run of 2026-12-22, nobody watching. Three requests in one version, as seven orders that share no module, then five mends and two more after reviews. First, Adam’s focus line of 2026-12-22 ("automatic saving, join documents"): the restore split (RESTORE_CORE and BACKUP were full) and Join built on it. Second, the standing work: Code Lab and Turtle Code, never weighed (`agent/tiles/codelab.md`; the products from memory, no help page could be opened). Third, his line of 2026-12-10: the one idea written down from GitHub’s runs (`agent/orders/2026-12-21-helps/RUNS.md`, section 6), built, found wrong by a reviewer for most cards, and kept only where a closed grammar reads the question.

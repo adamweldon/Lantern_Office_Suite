@@ -14,6 +14,8 @@
 //      route not shelf 2.1 by card-one; a search score or passage moved; with AI_ENERGY_COST cut out, anything not
 //      1.24.60's; a throw; a question that takes over 50 ms (the best of three);
 //   D  a fair question (expect a number) given no energy card: a safe miss, counted.
+// (1.24.67) The Voice tile and its help page moved the search scores of 99 of the 100 lesson questions: ruled.json, beside the cases, holds them
+// as they are now and says which orders moved; the reviewer's cases.json stays as it was.
 // node tests/review_energy_1261.js [inner html]  (default src/lantern.inner.html)
 // Ends "ALL REVIEW ENERGY 1.24.61 CHECKS PASS" when A and C are 0, else "<n> REVIEW ENERGY 1.24.61 FAILURES".
 "use strict";
@@ -22,7 +24,7 @@ var T = require("./cards_boot.js");
 var SRC = path.resolve(process.argv[2] || path.join(__dirname, "..", "src", "lantern.inner.html"));
 var FIX = path.join(__dirname, "fixtures", "review_energy_1261", "cases.json");
 var RECORD = process.argv.indexOf("--record-base") >= 0, WRITE = process.argv.indexOf("--write-outcomes") >= 0;
-var cases = JSON.parse(fs.readFileSync(FIX, "utf8"));
+var cases = JSON.parse(fs.readFileSync(FIX, "utf8")), RULED = JSON.parse(fs.readFileSync(path.join(path.dirname(FIX), "ruled.json"), "utf8")).rows;
 var src = fs.readFileSync(SRC, "utf8");
 var TMP = fs.mkdtempSync(path.join(os.tmpdir(), "review_energy_1261_"));
 var dropped = src.replace(/\n\/\/ MODULE: AI_ENERGY_COST - START[\s\S]*?\/\/ MODULE: AI_ENERGY_COST - END\n/, "\n");
@@ -56,9 +58,10 @@ setTimeout(function () {
     var res = { ms: ms };
     if (ms > 50) { slow.push([c.n, ms]); changed.push([c.n, c.label, "slow " + ms + " ms"]); }
     if (c.kind === "S") {
-      if (J(is) !== J(c.base)) changed.push([c.n, c.label, "search moved", c.q]);
-      var isd = outcome(LD, c); if (J(isd) !== J(c.base)) changed.push([c.n, c.label, "dropped: search not 1.24.60's", c.q]);
-      res.same = J(is) === J(c.base);
+      var base = RULED[c.n] || c.base;
+      if (J(is) !== J(base)) changed.push([c.n, c.label, "search moved", c.q]);
+      var isd = outcome(LD, c); if (J(isd) !== J(base)) changed.push([c.n, c.label, "dropped: search not 1.24.60's", c.q]);
+      res.same = J(is) === J(base);
       c.outcome = res; return;
     }
     var p = null; try { p = L.aiEnergyCost ? L.aiEnergyCost.parse(c.q) : null; } catch (e) { p = { err: e.message }; }

@@ -36,7 +36,7 @@ K.run("SUBTITLES", async function () {
   c = cap("1\n00:00:01,000 --> 00:00:08,000\nFirst part.\n\nSecond part.\n\n2\n00:00:09,000 --> 00:00:10,000\nEnd.\n");
   K.check("own", "an empty line inside a cue: read whole", c.say === "first part second part end", c.say);
   c = cap("1\n" + cue("00:00:01,000", "00:00:03,000", "Hello.") + "2\n00:00:04 -> 00:00:06\nGoodbye.\n\n3\nno times here\n\n");
-  K.check("own", "cues that could not be read are counted: clip.bad", c.bad === 2 && c.say === "hello", [c.bad, c.say]);
+  K.check("own", "cues that could not be read are counted: clip.bad, and the track is refused whole", c.bad === 2 && c.say === FIGS, [c.bad, c.say]);
   K.check("own", "and the first of them is given: clip.badFirst", /Goodbye/.test(c.badFirst || ""), c.badFirst);
   c = cap("1\n" + cue("00:00:01,000", "00:00:03,000", "Hello.")); K.check("own", "none lost: clip.bad is 0", c.bad === 0 && !c.badFirst, [c.bad, c.badFirst]);
   c = cap("1\n" + cue("00:00:05,000", "00:00:03,000", "Hello there my friend.")); d = cap("1\n" + cue("00:00:05,000", "00:00:15,000", "Hello there my friend."));

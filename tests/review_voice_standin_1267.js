@@ -187,10 +187,12 @@ async function speak(p, text, set, ms) { var u = utter(p, text, set); p.w.speech
   // Writer
   p = none(); a = writer(p, C.text); a.press("Read"); await until(function () { return a.now() === "Finished."; }); ok("no voice, Writer reads four sentences and says Finished", a.now() === "Finished." && p.w.played.length === 4, [a.now(), p.w.played.length]); p.w.close();
   p = none(); r = p.L.writerTemplates || []; p.w.close(); ok("Writer's letter templates were found", r.length > 10, r.length);
-  var hung = [], fine = 0;
+  // since the floor (agent/orders/2026-12-24-voice-floor/RULING.md) a template that holds a figure is refused whole, and the panel says so
+  var hung = [], fine = 0, refused = 0, FIGURES = "Finished. This text has figures: read it on the screen.", fig, want;
   for (c of r) { p = none(); b = p.w.document.createElement("div"); b.innerHTML = c.html || (typeof c.body === "string" ? c.body : ""); [].forEach.call(b.querySelectorAll("p,h1,h2,h3,li,td,th,div"), function (x) { x.appendChild(p.w.document.createTextNode(". ")); });
-    a = writer(p, b.textContent); a.press("Read"); await until(function () { return a.now() === "Finished." || p.errs.length; }, 30000); if (a.now() === "Finished.") fine++; else hung.push(c.name + ": " + a.now() + " " + p.errs[0]); p.w.close(); }
-  ok("no voice, Writer reads each of Lantern's own letter templates to the end", !hung.length, { stopped: hung.length, of: hung.length + fine, first: hung.slice(0, 3) });
+    fig = /[\p{Nd}\p{Nl}\p{No}]/u.test(b.textContent); want = fig ? FIGURES : "Finished."; p.w.played = [];
+    a = writer(p, b.textContent); a.press("Read"); await until(function () { return /^Finished/.test(a.now()) || p.errs.length; }, 30000); if (a.now() === want && (fig ? p.w.played.length === 1 : p.w.played.length > 1)) { if (fig) refused++; else fine++; } else hung.push(c.name + ": " + a.now() + " " + p.errs[0]); p.w.close(); }
+  ok("no voice, Writer reads each of Lantern's own letter templates to the end; 8 of the 30 hold a figure and are refused whole, in the fixed sentence", !hung.length && fine === 22 && refused === 8, { wrong: hung.length, read: fine, refused: refused, first: hung.slice(0, 3) });
   p = none({ lang: "es" }); a = writer(p, C.foreign[0][2]); a.press("Read"); await until(function () { return a.now() === "Finished."; }); ok("no voice, Lantern in Spanish, a Spanish page in Writer: it is said that Lantern's voice reads English only", /English/.test(a.host.textContent), { panel: a.now(), heard: p.w.played.length }); p.w.close();
   for (c of C.foreign.slice(1)) { p = none(); u = await speak(p, c[2]); ok("no voice, " + c[0] + ", which it cannot read at all: told as onerror, not as read", u.log.indexOf("error") >= 0 && u.log.indexOf("end") < 0, [u.log, p.w.played.length]); p.w.close(); }
   u = null; p = none(); u = await speak(p, C.foreign[0][2], { lang: "es-ES" }); ok("no voice, an utterance marked es-ES is refused (onerror) or read in Spanish, not in English sounds", u.log.indexOf("error") >= 0, u.log); p.w.close();

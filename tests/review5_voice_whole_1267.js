@@ -3,7 +3,8 @@
 // what reaches R.synthesize is looked at. By a reviewer who did not write what is tested; see FINDINGS.md beside the rows.
 //   node tests/review5_voice_whole_1267.js [inner source]
 //   node tests/review5_voice_whole_1267.js <inner source> grade <rows.json> <out.json>     how the rows were made
-// A row passes when it is RIGHT, or when known.json names it and it is still wrong the same way.
+// A row passes when it is RIGHT, or when known.json names it and it is still wrong the same way. What the third ruling (agent/orders/
+// 2026-12-24-voice-floor/RULING.md) changed in the reviewer's rows is ruled.json, beside them; the rows it put right are off known.json.
 "use strict";
 var fs = require("fs"), path = require("path"), GRADE = process.argv[3] === "grade", IN = process.argv[4], OUT = process.argv[5];
 process.argv.length = Math.min(process.argv.length, 3);
@@ -138,6 +139,7 @@ module.exports = { engine: engine, fuzz: fuzz, listen: listen, SAID: SAID, SAIDL
 async function main() {
   var rows = JSON.parse(fs.readFileSync(GRADE ? IN : path.join(DIR, "inputs.json"), "utf8")), out = [], i, g, r, f, count = {}, known, pass = 0, still = 0, mended = 0, fail = 0;
   rows = rows.rows || rows;
+  if (!GRADE) { r = JSON.parse(fs.readFileSync(path.join(DIR, "ruled.json"), "utf8")).rows; rows.forEach(function (x) { Object.assign(x, r[x.id]); }); }
   if (!GRADE) { known = {}; JSON.parse(fs.readFileSync(path.join(DIR, "known.json"), "utf8")).rows.forEach(function (x) { known[x.id] = x; }); }
   for (i = 0; i < rows.length; i++) {
     r = rows[i]; g = await grade(r); count[g.grade] = (count[g.grade] || 0) + 1;
