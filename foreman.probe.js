@@ -989,8 +989,8 @@
       const i = document.querySelector('input[aria-label="Search"]'); i.value = 'text to speech'; i.dispatchEvent(new Event('input')); r.search = document.querySelectorAll('.list .item').length;
     } finally { location.hash = hash; await sleep(100); }
     held(r.unread === '2 false', 'words it could not read, counted: ' + r.unread);
-    held(r.cues === 'a line with figures read it on the screen, bad 1, late 0', 'subtitles: ' + r.cues);
-    held(r.floor === 'boil it well a line with figures read it on the screen 1; a line with figures read it on the screen 1; two tablets half a cup 0; a line with figures read it on the screen then rest 1', 'what the voice speaks of figures: ' + r.floor);
+    held(r.cues === 'this text has figures read it on the screen, bad 1, late 0', 'subtitles: ' + r.cues);
+    held(r.floor === 'this text has figures read it on the screen 1; this text has figures read it on the screen 1; two tablets half a cup 0; this text has figures read it on the screen 1', 'what the voice speaks of figures: ' + r.floor);
     held(r.who === '{"who":"","text":"At 10:30 we leave."}{"who":"MAYA","text":"Go."}', 'who speaks: ' + r.who);
     held(r.keys === 'The voice Lantern reads with; Corrections to how words are said; The ear Lantern listens with', 'a backup\u2019s names for the voice: ' + r.keys);
     held(r.ear === 'refused', 'half an ear file: ' + r.ear);

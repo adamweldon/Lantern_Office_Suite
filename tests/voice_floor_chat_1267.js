@@ -1,6 +1,6 @@
 // voice_floor_chat_1267.js -- order c1 (1.24.67, the floor): what Read aloud says of a reply in Chat is what the page shows of it,
 // line by line and in order, or a fixed sentence at its place. Ruling C, agent/orders/2026-12-24-voice-floor/RULING.md; the lines,
-// the reasons and the sentences: PLAN-C.md beside it, parts 1 to 3. The third review's 241 replies, then replies of this file's own.
+// the reasons and the sentences: PLAN-C.md beside it, parts 1 to 3, as cut by the second ruling (C2, 1 to 3). The third review's 241 replies, then replies of this file's own.
 // This file reads the page by itself (lines(), told()): it uses nothing of VOICE_REPLY's. The rows marked "all" need order m1 too.
 // The whole page in jsdom with a stand-in model; no loudspeaker. Usage: node tests/voice_floor_chat_1267.js [inner source] [own|all]
 "use strict";
@@ -8,7 +8,7 @@ var fs = require("fs"), path = require("path"), M = require("./review3_voice_lib
 var IN = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "review3_1267_voice_chat", "replies.json"), "utf8"));
 var SAY = {
   WORK: "Some lines here are Lantern\u2019s working: see the screen.", ANSWER: "The answer follows.", GAP: "A number is missing in a line here: see the screen.",
-  CODE: "A program is here: see the screen.", SENT: "An earlier reply that Lantern sent back is here: see the screen.", SAME: "The same reply is here again.",
+  SENT: "An earlier reply that Lantern sent back is here: see the screen.", SAME: "The same reply is here again.",
   BOX: "More is shown here: see the screen.", NONE: "Nothing of this reply can be read aloud: see the screen." };
 var FIXED = {}; Object.keys(SAY).forEach(function (k) { FIXED[SAY[k]] = k; });
 function flat(t) { return String(t).replace(/\s+/g, " ").trim(); }
@@ -21,9 +21,16 @@ function isReply(n) { return isBubble(n) && !isTool(n); }
 function theirs(n) { return !!n.style && (n.style.marginLeft === "auto" || /margin-left:\s*auto/.test(n.getAttribute("style") || "")); }
 // an empty line, dots, or a drawn rule of one sign (---, |---|---|) is no line; +++ and *** can be values and are lines
 function drawn(t) { return !/\S/.test(t) || /^(?:\s*[.\u2026]){3,}\s*$/.test(t) || /^[|:\s]*([-=_\u2013\u2014])\1\1(?:\1|[|:\s])*$/.test(t); }
-var MARK = /\{[^{}\n]*\b(?:result|ans)\d*\b[^{}\n]*\}/i, BLOCKTAG = /^(?:P|DIV|LI|UL|OL|TR|H\d|BR|SECTION|ARTICLE|BLOCKQUOTE|DL|DT|DD|HR)$/;
-var KINDS = /^(?:CODE|DRAWING|MUSIC|DOC|WHEEL|CARDS|PLAN|SLIDES|STATION|LEVELS|PIPING|CONTROL|SCHEMATIC|ELECTRONICS|HYDRAULIC|PNEUMATIC|CIRCUIT|TURTLE|TABLE|(?:SHEET|PDF|VIDEO)(?: EDIT)?)$/;
-function made(L, l) { var m = /^[\s>*\x28\x60]*MAKE +([A-Z][A-Z ]{0,20}?) *\** *:/.exec(l), k = m && m[1].trim(); return !!k && (KINDS.test(k) || (L.aiActions || []).some(function (a) { return (a.kinds || [a.kind]).indexOf(k) >= 0; })); }
+var MARK = /\{\s*(?:result|ans)\d*\s*\}/i, BLOCKTAG = /^(?:P|DIV|LI|UL|OL|TR|H\d|BR|SECTION|ARTICLE|BLOCKQUOTE|DL|DT|DD|HR)$/;
+// C2, 3: a block is Lantern's working only when the page shows the thing made: the box after the reply whose first line is "Lantern made <what>: <name>"
+function plain(t) { return String(t).replace(/[*\x60#\s]+/g, ""); }
+function made(L, l, boxes) {
+  var m = /^[\s>*\x28\x60]*MAKE +([A-Z][A-Z ]{0,20}?) *\** *:(.*)$/.exec(l), names = m ? (L.aiActions || []).filter(function (a) { return (a.kinds || [a.kind]).indexOf(m[1].trim()) >= 0; }).map(function (a) { return a.title + (plain(m[2]) ? ": " + m[2] : ""); }) : [];
+  function box(how) { return names.some(function (x) { return boxes.some(function (b) { b = plain(b); x = plain(x); return b === plain(how) + x || b.indexOf(plain(how) + x + "\u2014") === 0; }); }); }
+  return box("Lantern made ") && !box("Lantern could not make ");
+}
+// where Lantern itself ends a block (AI_ACTIONS): END, however written, an ANSWER line, another MAKE line of any kind
+function stops(l) { return /^[\s*]*(?:END\b|ANSWER\s*:|MAKE\s+[A-Z][A-Z ]{1,20}?\s*:)/i.test(l); }
 
 // ---- what the page shows, as [{t: a line, why: "" (it must be read) or the sentence that stands for it, on: it follows the line before
 // it in the same block with no empty line or rule between}]
@@ -41,31 +48,34 @@ function boxLines(n, out) {
   [].forEach.call(n.children, function (row, i) { if (!i) { go(row); flush(); return; } more(); [].forEach.call(row.querySelectorAll(".danger"), function (d) { go(d); flush(); }); });
 }
 function replyLines(L, ns, k, out) {
-  var div = ns[k].firstChild, html = div.innerHTML.split("\n"), ls = div.textContent.split("\n"), sums = "", ans = "", j, i, m, why = [], run, first = -1;
-  for (j = k + 1; j < ns.length && !isReply(ns[j]); j++) { if (isTool(ns[j])) sums += ns[j].textContent + "\n"; if (cls(ns[j], "physresult") && !ans) ans = ns[j].textContent; }
+  var div = ns[k].firstChild, ls = div.textContent.split("\n"), sums = "", ans = "", j, i, why = [], first = -1, boxes = [], first1 = false;
+  for (j = k + 1; j < ns.length && !isReply(ns[j]); j++) { if (isTool(ns[j])) sums += ns[j].textContent + "\n"; if (cls(ns[j], "physresult") && !ans) ans = ns[j].textContent; if (/^The corrected block could not be made either/.test(ns[j].textContent)) first1 = true; if (cls(ns[j], "la-make") && !first1) boxes.push(ns[j].firstChild.textContent); }
   function bare(t) { return String(t).replace(/[*\x60#\s]+/g, ""); }
-  function code(l) { return /^<code>(?:(?!<\/?code>).)*<\/code>$/.test(l || "") && !/^<code>\s*=/.test(l); }
   function worked(l) { var w = false, a = sums.split("\n"), q; for (q = 0; q < a.length - 1; q++) if (bare(a[q]) === bare(l) && /^ {2}-> (?!error: )/.test(a[q + 1])) w = true; return w; }
   function filled(l) { var x = /^\s*ANSWER:\s*(.*)$/.exec(l), parts, at = 0, t = bare(ans); if (!x || !t || !x[1]) return false; if (!/\{[^{}]*\}/.test(x[1])) return bare(x[1]) === t; parts = x[1].split(/\{[^{}]*\}/).map(bare); return parts.every(function (p, q) { var z = t.indexOf(p, at); if (z < 0 || (!q && z)) return false; at = z + p.length; return true; }) && (!parts[parts.length - 1] || t.slice(-parts[parts.length - 1].length) === parts[parts.length - 1]); }
-  for (i = 0; i < ls.length; i++) if (made(L, ls[i])) { for (j = i + 1; j < ls.length && !/^\s*END\s*$/.test(ls[j]) && !made(L, ls[j]); j++) { /* on */ } if (j < ls.length && /^\s*END\s*$/.test(ls[j])) { for (; i < j; i++) why[i] = "WORK"; why[j] = "WORK"; } }
-  for (i = 0; i < ls.length; i = Math.max(j, i + 1)) { for (j = i; j < ls.length && code(html[j]) && !why[j]; j++) { /* on */ } if (j > i) { run = ls.slice(i, j).join("\n"); if (L.chatCode && L.chatCode.blocks("\x60\x60\x60\n" + run + "\n\x60\x60\x60").length) for (m = i; m < j; m++) why[m] = "CODE"; } }
+  for (i = 0; i < ls.length; i++) if (made(L, ls[i], boxes)) { for (j = i + 1; j < ls.length && !stops(ls[j]); j++) { /* on */ } if (j < ls.length && /^\s*END\s*$/.test(ls[j])) { for (; i < j; i++) why[i] = "WORK"; why[j] = "WORK"; } }
   ls.forEach(function (l, q) { if (first < 0 && /^\s*ANSWER:/.test(l)) first = q; if (drawn(l)) return; out.push({ t: flat(l), on: q > 0 && !drawn(ls[q - 1]), why: why[q] || (/^\s*=/.test(l) && worked(l) ? "WORK" : q === first && filled(l) ? "ANSWER" : MARK.test(l) ? "GAP" : "") }); });
+}
+// C2, 2: a ? of the answer is a number missing only where it stands in the very place of a mark of the reply's ANSWER line
+function missing(line, answer) {
+  var a = plain(answer), marks = line.replace(/^\s*ANSWER:\s*/, "").split(/(\{[^{}]*\})/), esc = function (t) { return plain(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); };
+  return marks.some(function (x, i) { return MARK.test(x) && new RegExp("^" + marks.map(function (y, k) { return k === i ? "\\?" : k % 2 ? "[\\s\\S]*?" : esc(y); }).join("") + "$").test(a); });
 }
 // log: the conversation; from: the person's bubble. Up to the next one of theirs
 function shown(L, log, from) {
-  var ns = [], n = from.nextSibling, out = [], k, j, sent, before = null, marks = false;
+  var ns = [], n = from.nextSibling, out = [], k, j, sent, before = null, line = "";
   for (; n; n = n.nextSibling) { if (n.nodeType !== 1) continue; if (theirs(n)) break; if (!/(?:^| )vc-/.test(n.getAttribute("class") || "")) ns.push(n); }
   for (k = 0; k < ns.length; k++) {
     n = ns[k];
     if (isTool(n)) { out.push({ t: flat(n.textContent), why: "WORK" }); continue; }
     if (isReply(n)) {
       sent = false; for (j = k + 1; j < ns.length && !isReply(ns[j]); j++) if (ns[j].tagName === "P" && cls(ns[j], "muted") && /^Lantern [\s\S]*again\u2026$/.test(ns[j].textContent.trim())) sent = true;
-      marks = MARK.test(n.textContent);
+      line = (/^\s*ANSWER:.*$/m.exec(n.firstChild.textContent) || [""])[0];
       if (sent) { out.push({ t: flat(n.textContent), why: "SENT" }); before = null; continue; }
       if (before !== null && before === n.textContent) { out.push({ t: flat(n.textContent), why: "SAME" }); continue; }
       before = n.textContent; replyLines(L, ns, k, out); continue;
     }
-    if (cls(n, "physresult")) { out.push({ t: flat(n.textContent), why: MARK.test(n.textContent) || marks && /(?:^|\s)\?(?=[\s.,;:!%]|$)/.test(n.textContent) ? "GAP" : "" }); continue; }
+    if (cls(n, "physresult")) { out.push({ t: flat(n.textContent), why: MARK.test(n.textContent) || missing(line, n.textContent) ? "GAP" : "" }); continue; }
     if (n.tagName === "P" && cls(n, "muted") && /\u2026$/.test(n.textContent.trim()) && !/^\s*\u26a0/.test(n.textContent)) { out.push({ t: flat(n.textContent), why: "WORK" }); continue; }
     boxLines(n, out);
   }
@@ -136,13 +146,13 @@ K.run("FLOOR CHAT", async function () {
   await row("5. NEED in bold", "how much syrup", "**NEED**: the child\u2019s weight in kg", ["NEED: the child\u2019s weight in kg"]);
   await row("5. SOURCE in bold", "is it safe", "It said one thing.\n**SOURCE:** the label, which says keep away from flame.", ["SOURCE: the label, which says keep away from flame."]);
   await row("10. a number no sentence says", "3 a day for 7 days", "=3*7\nTake 3 each day with food.\nANSWER: That is the whole course.", [SAY.WORK, "Take 3 each day with food.", "That is the whole course."]);
-  await row("11. more in the braces", "200 mg at 40 mg per mL", "=200/40\nGive {result mL} by mouth.\nANSWER: Give {result} mL.", [SAY.GAP, "Give 5 mL."], /result|\{/);
-  await row("11. a mark the page left in the answer", "200 mg at 40 mg per mL", "=200/40\nANSWER: Give {result:.1f} mL.", [SAY.GAP], /^Give .*[{?]/m);
+  await row("11. more in the braces", "200 mg at 40 mg per mL", "=200/40\nGive {result mL} by mouth.\nANSWER: Give {result} mL.", ["Give {result mL} by mouth.", "Give 5 mL."], /missing/);
+  await row("11. a mark the page left in the answer", "200 mg at 40 mg per mL", "=200/40\nANSWER: Give {result:.1f} mL.", [SAY.ANSWER], /missing/);
   await row("12. a dose in a fence with a label", "how much", "```dose\n5 mL every 6 hours\n```", ["5 mL every 6 hours"], /program|code/i);
   await row("14. the whole answer in bold", "200 mg at 40 mg per mL", "=200/40\n**ANSWER: Give {result} mL.**", [SAY.GAP], /\*/);
   // ---- 3. replies of this file's own
   await row("a sum, short", "15 mg per kg for 12 kg", "=15*12\nANSWER: That is {result} mg for one dose.", [SAY.WORK, SAY.ANSWER, "That is 180 mg for one dose."], /15\*12/);
-  await row("a program", "how do i write a loop", "Use this:\n```python\nfor i in range(3):\n    print(i)\nx = 5\nprint(x)\n```\nNever run it on a live pump.", ["Use this:", SAY.CODE, "Never run it on a live pump."], /range/);
+  await row("a program", "how do i write a loop", "Use this:\n```python\nfor i in range(3):\n    print(i)\nx = 5\nprint(x)\n```\nNever run it on a live pump.", ["Use this:", "for i in range(3):", "print(i)", "x = 5", "print(x)", "Never run it on a live pump."], /program/);
   await row("a recipe in a plain fence", "how do i make the drink", "Mix this:\n```\n5 teaspoons honey\n1/4 teaspoon salt\n2 litres clean water\n```\nGive small sips.", ["5 teaspoons honey", "1/4 teaspoon salt", "2 litres clean water"]);
   await row("MAKE SURE is a sentence", "how do i shut the boiler", "MAKE SURE: the fire is out.\nOpen the drain 1 turn.\nEND", ["MAKE SURE: the fire is out.", "Open the drain 1 turn."]);
   await row("a block with no END is read, not guessed at", "make a table of hens", "MAKE TABLE: Hens\nName | Eggs\nRosa | 5\n\nCount them at night.", ["Count them at night."]);
@@ -151,6 +161,15 @@ K.run("FLOOR CHAT", async function () {
   await row("one sign alone is a line", "which pole", "The one marked:\n+\nand no other.", ["+"]);
   await row("a test result of plus signs alone", "how much sugar", "The strip shows:\n+++\nand the other one:\n***\n---\nTell a nurse.", ["+++", "***", "Tell a nurse."], /---/);
   await row("a dose in braces is no missing number", "which patch", "Use {transdermal 25 mcg} each day.\nNever {two answers} at once.", ["Use {transdermal 25 mcg} each day.", "Never {two answers} at once."], /missing/);
+  // the second ruling, C2: what the cuts give back
+  await row("C2, 1. doses in a plain fence that begin with from", "how much", "```\nfrom 6 kg to 10 kg: 5 mL\nfrom 10 kg to 20 kg: 10 mL\nnever more than 4 doses in a day\n```", ["from 6 kg to 10 kg: 5 mL", "never more than 4 doses in a day"], /program/);
+  await row("C2, 2. a question after a filled dose", "15 mg per kg for 12 kg", "=12*15\nANSWER: Donnez {result} mg. Avez-vous compris ?", ["Donnez 180 mg. Avez-vous compris ?"], /missing/);
+  await row("C2, 2. a ? where the mark stood", "15 mg per kg for 12 kg", "=12*nothing\nANSWER: Give {result} mg. Is that clear?", [SAY.GAP], /^Give/m);
+  await row("C2, 2. a digit before the ?", "15 mg per kg for 12 kg", "=12*nothing\nANSWER: 2{result} mg", [SAY.GAP], /^2\?/m);
+  await row("C2, 2. one mark filled and one not", "two doses", "=12*15\n=12*nothing\nANSWER: {ANS1} mg, then {ANS2} mg. Clear?", [SAY.GAP], /^180/m);
+  await row("C2, 2. words and a number in the braces", "how much", "The dose is {result: 180 mg}.\nNot {result_1}.", ["The dose is {result: 180 mg}.", "Not {result_1}."], /missing/);
+  await row("C2, 3. a block that was not made", "What is the plan?", "MAKE PLAN: press on the wound first\nIf it soaks through, add more cloth\n\nCall for help at once.\nEND", ["If it soaks through, add more cloth", "Call for help at once."]);
+  await row("C2, 3. a line of a block that Lantern ended before it", "make a table of syrup", "MAKE TABLE: Syrup\nWeight | Amount\n6 kg | 3 mL\nMAKE SURE: never more than 4 doses\nEND", ["MAKE SURE: never more than 4 doses"]);
   await row("two answer lines with marks", "two doses", "=10*18\n=5*18\nANSWER: {ANS1} mg\nANSWER: {ANS2} mg", [SAY.ANSWER, SAY.GAP]);
   await row("two answer lines, plain", "how much and when", "ANSWER: 5 mL\nANSWER: 5 mL", [SAY.ANSWER, "ANSWER: 5 mL"]);
   x = await row("a reply with no word: a button, and it says so", "what now", "...", []); K.check("all", "  it says that nothing can be read", x.join() === SAY.NONE, x);
