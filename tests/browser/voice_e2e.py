@@ -1,7 +1,7 @@
 # voice_e2e.py -- Lantern's voice and ear (VOICE, RES_ modules) in a real browser, as a person meets them: the browser has
 # no voice of its own; Writer and PDF read aloud and Learn to Read's buttons speak anyway; the Voice tile plays, saves a
 # WAV, a subtitle track and a cast; Chat's Talk hears a sentence from the microphone (a sound file stands in for it),
-# shows each word, sends it to the AI (a stand-in) and reads the reply aloud; the Video tile speaks its captions.
+# shows each word, sends it to the AI (a stand-in) and reads the reply aloud; the Video tile says Speak the captions is switched off.
 # Usage: python3 tests/browser/voice_e2e.py [Lantern_Office_Suite.html]
 import os, sys, json, struct, subprocess, tempfile, wave
 from playwright.sync_api import sync_playwright
@@ -60,8 +60,8 @@ with sync_playwright() as p:
     g.get_by_label("Ear file").set_input_files(os.path.join(OUT, "ear.txt")); g.wait_for_timeout(900); check("a taught ear is taken in and kept", g.get_by_text("In use: t-test small").count() == 1 and g.evaluate("Lantern.store.get('voice.ear', '').length > 1000"))
     # the Video tile
     go(g, "video"); g.wait_for_timeout(800)
-    r = g.evaluate("""async () => { const V = Lantern.video, A = V.app; if (!A.seq) A.newProject(); A.exec('t', s => { s.cap = V.cap.toFrames([{start: 1, end: 3, text: 'The river is rising.'}, {start: 5, end: 7, text: 'Move to high ground.'}], s); }); const ok = await Lantern.voice.narrate('Bright'); const t = A.seq.a[A.seq.a.length - 1]; return {ok, clips: t.clips.length, start: t.clips[0] && t.clips[0].start, name: t.clips[0] && t.clips[0].name, msg: A.msg}; }""")
-    check("the Video tile speaks its captions on a new audio track", r["ok"] and r["clips"] == 1 and r["start"] == 0, r)
+    r = g.evaluate("""async () => { const V = Lantern.video, A = V.app; if (!A.seq) A.newProject(); A.exec('t', s => { s.cap = V.cap.toFrames([{start: 1, end: 3, text: 'The river is rising.'}, {start: 5, end: 7, text: 'Move to high ground.'}], s); }); const ok = await Lantern.voice.narrate('Bright'); const t = A.seq.a[A.seq.a.length - 1] || {clips: []}; return {ok, clips: t.clips.length, start: t.clips[0] && t.clips[0].start, name: t.clips[0] && t.clips[0].name, msg: A.msg}; }""")
+    check("the Video tile speaks no captions, brings no clip in and says why (the fourth ruling)", r["ok"] is False and r["clips"] == 0 and r["msg"] == "Speak the captions is switched off: an import can lose words, and Lantern cannot tell imported captions from typed ones. Check imported captions against their file.", r)
     check("Speak the captions is in the Captions panel", g.evaluate("() => { const h = document.createElement('div'); Lantern.video.panels.captions(h); return h.textContent.indexOf('Speak the captions') >= 0; }"))
     t = g.evaluate("async () => { const r = await Lantern.selftest.run(); return [Lantern.selftest.tests.some(x => /voice:/.test(x.name)), r.fail]; }"); check("its selftest passes", t[0] and not t[1], t); b.close()
     # talking to the AI

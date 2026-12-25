@@ -65,7 +65,8 @@ K.run("SUBTITLES", async function () {
   var a = R.speak("cat", { speed: 0.45 }).seconds, b = R.speak("cat", { speed: 0.55 }).seconds; K.check("own", "a speed of 0.45 is slower than 0.55", a > b * 1.05, [a, b]);
   a = R.speak("cat", { speed: 0.1 }).seconds; b = R.speak("cat", { speed: 0.4 }).seconds; K.check("own", "and 0.4 is the slowest", a === b && b > R.speak("cat", { speed: 0.45 }).seconds, [a, b]);
 
-  // ---- the Video tile's narrator, over a stand-in of the tile: what it asks to be spoken, and what it says
+  // ---- the Video tile's narrator, over a stand-in of the tile: switched off whole since the fourth ruling (2026-12-25): it asks for nothing to be spoken, brings nothing in and says why
+  var OFF = "Speak the captions is switched off: an import can lose words, and Lantern cannot tell imported captions from typed ones. Check imported captions against their file.";
   function video(list, make) {
     var p = K.page(["VIDEO_TIME", "VIDEO_CAPTIONS", "VOICE_VIDEO"], { then: "Lantern.voice = { names: function () { return [{ id: 'Warden', about: '' }]; } }; Lantern.video = { panels: { captions: function () { return { el: document.createElement('div') }; } }, cmd: {}, app: {} };" });
     var A = p.L.video.app; A.msgs = []; A.seq = { rate: { num: 25, den: 1 }, cap: list.map(function (c, i) { return { id: "k" + i, start: c[0] * 25, end: c[1] * 25, text: c[2] }; }), a: [{ clips: [] }], v: [{ clips: [] }] }; A.p = { media: {} }; A.status = function (m) { A.msgs.push(m); }; A.took = 0; A.importFiles = function () { A.took++; return Promise.resolve(); };
@@ -74,11 +75,11 @@ K.run("SUBTITLES", async function () {
   }
   function clip(o) { return Object.assign({ samples: { length: 100 }, late: [], bad: 0, words: [1], seconds: 1, wav: function () { return new Uint8Array(44); } }, o); }
   var p = await video([[1, 3, "[door slams]"]], function () { throw Error("Unknown sound DOOR."); }), last = (p.L.video.app.msgs || []).slice(-1)[0] || "";
-  K.check("own", "narrator: an error is said, and it does not stay at \u201cspeaking\u201d", p.ok === false && /could not/i.test(last) && !/speaking \d/.test(last), [p.ok, last]);
+  K.check("own", "narrator: captions that would be an error: switched off, and says why", p.ok === false && last === OFF && !p.asked.length, [p.ok, last]);
   p = await video([[1, 3, "\u266a"]], function () { return clip({ samples: { length: 0 }, words: [] }); }); last = p.L.video.app.msgs.slice(-1)[0];
-  K.check("own", "narrator: captions with no words: said, and no clip is brought in", p.ok === false && /no words/i.test(last) && p.L.video.app.took === 0, [p.ok, last, p.L.video.app.took]);
-  p = await video([[1, 6, "First part.\n\nSecond part."]], function () { return clip(); });
-  K.check("own", "narrator: a caption with an empty line in it is asked for whole", p.asked.length > 0 && (Array.isArray(p.asked[0][0]) ? /Second/.test(p.asked[0][0][0].text) : !/First part\.\s*\n\s*\n\s*Second/.test(p.asked[0][0])), p.asked[0] && p.asked[0][0]);
+  K.check("own", "narrator: captions with no words: switched off, says why, and no clip is brought in", p.ok === false && last === OFF && !p.asked.length && p.L.video.app.took === 0, [p.ok, last, p.L.video.app.took]);
+  p = await video([[1, 6, "First part.\n\nSecond part."]], function () { return clip(); }); last = p.L.video.app.msgs.slice(-1)[0];
+  K.check("own", "narrator: a caption with an empty line in it: nothing of it is asked for, and it says why", p.ok === false && last === OFF && !p.asked.length && p.L.video.app.took === 0, [p.ok, last, p.asked[0]]);
   K.check("own", "VOICE_VIDEO's header no longer promises a voice for each name", !/can have its own voice/.test(K.mod("VOICE_VIDEO")));
   K.rules(["RES_SPEAK", "RES_CUES", "VOICE_VIDEO"]);
 });

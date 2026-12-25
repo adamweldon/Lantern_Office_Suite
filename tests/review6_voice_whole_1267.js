@@ -4,13 +4,15 @@
 //   node tests/review6_voice_whole_1267.js [inner source]
 //   node tests/review6_voice_whole_1267.js <inner source> grade <rows.json> <out.json>     how the rows were made
 // A row passes when it is RIGHT, or when known.json names it and it is still wrong the same way.
+// What the fourth ruling (agent/orders/2026-12-24-voice-floor/RULING.md) changed is ruled.json, beside the rows; the rows it put right are off known.json.
 // need: words (its own words), figures or letters (that fixed sentence, once, and nothing else), refused (either of the two), told
-// (its own words, or a fixed sentence: the rule leaves it open, but the page must not be silent). "says" on a row: the words, by hand.
+// (its own words, or a fixed sentence: the rule leaves it open, but the page must not be silent), off (nothing: the way in is switched off and says why). "says" on a row: the words, by hand.
 "use strict";
 var fs = require("fs"), path = require("path"), GRADE = process.argv[3] === "grade", IN = process.argv[4], OUT = process.argv[5];
 process.argv.length = Math.min(process.argv.length, 3);
 var K = require("./voice_kit_1267.js"), DIR = path.join(__dirname, "fixtures", "review6_1267_voice_whole");
 var FIX = "This text has figures: read it on the screen.", FIXL = "This text has letters Lantern\u2019s voice cannot say: read it on the screen.";
+var OFF = "Speak the captions is switched off: an import can lose words, and Lantern cannot tell imported captions from typed ones. Check imported captions against their file.";
 var SAID = "this text has figures read it on the screen", SAIDL = "this text has letters lantern's voice cannot say read it on the screen";
 var MODS = K.res.concat(["PDF_PARSE", "PDF_PAGES", "PDF_TEXT", "VOICE", "VOICE_NOTE", "VOICE_STANDIN", "LITERACY_DATA", "COMPOSE_TEXT", "COMPOSE_DOM", "WRITER_SPEAK", "VIDEO_TIME", "VIDEO_CAPTIONS", "VOICE_TILE", "VOICE_TILE_CAST", "VOICE_TILE_EAR", "VOICE_VIDEO"]);
 var THEN = "window.Lantern.apps={};window.Lantern.register=function(i,a){window.Lantern.apps[i]=a;};" +
@@ -120,6 +122,7 @@ async function grade(row) {
   var g = await hand(row), t = g.tape, one = t.length === 1 ? t[0] : "", r = { handed: t, told: g.told }, b, line = one === SAID ? FIX : one === SAIDL ? FIXL : "";
   function same(x, y) { return JSON.stringify(x) === JSON.stringify(y); }
   function fixed() { return MUTE.test(row.arg && row.arg.then && (row.arg.next || row.arg.way) || row.way) || g.told.indexOf(line) >= 0 ? /^video/.test(row.way) && /captions are spoken/.test(g.told) ? "SILENT" : "RIGHT" : "SILENT"; }
+  if (row.need === "off") { r.grade = t.length ? "LEAK" : g.told === OFF ? "RIGHT" : "SILENT"; return r; }
   if (row.need === "told" && line) { r.grade = fixed(); return r; }
   if (row.need !== "words" && row.need !== "told") {
     if (line && (row.need === "refused" || line === (row.need === "figures" ? FIX : FIXL))) r.grade = fixed();
@@ -198,6 +201,7 @@ module.exports = { engine: engine, fuzz: fuzz, tracks: tracks, seed: function (n
 async function main() {
   var rows = JSON.parse(fs.readFileSync(GRADE ? IN : path.join(DIR, "inputs.json"), "utf8")), out = [], i, g, r, f, count = {}, known, pass = 0, still = 0, mended = 0, fail = 0;
   rows = rows.rows || rows;
+  if (!GRADE) { r = JSON.parse(fs.readFileSync(path.join(DIR, "ruled.json"), "utf8")).rows; rows.forEach(function (x) { Object.assign(x, r[x.id]); }); }
   if (!GRADE) { known = {}; JSON.parse(fs.readFileSync(path.join(DIR, "known.json"), "utf8")).rows.forEach(function (x) { known[x.id] = x; }); }
   for (i = 0; i < rows.length; i++) {
     r = rows[i]; g = await grade(r); if (GRADE && i % 200 === 199) console.log(i + 1); count[g.grade] = (count[g.grade] || 0) + 1;

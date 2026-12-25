@@ -33,6 +33,11 @@ def now_says(g): return g.locator(".lc-saynow").text_content()
 def open_pdf(g, lines):
     g.evaluate("() => { location.hash = 'home' }"); g.wait_for_timeout(200); g.evaluate("() => { location.hash = 'pdf' }"); g.wait_for_timeout(600)
     g.locator("input[type=file]").first.set_input_files({"name": "t.pdf", "mimeType": "application/pdf", "buffer": pdf(lines)}); g.get_by_role("button", name="Read aloud", exact=True).wait_for(timeout=20000)
+# since the fourth ruling (agent/orders/2026-12-24-voice-floor/RULING.md) Lantern's own voice reads no PDF page: a press says so, nothing sounds and the button stays
+PDF_SAYS = "Lantern's own voice does not read PDF pages: a PDF's text can lack what the page shows. Read it on the screen."
+def refused(g):
+    g.wait_for_timeout(300); a = g.evaluate("t => [document.body.innerText.indexOf(t) >= 0, speechSynthesis.speaking || speechSynthesis.pending]", PDF_SAYS)
+    return (a == [True, False] and g.get_by_role("button", name="Stop reading").count() == 0 and g.get_by_role("button", name="Read aloud", exact=True).count() == 1, a)
 def ended(g, ms):
     try: g.wait_for_function("[].some.call(document.querySelectorAll('button'), b => b.textContent === 'Read aloud')", timeout=ms); return True
     except Exception: return False
@@ -56,17 +61,17 @@ with sync_playwright() as p:
     ok("Writer: Lantern's own job application letter holds a figure: refused whole, and the panel says so", now_says(g) == a == "Finished. This text has figures: read it on the screen." and not g.errs, (now_says(g), g.errs[:1])); g.errs.clear(); g.evaluate("() => speechSynthesis.cancel()")
     write(g, "Lantern.writerTemplates.filter(t => /Job application/.test(t.title + t.name))[0].html.replace('40 customers', 'forty customers')"); g.wait_for_timeout(15000); a = now_says(g); g.wait_for_timeout(6000)
     ok("Writer reads Lantern's own job application letter past its first gap", now_says(g) != a and now_says(g).startswith("Sentence ") and not g.errs, (a, now_says(g), g.errs[:1])); g.errs.clear(); g.evaluate("() => speechSynthesis.cancel()")
-    open_pdf(g, ["The pump is on.", "The tap is shut."]); g.get_by_role("button", name="Read aloud", exact=True).click(); g.wait_for_timeout(300); a = g.get_by_role("button", name="Stop reading").count(); ok("PDF: a page is read to its end, and the button comes back", a == 1 and ended(g, 12000) and not g.errs, (a, g.errs))
-    open_pdf(g, ["Open the valve [see figure 3] slowly."]); g.get_by_role("button", name="Read aloud", exact=True).click(); g.wait_for_timeout(300); ok("PDF: a page with [see figure 3] is read to its end", ended(g, 9000) and not g.errs, g.errs[:1]); g.errs.clear(); g.evaluate("() => speechSynthesis.cancel()")
+    open_pdf(g, ["The pump is on.", "The tap is shut."]); g.get_by_role("button", name="Read aloud", exact=True).click(); a = refused(g); ok("PDF: Lantern's own voice reads no page: nothing sounds, the sentence says why, the button stays", a[0] and not g.errs, (a, g.errs))
+    open_pdf(g, ["Open the valve [see figure 3] slowly."]); g.get_by_role("button", name="Read aloud", exact=True).click(); a = refused(g); ok("PDF: a page with [see figure 3]: the same", a[0] and not g.errs, (a, g.errs[:1])); g.errs.clear(); g.evaluate("() => speechSynthesis.cancel()")
     if g.get_by_role("button", name="Stop reading").count(): g.get_by_role("button", name="Stop reading").click()
     lines = ["%d  gate valve bronze body with rising stem, washer and gland nut" % (100 + i) for i in range(37)]; open_pdf(g, lines); g.evaluate(WATCH); g.get_by_role("button", name="Read aloud", exact=True).click(); g.wait_for_timeout(9000); a = g.evaluate("window.__gap")
     ok("a parts list with no full stop (2,400 characters) in PDF: the page answers again within 5 seconds", a < 5000, "%d ms" % a); print("      stood still %d ms for %d characters" % (a, len(" ".join(lines))))
     (g.get_by_role("button", name="Stop reading").click() if g.get_by_role("button", name="Stop reading").count() else None); g.evaluate(WATCH); g.wait_for_timeout(50); g.evaluate("() => { window.__gap = 0; Lantern.literacyData.say('The cat sat on the mat.') }"); g.wait_for_timeout(1500); a = g.evaluate("window.__gap"); ok("a sentence of Learn to Read: under a quarter of a second to make", a < 250, a)
     open_pdf(g, ["The pump is on and the tap is shut and the tank is full and the light is green."] * 3); g.get_by_role("button", name="Read aloud", exact=True).click(); g.wait_for_timeout(500); g.evaluate("() => { location.hash = 'literacy' }"); g.wait_for_timeout(300); g.get_by_role("button", name="B as in ball").click(); g.wait_for_timeout(1500)
-    ok("a letter tapped while PDF reads: PDF stops", not g.evaluate("speechSynthesis.speaking || speechSynthesis.pending")); g.evaluate("() => { location.hash = 'pdf' }"); g.wait_for_timeout(700); r = g.get_by_role("button", name="Read aloud", exact=True)
-    if r.count(): r.click(); g.wait_for_timeout(400); a = g.evaluate("speechSynthesis.speaking || speechSynthesis.pending")
-    else: a = "no button"
-    ok("after a letter tapped in Learn to Read, PDF's button starts reading at the first press", a is True, a); g.close()
+    ok("a letter tapped after PDF was pressed: nothing goes on reading", not g.evaluate("speechSynthesis.speaking || speechSynthesis.pending")); g.evaluate("() => { location.hash = 'pdf' }"); g.wait_for_timeout(700); r = g.get_by_role("button", name="Read aloud", exact=True)
+    if r.count(): r.click(); a = refused(g)
+    else: a = (False, "no button")
+    ok("after a letter tapped in Learn to Read, PDF's button answers at the first press: nothing sounds, the sentence says why", a[0], a); g.close()
     g = page(b, VOICES); g.evaluate("() => { location.hash = 'literacy' }"); g.wait_for_timeout(400); g.get_by_role("button", name="A as in apple").click(); g.wait_for_timeout(1500); a = g.evaluate("window.__device.slice()"); g.get_by_role("button", name="B as in ball").click(); g.wait_for_timeout(300)
     ok("a device whose voices come late: the first letter is read by the device", a == ["A. apple."], a); ok("a device whose voices come late: the second letter is read by the device", g.evaluate("window.__device").count("B. ball.") == 1, g.evaluate("window.__device")); ok("no page error with late voices", not g.errs, g.errs); g.close()
     g = page(b, "delete window.AudioContext; delete window.webkitAudioContext; Object.defineProperty(window, 'AudioContext', {value: undefined}); Object.defineProperty(window, 'webkitAudioContext', {value: undefined}); delete window.speechSynthesis; delete window.SpeechSynthesisUtterance;")

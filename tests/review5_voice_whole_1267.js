@@ -3,13 +3,14 @@
 // what reaches R.synthesize is looked at. By a reviewer who did not write what is tested; see FINDINGS.md beside the rows.
 //   node tests/review5_voice_whole_1267.js [inner source]
 //   node tests/review5_voice_whole_1267.js <inner source> grade <rows.json> <out.json>     how the rows were made
-// A row passes when it is RIGHT, or when known.json names it and it is still wrong the same way. What the third ruling (agent/orders/
+// A row passes when it is RIGHT, or when known.json names it and it is still wrong the same way. What the third and fourth rulings (agent/orders/
 // 2026-12-24-voice-floor/RULING.md) changed in the reviewer's rows is ruled.json, beside them; the rows it put right are off known.json.
 "use strict";
 var fs = require("fs"), path = require("path"), GRADE = process.argv[3] === "grade", IN = process.argv[4], OUT = process.argv[5];
 process.argv.length = Math.min(process.argv.length, 3);
 var K = require("./voice_kit_1267.js"), DIR = path.join(__dirname, "fixtures", "review5_1267_voice_whole");
 var FIX = "This text has figures: read it on the screen.", FIXL = "This text has letters Lantern\u2019s voice cannot say: read it on the screen.";
+var OFF = "Speak the captions is switched off: an import can lose words, and Lantern cannot tell imported captions from typed ones. Check imported captions against their file.";
 var SAID = "this text has figures read it on the screen", SAIDL = "this text has letters lantern's voice cannot say read it on the screen";
 var MODS = K.res.concat(["VOICE", "VOICE_NOTE", "VOICE_STANDIN", "LITERACY_DATA", "COMPOSE_TEXT", "COMPOSE_DOM", "WRITER_SPEAK", "VIDEO_TIME", "VIDEO_CAPTIONS", "VOICE_TILE", "VOICE_TILE_CAST", "VOICE_TILE_EAR", "VOICE_VIDEO"]);
 var THEN = "window.Lantern.apps={};window.Lantern.register=function(i,a){window.Lantern.apps[i]=a;};" +
@@ -91,6 +92,8 @@ var MUTE = /^(?:speak|wav|captions|script|play)$/;   // the engine's own: what t
 async function grade(row) {
   var g = await hand(row), t = g.tape, r = { handed: t, told: g.told }, fix = row.need === "figures" ? [SAID] : row.need === "letters" ? [SAIDL] : null, b;
   function same(x, y) { return JSON.stringify(x) === JSON.stringify(y); }
+  // off: the way in is switched off (Video, the fourth ruling): nothing is handed over and the page says why
+  if (row.need === "off") { r.grade = t.length ? "LEAK" : g.told === OFF ? "RIGHT" : "SILENT"; return r; }
   if (fix) {
     if (same(t, fix)) r.grade = MUTE.test(row.way) || g.told.indexOf(row.need === "figures" ? FIX : FIXL) >= 0 ? row.way === "video" && /captions are spoken/.test(g.told) ? "SILENT" : "RIGHT" : "SILENT";
     else r.grade = !t.length ? "SILENT" : row.need === "figures" && t.indexOf(SAID) > 0 ? "PARTIAL" : "LEAK";
