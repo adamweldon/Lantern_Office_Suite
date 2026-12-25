@@ -5,6 +5,9 @@
 // it is counted, not failed, and is said when it starts to pass. A row that was right and is wrong now fails.
 // Plain node, no page, no network, nothing random.
 // Usage: node tests/review_voice_engine_1267.js [inner.html]
+// Since the second ruling of 2026-12-25 (agent/orders/2026-12-24-voice-floor/RULING.md, F2) the rules that read figures are
+// in the page and not reached by the voice: a whole text with a figure, or a letter it cannot say, is one fixed sentence.
+// The two caption rows with figures in more.json now want that sentence.
 "use strict";
 var fs = require("fs"), path = require("path"), DIR = path.join(__dirname, "fixtures", "review_1267_voice_engine");
 var src = fs.readFileSync(process.argv[2] || path.join(__dirname, "..", "src", "lantern.inner.html"), "utf8");

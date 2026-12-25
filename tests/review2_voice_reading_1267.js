@@ -3,6 +3,8 @@
 // the modules were read (src "first") or while trying to break them (src "probe"). FINDINGS.md beside the rows says the rest.
 // A row wrong on the day of the review is KNOWN, counted under its finding, and does not fail; one that has come right is printed.
 // Usage: node tests/review2_voice_reading_1267.js [inner source]
+// Since the second ruling of 2026-12-25 (agent/orders/2026-12-24-voice-floor/RULING.md, F2) the rules that read figures are
+// in the page and not reached by the voice: a whole text with a figure, or a letter it cannot say, is one fixed sentence.
 "use strict";
 var fs = require("fs"), path = require("path");
 var SRC = fs.readFileSync(process.argv[2] || path.join(__dirname, "..", "src", "lantern.inner.html"), "utf8");

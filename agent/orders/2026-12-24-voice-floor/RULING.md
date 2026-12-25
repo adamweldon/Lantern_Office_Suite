@@ -84,3 +84,27 @@ sentence with no figure can depend on one that has. So the unit is made as large
 While the microphone may already be on, the page does not say or imply that it is off: the waiting line says
 only that Lantern is waiting for sound, and Stop then does not say "was not on yet". Writer: "Finished." is
 never said alone after a sentence the device interrupted or could not say; such a sentence is counted.
+
+# The third ruling of the round (2026-12-25, after the fifth reviews)
+
+The fifth reviews: no figure was ever spoken (300,000 mixed strings; 1,089 of 1,102 blind rows right, the rest
+SILENT); Read aloud's text: YES for a dose reply (no UNSEEN, ORDER or NOBUTTON in 377 replies and 1,550 random).
+Still NOT YET at the seams where the WHOLE is put together, and for the microphone in one case. Each is cut:
+
+1. Subtitles. The whole of a track is its RAW text, less only: the WEBVTT header line, a line that is wholly a
+   strict time line (two times and the arrow, nothing else on it but VTT's own settings words with no figure of
+   their own counted as text... if anything else stands on the line, the line is text), and a line that is wholly
+   one whole number standing directly above a strict time line. Every other line is text, whatever the parser
+   makes of it. A track with a time it cannot read is refused whole by Lantern's own voice. Video's line says
+   what was done: when only the fixed sentence was said, it says so, never "The captions are spoken".
+2. Writer. What it gives as the whole (`u.near.list`) holds every paragraph of what is to be read, also one with
+   no letter in it. With Lantern's own voice refusing, the panel says the fixed sentence and never "Finished."
+   alone; for letters the fixed sentence too, with no count of parts. "Finished." alone never after a read that
+   left out a line, began mid-page without saying so, or was a second press that read only the end.
+3. Letters. Where it is not sure that a character is a sign that may be left out, it is a letter the voice
+   cannot say, and the whole is refused (half-width katakana, mathematical letters). A currency sign is a sign.
+   `play` given a number treats it as its text.
+4. The microphone is let go when a question is sent, by whatever way the answer then comes (also when Lantern
+   answers by rule without the model).
+5. Read aloud: no line is passed over as a drawn rule: a line of signs only is handed over as it stands. A MAKE
+   block is Lantern's working only when the displayed line itself begins with MAKE (not a quoted one).

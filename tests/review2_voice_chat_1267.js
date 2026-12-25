@@ -5,10 +5,14 @@
 // loudspeaker: the sound card, the microphone and the device's voices are stand-ins (voice_kit_1267.js).
 // KNOWN rows were wrong when written: counted, not failing; the number is the finding's in
 // tests/fixtures/review2_1267_voice_chat/FINDINGS.md. What needs a real browser: tests/browser/review2_voice_chat_1267.py.
+// Since the floor (agent/orders/2026-12-24-voice-floor/RULING.md, C, C2 and F2) a line is read as it stands on the page, or a fixed sentence
+// stands for it: what that changed in the reviewer's rows is in ruled.json beside them, and in gap() below.
 // Usage: node tests/review2_voice_chat_1267.js [inner source]
 "use strict";
 var fs = require("fs"), path = require("path"), J = require("jsdom"), K = require("./voice_kit_1267.js");
 var DIR = path.join(__dirname, "fixtures", "review2_1267_voice_chat"), IN = JSON.parse(fs.readFileSync(path.join(DIR, "replies.json"), "utf8")), HEARD = JSON.parse(fs.readFileSync(path.join(DIR, "heard.json"), "utf8")), KNOWN = JSON.parse(fs.readFileSync(path.join(DIR, "known.json"), "utf8"));
+var RULED = JSON.parse(fs.readFileSync(path.join(DIR, "ruled.json"), "utf8")); IN.forEach(function (r) { Object.assign(r, RULED[r.id]); });
+var GAP = "A number is missing in a line here: see the screen.", WORK = /Some lines here are Lantern\u2019s working: see the screen\./, NONE = "Nothing of this reply can be read aloud: see the screen.";
 var n = 0, known = 0, now = 0, fail = 0, seen = {}, loose = [];
 function row(name, right, info) {
   var f = KNOWN[name]; n++;
@@ -70,9 +74,14 @@ function numbers(t) { return (norm(t).match(/\d+(?:[.,:\/]\d+)*/g) || []); }
 function compare(r, nodes, words) {
   var bub = nodes.filter(function (x) { return x.style.maxWidth === "92%" && !/mono/.test(x.firstChild.style.fontFamily); }), lastB = bub[bub.length - 1], at = nodes.indexOf(lastB), out = { unread: [], unseen: [], told: "" };
   var t = lastB ? sight(lastB) : "", ls = t.split("\n"), keep = [], inn = false, saidMade = /Lantern (?:made|could not make)/.test(words), code = lastB ? [].map.call(lastB.querySelectorAll("code"), function (c) { var a = c.previousSibling; return (!a || /\n$/.test(a.textContent)) && !/^\s*=/.test(c.textContent) ? c.textContent : ""; }).join("\n") : "";
-  var hasBlock = false;
+  var hasBlock = false, gaps = [], sums = nodes.slice(at + 1).filter(function (x) { return x.style.maxWidth === "92%"; }).map(function (x) { return x.textContent; }).join("\n"), answer = nodes.slice(at + 1).filter(function (x) { return /physresult/.test(x.className); }).map(function (x) { return x.textContent; })[0];
+  // a line in which the page shows a mark and no number: the fixed sentence is heard, and no word of the line. An ANSWER line the page shows filled in is held against that
+  function gap(l) { return /\{\s*(?:result|ans)\d*\s*\}/i.test(l) && (!/^\s*ANSWER:/.test(l) || !answer || asks(answer) > asks(l)); }
+  function asks(t) { return t.split("?").length; }
   ls.forEach(function (l) {
     if (/^MAKE (?!SURE|TEA)[A-Z ]+:/.test(l)) { inn = true; hasBlock = true; return; }
+    if (gap(l)) { gaps.push(l); return; }
+    if (/^\s*=/.test(l) && WORK.test(words) && sums.replace(/ /g, "").indexOf(l.replace(/ /g, "") + "\n->") >= 0 && !/-> error/.test(sums)) return;   // worked out by Lantern, and told
     if (inn) { if (/^\s*END\s*$/.test(l) || !l.trim()) inn = false; return; }
     if (/^\s*=\s*(?:[-+]?[\d(.]|[A-Z]+[\d(])/.test(l) && !/^\s*= +[\d.]+(?: to [\d.]+)? *[a-z%]/i.test(l)) return;   // a sum for Lantern
     if (/^\s*(?:QUOTE|SOURCES?|LOOKUP|EXAMPLE|END PROPOSE|PROPOSE)\b/.test(l) || /^\u2193 /.test(l)) return;
@@ -82,6 +91,7 @@ function compare(r, nodes, words) {
   var heard = norm(words), under = nodes.slice(at + 1).filter(function (x) { return !/vc-/.test(x.className); }), after = [];
   under.forEach(function (x) {
     var g = /la-ground/.test(x.className);
+    if (/physresult/.test(x.className) && gaps.some(function (l) { return asks(x.textContent) > asks(l); })) return;   // told with its line
     if (/physresult/.test(x.className)) after.push(sight(x));
     else if (x.tagName === "P" && !/\u2026$/.test(x.textContent)) after.push(sight(x));
     else if (g) after.push(sight(x).split("\n").filter(function (l) { return /AI\u2019s own reasoning|does not say it/.test(l); }).join("\n"));
@@ -93,6 +103,9 @@ function compare(r, nodes, words) {
   if (src || r.cites) vis = vis.replace(/\[1\]|\[2\]|\[2, 3\]/g, "");
   vis = vis.replace(/\{[^}\n]*\}/g, "");
   tokens(vis + "\n" + after.join("\n").replace(/\{[^}\n]*\}/g, "")).forEach(function (k) { if (heard.indexOf(k) < 0 && out.unread.indexOf(k) < 0) out.unread.push(k); });
+  if (gaps.length && words.indexOf(GAP) < 0) out.told = "a number is missing on the page and it is not said";
+  gaps.forEach(function (l) { l.replace(/^\s*ANSWER:/, "").split(/\{[^{}]*\}|(?:[.]\s)/).forEach(function (p) { if (p.trim().length > 6 && words.indexOf(p.trim()) >= 0) out.told = "part of a line with a missing number is read: " + p; }); });
+  if (r.marks && (!/\{result/.test(answer || "") || words.split("\n").indexOf(answer) < 0)) out.told = "the answer is not read as the page shows it: " + answer;
   if (hasBlock && !saidMade) out.told = "what Lantern made, or did not make, is not said";
   if (code.trim() && !/not read/.test(words) && tokens(code).some(function (k) { return heard.indexOf(k) < 0; })) out.told = "code left out and not said";
   // numbers heard: each is on the page
@@ -123,8 +136,9 @@ async function replies() {
     if (r.replies[0].fail) { row("read: " + r.id + ": said on the page", /Could not reach the model/.test(html(a.nodes))); continue; }
     s.says.length = 0; x = a.nodes.filter(function (y) { return /vc-read/.test(y.className); })[0]; if (x) x.click(); words = s.says.join("\n"); await wait(3); if (process.env.WORDS) fs.appendFileSync(process.env.WORDS, JSON.stringify([r.id, words]) + "\n");
     o = compare(r, a.nodes, words);
+    if (r.says) { row("read: " + r.id, words === r.says, words); continue; }
     if (r.quiet) { row("read: " + r.id, !words, words); continue; }
-    row("read: " + r.id, !o.unread.length && !o.unseen.length && !o.told && !o.step && !/\bresult\b(?! is good)/.test(words.replace(/computed result|Lantern\u2019s result|own results?|typed (?:a )?results?|put \{result\}/g, "")), { unread: o.unread.slice(0, 8), unseen: o.unseen, told: o.told, step: o.step, read: words.slice(0, 120) });
+    row("read: " + r.id, !o.unread.length && !o.unseen.length && !o.told && !o.step && (r.marks || !/\bresult\b(?! is good)/.test(words.replace(/computed result|Lantern\u2019s result|own results?|typed (?:a )?results?|put \{result\}/g, ""))), { unread: o.unread.slice(0, 8), unseen: o.unseen, told: o.told, step: o.step, read: words.slice(0, 120) });
   }
   row("what is sent to the model is byte for byte the same without VOICE_CHAT and VOICE_REPLY (" + IN.length + " conversations)", !differ.length && prompts > 200, differ);
   row("what Chat shows is the same but for the button Read aloud", !shown.length, shown);
@@ -211,7 +225,7 @@ async function standin() {
   ev = await late(5000, 100, 3); row("voices that come after 5 seconds, tapped at once: Lantern reads, after a wait of up to 3 seconds and what it takes to wake", ev.by[0] === "Lantern" && ev.waited > 2.5, ev);
   p = K.page(ENGINE, { before: function (w) { K.sound(w, 100); K.device(w, [["Alice", "en-US"]], { late: 1, ms: 20 }); } }); S = p.w.speechSynthesis; var by = [], cnt = 0; ["One.", "Two.", "Three.", "Four."].forEach(function (t) { var u = new p.w.SpeechSynthesisUtterance(t); u.onstart = function () { if (!cnt++) p.w.voicesCome(); by.push(p.w.deviceLog.some(function (x) { return x.indexOf(t) === 0; }) ? "device" : "Lantern"); }; S.speak(u); }); await until(function () { return by.length === 4; }); row("voices that come while Lantern reads a queue: one voice reads it to its end", by.join() === "Lantern,Lantern,Lantern,Lantern", by.join());
   p = K.page(ENGINE, { before: function (w) { K.sound(w); } }); S = p.w.speechSynthesis; var ts = []; for (i = 0; i < 200; i++) ts.push("n " + i + "."); ev = await lent(p, ts); row("no voice on the device: 200 in a queue end in order, each once", ev.length === 400 && ev.every(function (x, j) { return x === "n " + (j >> 1) + ".|" + (j % 2 ? "end" : "start"); }), ev.slice(0, 5));
-  bad = []; for (o of [["Hola.", "es-ES", 0], ["\u0412\u043e\u0434\u0430.", "", 0], ["Hello.", "deu", 0], ["Hello.", "en_GB", 1], ["Hello.", "", 1], ["42", "", 1], ["\u6c34 Hello.", "", 1]]) { p.L.voiceNote.hide(); ev = await lent(p, [o[0]], { lang: o[1] }); i = p.w.document.querySelectorAll(".lv-note").length; if (o[2] ? !/end$/.test(ev[ev.length - 1]) : ev.join().indexOf("|error language-unavailable") < 0 || i !== 1) bad.push([o, ev, i]); } row("another language or no Latin letters: onerror, and one line on the page", !bad.length, bad);
+  bad = []; for (o of [["Hola.", "es-ES", 0], ["\u0412\u043e\u0434\u0430.", "", 0], ["Hello.", "deu", 0], ["Hello.", "en_GB", 1], ["Hello.", "", 1], ["42", "", 1], ["\u6c34 Hello.", "", 0]]) { p.L.voiceNote.hide(); ev = await lent(p, [o[0]], { lang: o[1] }); i = p.w.document.querySelectorAll(".lv-note").length; if (o[2] ? !/end$/.test(ev[ev.length - 1]) : ev.join().indexOf("|error language-unavailable") < 0 || i !== 1) bad.push([o, ev, i]); } /* one letter it cannot say, and the whole is not read (F2, 3) */ row("another language or no Latin letters: onerror, and one line on the page", !bad.length, bad);
   p.L.voiceNote.hide(); await lent(p, ["Hola."], { lang: "es-ES" }); await lent(p, ["Fine now."]); row("the line goes when the next thing is read whole", !p.w.document.querySelector(".lv-note"), "it stays until the tile is left"); p.leave(); await wait(60); row("  and it goes when the tile is left", !p.w.document.querySelector(".lv-note"));
   i = p.L.resonance.speak; p.L.resonance.speak = function (t) { if (/BAD/.test(t)) throw Error("boom"); return i.apply(this, arguments); }; ev = await lent(p, ["one.", "BAD two.", "three."]); p.L.resonance.speak = i; row("one that cannot be made ends in onerror, and the queue goes on", ev.join() === "one.|start,one.|end,BAD two.|error synthesis-failed,three.|start,three.|end", ev);
   bad = []; for (i = 0; i < 12; i++) { ev = []; ["A one. A two.", "B one."].forEach(function (t) { var u = new p.w.SpeechSynthesisUtterance(t); u.onstart = u.onend = u.onerror = function (e) { ev.push(e.type + (e.error || "")); }; S.speak(u); }); await wait(i * 3); S.cancel(); o = ev.length; await wait(25); if (S.speaking || S.pending || p.w.now || ev.length !== o || ev.filter(function (x) { return x === "start"; }).length !== ev.filter(function (x) { return /end|error/.test(x); }).length - (ev[0] === "errorinterrupted" ? 1 : 0)) bad.push([i * 3, ev]); } row("cancelled at 12 moments: quiet at once, nothing told after", !bad.length, bad);
@@ -225,7 +239,7 @@ async function without() {
   for (i = 0; i < sets.length; i++) {
     loose.length = 0; s = await page(cut(sets[i])); await s.chat(); a = await s.ask("what is 5 amps through 10 ohms", "=5*10\nANSWER: {result} volts"); s.press(/^Read aloud$/); await wait(150); s.press(/^Talk$/); await wait(80); s.V && s.V.stop(); await s.home();
     row("cut out: " + sets[i].join(" ") + ": it opens, Chat answers, the buttons throw nothing", !s.errs.length && !loose.length && /50 volts/.test(a.nodes.map(sight).join(" ")), s.errs.concat(loose));
-    if (sets[i][0] === "VOICE_REPLY") row("  without VOICE_REPLY the answer is read as a number", /50/.test(s.says.join()), s.says);
+    if (sets[i][0] === "VOICE_REPLY") row("  without VOICE_REPLY it is said that nothing can be read", s.says.join() === NONE, s.says);
     if (sets[i][0] === "RES_PLAY") { t = await ended(s.V.say("Hi.")); row("  without RES_PLAY the reason is in words for a person", !/is not a function/.test(t), t); }
     s.w.close();
   }

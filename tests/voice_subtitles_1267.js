@@ -2,22 +2,25 @@
 // narrator. RES_SPEAK, RES_CUES, VOICE_VIDEO. The rulings: agent/orders/2026-12-23-voice/PLAN.md, part 2. What needs the real
 // Video tile (one voice after a second press, no empty picture track, Undo) is tests/browser/review_voice_tiles_1267.py.
 // Usage: node tests/voice_subtitles_1267.js [inner source] [own|all]
+// Since the second ruling of 2026-12-25 (agent/orders/2026-12-24-voice-floor/RULING.md, F2) the rules that read figures are
+// in the page and not reached by the voice: a whole text with a figure, or a letter it cannot say, is one fixed sentence.
 "use strict";
 var K = require("./voice_kit_1267.js"), L = K.engine(), R = L.resonance.wake();
 function cap(t, o) { try { var c = R.captions(t, Object.assign({ voice: "Warden", hz: 8000 }, o)); c.say = c.words.map(function (w) { return w.word.toLowerCase(); }).join(" "); return c; } catch (e) { return { err: e.message, say: "(stops) " + e.message, words: [], late: [] }; } }
 function cue(a, b, t) { return a + " --> " + b + "\n" + t + "\n\n"; }
 function at(c, w, s) { return c.words.some(function (x) { return x.word.toLowerCase() === w && Math.abs(x.start - s) < 0.35; }); }
+var FIGS = "this text has figures read it on the screen";
 function one(name, text, right, part) { var c = cap("1\n" + cue("00:00:01,000", "00:00:09,000", text)); K.check(part || "own", name, K.right(right, c.say), c.say); }
 K.run("SUBTITLES", async function () {
   var c, d, i;
   // ---- < and > are text, the known tags are taken off
-  one("less than and more than", "Keep it at <5 volts or >60 volts.", "keep it at less than five volts or more than sixty volts");
-  one("less than, spaced", "Stop if it is < 3 volts and > 1 volt.", "stop if it is less than three volts and more than one volt");
+  one("less than and more than", "Keep it at <5 volts or >60 volts.", FIGS);
+  one("less than, spaced", "Stop if it is < 3 volts and > 1 volt.", FIGS);
   one("letters beside < and >", "If a<b and c>d stop.", "if a less than b and c more than d stop");
   one("the known tags", "<i>Use</i> <b>only</b> <u>clean</u> <font color=\"#ff0000\">water</font>.", "use only clean water");
   one("the known tags in capitals", "<I>Use</I> <B>it</B>.", "use it");
   one("a position code", "{\\an8}Move up.", "move up");
-  one("character references in an .srt", "Salt &lt; 3 grams &amp; water &gt; 1 cup.", "salt less than three grams and water more than one cup");
+  one("character references in an .srt", "Salt &lt; 3 grams &amp; water &gt; 1 cup.", FIGS);
   one("a number reference", "It&#39;s on.", "it's on");
   one("two lines are one sentence", "Do not\ndrink it.", "do not drink it");
   one("a word in brackets", "[door slams] Hello.", "door slams hello", "all");
@@ -44,11 +47,11 @@ K.run("SUBTITLES", async function () {
   c = cap("1\n" + cue("00:00:01,000", "00:00:02,000", "This is a very long line that nobody at all can say in one second.") + "2\n" + cue("00:00:02,000", "00:00:06,000", "Go."));
   K.check("own", "a line too long for its slot: said whole, named, with how much", / in one second go$/.test(c.say) && c.late.length === 1 && /very long line/.test(c.late[0].text) && c.late[0].over > 0.5 && c.late[0].start === 1, c.late);
   // ---- a list in place of a text (the Video tile gives its captions so)
-  c = cap([{ start: 1, end: 6, text: "First part.\n\nSecond part." }, { start: 7, end: 9, text: "Keep it < 5 volts." }]); K.check("own", "a list of {start, end, text}", c.say === "first part second part keep it less than five volts" && at(c, "keep", 7), c.say);
+  c = cap([{ start: 1, end: 6, text: "First part.\n\nSecond part." }, { start: 7, end: 9, text: "Keep it < 5 volts." }]); K.check("own", "a list of {start, end, text}", c.say === FIGS && at(c, "this", 1), c.say);
   // ---- a cast
   function cast(name, t, want) { var g; try { g = R.script(t, { cast: {}, hz: 8000 }).map(function (x) { return [x.who, x.words.map(function (w) { return w.word.toLowerCase(); }).join(" ")]; }); } catch (e) { g = [["stops", e.message]]; } K.check("own", "cast: " + name, JSON.stringify(g) === JSON.stringify(want), g); }
-  cast("a time of day is no name", "At 10:30 we leave the camp.", [["", "at ten colon thirty we leave the camp"]]);
-  cast("an amount is no name", "Mix it at 1:10 in water.", [["", K.said(R, "Mix it at 1:10 in water.")]]);
+  cast("a time of day is no name", "At 10:30 we leave the camp.", [["", FIGS]]);
+  cast("an amount is no name", "Mix it at 1:10 in water.", [["", FIGS]]);
   cast("a name with an accent", "Jos\u00e9: Come here.\n\u00c9LODIE: Now.", [["Jos\u00e9", "come here"], ["\u00c9LODIE", "now"]]);
   cast("a stage direction after the name", "MAYA (whispering): Come here.", [["MAYA", "come here"]]);
   cast("Windows line ends", "MAYA: One.\r\nGUARD: Two.\r\n", [["MAYA", "one"], ["GUARD", "two"]]);

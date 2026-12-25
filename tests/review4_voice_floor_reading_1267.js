@@ -5,14 +5,24 @@
 // figure, and never without the fixed sentence. A row named in known.json was wrong the day it was reviewed: it passes while it
 // is wrong in the same way, is counted when mended, and fails when it is wrong in another way. OUTSIDE rows (letters that look
 // like numbers: the rule does not name them) are only printed when they change.
+// Since the second ruling of 2026-12-25 (agent/orders/2026-12-24-voice-floor/RULING.md, F2) the rules that read figures are
+// in the page and not reached by the voice: a whole text with a figure, or a letter it cannot say, is one fixed sentence.
+// So a row whose whole input holds a figure must give the fixed sentence and nothing else, whatever inputs.json asked.
 "use strict";
 var K = require("./voice_kit_1267.js"), fs = require("fs"), path = require("path"), DIR = path.join(__dirname, "fixtures", "review4_1267_voice_floor_reading");
 var rows = JSON.parse(fs.readFileSync(path.join(DIR, "inputs.json"), "utf8")).rows, KNOWN = JSON.parse(fs.readFileSync(path.join(DIR, "known.json"), "utf8")).wrong;
-var FIX = "a line with figures read it on the screen", pass = 0, fail = 0, known = {}, mended = [], changed = 0, why = {};
+var FIX = "this text has figures read it on the screen", pass = 0, fail = 0, known = {}, mended = [], changed = 0, why = {};
 Object.keys(KNOWN).forEach(function (w) { KNOWN[w].forEach(function (id) { why[id] = w; }); });
 function check(name, ok, info) { if (ok) pass++; else { fail++; console.log("FAIL " + name + "   got: " + info); } }
 function norm(s) { return String(s).toLowerCase().normalize("NFKC").replace(/[\u2019\u2018]/g, "'").replace(/[^\p{L}\p{N}']+/gu, " ").replace(/(^|\s)'+|'+(\s|$)/g, " ").replace(/\s+/g, " ").trim(); }
 function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+// ---- does the whole of what a row hands over hold a figure? This file's own rule, not the page's. Times of subtitles are none
+function figured(r) {
+  var t = [].concat(r.text).map(function (x) { return typeof x === "string" ? x : x.text; }).join("\n");
+  if (r.path === "srt") t = t.replace(/^(\d+|[\d:.,]+ *-+> *[\d:.,]+.*)$/gm, "");
+  // as the ruling lists them: a sign that is made of a figure (a squared unit) is one, and the picture "ten"
+  return /\p{N}|\ud83d\udd1f/u.test(t + " " + t.normalize("NFKD"));
+}
 // ---- what is handed to the synthesiser, a string of words for each time; the fixed sentence is F
 var p = K.page(K.res.concat(["VOICE"]), { before: function (w) { K.sound(w); } }), R = p.L.resonance; R.wake();
 R.synthesize = function (ph, o) {
@@ -53,7 +63,9 @@ function wrong(parts, tape, whole) {
     var r = rows[i], got = (await say(r)), name = r.id + " " + r.path + " " + JSON.stringify(r.text).slice(0, 90), was = same(got, r.said), bad;
     got = r.path === "who" ? got : got.slice();
     if (r.path === "speak") bad = wrong(r.required, got, r.grade === "RIGHT"); else bad = same(got, r.required) ? "" : "not as required";
-    if (r.grade === "OUTSIDE") { if (!was) { changed++; console.log("changed (outside the rule): " + name + "  >>  " + JSON.stringify(got)); } }
+    // the second ruling: with a figure anywhere, only the fixed sentence, whatever the row asked for on the day
+    if (r.path !== "who" && figured(r)) check(r.grade + ": " + name, same(got, ["F"]), JSON.stringify(got));
+    else if (r.grade === "OUTSIDE") { if (!was) { changed++; console.log("changed (outside the rule): " + name + "  >>  " + JSON.stringify(got)); } }
     else if (why[r.id]) { if (was) { known[why[r.id]] = (known[why[r.id]] || 0) + 1; pass++; } else if (!bad) { mended.push(r.id); pass++; } else check(r.grade + " wrong in another way: " + name, false, JSON.stringify(got)); }
     // a short form is said in full (doctor, for example): the same words as the day it was read by a person are right too
     else check(r.grade + ": " + name, was || !bad || r.grade === "OVER" && r.path !== "speak" && got.indexOf("F") >= 0, bad + " " + JSON.stringify(got));
@@ -63,9 +75,9 @@ function wrong(parts, tape, whole) {
   function rnd(k) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >>> 8) % k; }
   for (i = 0; i < 20000; i++) {
     var t = "", k = 3 + rnd(18), a; while (k--) t += W[rnd(W.length)] + (rnd(4) ? " " : ""); R.tape = []; try { R.speak(t); } catch (e) { R.tape.push("(stops)"); } a = R.tape;
-    if (/\p{N}/u.test(t) !== (a.indexOf("F") >= 0) || a.some(function (x, j) { return /\p{N}|^\(stops/u.test(x) || x === "F" && a[j + 1] === "F"; })) { n++; first = first || JSON.stringify(t); }
+    if ((/\p{N}/u.test(t) ? !same(a, ["F"]) : a.indexOf("F") >= 0) || a.some(function (x) { return /\p{N}|^\(stops/u.test(x); })) { n++; first = first || JSON.stringify(t); }
   }
-  check("20,000 mixed strings: no figure said, none without the fixed sentence", n === 0, n + " " + first);
+  check("20,000 mixed strings: with a figure only the fixed sentence, without one never it", n === 0, n + " " + first);
   Object.keys(known).sort().forEach(function (w) { console.log("KNOWN (" + known[w] + ") " + w); });
   console.log(pass + " pass, " + fail + " fail, " + Object.keys(known).reduce(function (s, w) { return s + known[w]; }, 0) + " known wrong today, " + mended.length + " mended since" + (mended.length ? " (" + mended.join(" ") + ")" : "") + ", " + changed + " outside the rule changed");
   if (!fail) console.log("ALL REVIEW4 VOICE FLOOR READING 1267 CHECKS PASS");

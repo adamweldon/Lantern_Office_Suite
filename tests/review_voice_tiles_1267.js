@@ -55,13 +55,15 @@ D.read.forEach(function (r) {
 D.captions.forEach(function (r) {
   var c, w, good, e0 = null;
   try { c = V.captions(r[1], { voice: "Warden" }); } catch (e) { e0 = e.message; }
-  if (r[2] === "message") good = /time|long|hour/i.test(e0 || "") && !/array/i.test(e0 || "");
+  // since the floor (F2): a figure in any cue, and nothing of the track is spoken but the one fixed sentence
+  if (r[2] === "figures") good = !e0 && text(L, c.words) === "this text has figures read it on the screen" && c.late.length === (r[3] || 0);
+  else if (r[2] === "message") good = /time|long|hour/i.test(e0 || "") && !/array/i.test(e0 || "");
   else {
     w = c ? c.words : []; good = !e0 && (r[3] === null || c.late.length === r[3]) && (r[2].length || !c.samples.length);
     r[2].forEach(function (q) { if (!w.some(function (x) { return x.word.toLowerCase() === q[0] && (q[1] === null || Math.abs(x.start - q[1]) < 0.45); })) good = false; });
     if (/no blank|position/.test(r[0]) && w.some(function (x) { return /^(zero|an|eight)$/.test(x.word); })) good = false;
   }
-  row("captions: " + r[0], !!good, D.known.captions[r[0]], e0 || w.map(function (x) { return x.word + "@" + x.start.toFixed(1); }).join(" ") + " late " + c.late.length);
+  row("captions: " + r[0], !!good, D.known.captions[r[0]], e0 || (w || c.words).map(function (x) { return x.word + "@" + x.start.toFixed(1); }).join(" ") + " late " + c.late.length);
 });
 // ---- a cast
 D.script.forEach(function (r) {
@@ -126,7 +128,8 @@ function wait(ms) { return new Promise(function (r) { setTimeout(r, ms || 5); })
   chat.sent = []; chat.talk(); chat.ok(H("can i drink this", 0.4)); await wait(); row("back and forth: an unsure sentence is not sent", !chat.sent.length, 0, chat.sent);
   chat.talk(); chat.ok(H("", 0)); await wait(); row("back and forth: after a cough it listens again, or its tick goes", !k.checked, 0, "ticked, and nothing is listening");
   chat.talk(); k.checked = false; k.onchange(); row("back and forth: unticked, it stops listening", chat.cancelled > 0, 0, "the microphone stays on until a pause or 8 seconds"); chat.ok(H("", 0)); await wait();
-  var v = chat.view("The answer is 5."); row("read aloud: a button under a reply", v && v.textContent === "Read aloud", 0); row("read aloud: none under a reply with nothing to say", chat.view("=12/470") === null, 0);
+  var v = chat.view("The answer is 5."); row("read aloud: a button under a reply", v && v.textContent === "Read aloud", 0); // since the floor (C2): there is always a button, and what it says then is that nothing can be read (this stand-in shows no reply)
+  v = chat.view("=12/470"); if (v) v.click(); await wait(); row("read aloud: a button under a reply with nothing to say too, and it says so", v && v.textContent === "Read aloud" && chat.read.join() === "Nothing of this reply can be read aloud: see the screen.", 0, chat.read);
   row("likely words: the conversation's, the small words left out, no surprise from odd names", CL.voiceChat.likely(["the pump and the constructor __proto__ pump"]).join(" ") === "pump constructor proto", 0, CL.voiceChat.likely(["the pump and the constructor __proto__ pump"]));
 
   // ---- the ear file (each fresh, so one cannot spoil the next)

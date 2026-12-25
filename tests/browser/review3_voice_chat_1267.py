@@ -13,6 +13,7 @@ INNER = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else os.path.join(ROOT
 DIR = os.path.join(ROOT, "tests", "fixtures", "review3_1267_voice_chat")
 load = lambda f: json.load(open(os.path.join(DIR, f), encoding="utf8"))
 IN = {r["id"]: r for r in load("replies.json")}; WORDS = load("words30.json"); KNOWN = load("known_browser.json")
+for k, v in load("ruled_browser.json").items(): IN[k] = dict(IN[k], **v)   # what the two rulings of agent/orders/2026-12-24-voice-floor changed in these rows
 TMP = tempfile.mkdtemp(prefix="review3_voice_"); SHOTS = os.environ.get("SHOTS") or TMP; CHROME = os.environ.get("CHROME"); LONG = 30000
 n = fails = known = now = 0; names = set()
 def row(name, right, info=""):

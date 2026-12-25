@@ -2,6 +2,8 @@
 // of tests/fixtures/review3_1267_voice_reading/rows.json said again. node tests/review3_voice_reading_1267.js [inner source]
 // A row that was right (SAME, NEUTRAL) must be right still. A row that was wrong the day it was reviewed (WRONG, DROPPED)
 // is KNOWN: named and counted, no failure, until it is mended. A clumsy one (POOR) may change; it is named when it does.
+// Since the second ruling of 2026-12-25 (agent/orders/2026-12-24-voice-floor/RULING.md, F2) the rules that read figures are
+// in the page and not reached by the voice: a whole text with a figure, or a letter it cannot say, is one fixed sentence.
 "use strict";
 var fs = require("fs"), path = require("path");
 var FILE = process.argv[2] || path.join(__dirname, "..", "src", "lantern.inner.html"), SRC = fs.readFileSync(FILE, "utf8");

@@ -4,11 +4,15 @@
 // held against the words handed to the voice, line by line. No model, no network, no live microphone or loudspeaker: stand-ins.
 // KNOWN rows were wrong when written: counted, not failing; the number is the finding's in
 // tests/fixtures/review3_1267_voice_chat/FINDINGS.md. What needs a real browser: tests/browser/review3_voice_chat_1267.py.
+// Since the floor (agent/orders/2026-12-24-voice-floor/RULING.md) a line is read as it stands on the page, or a fixed sentence stands for
+// it: what that changed in the reviewer's rows is ruled.json, beside them; the rows it put right are off known.json.
 // Usage: node tests/review3_voice_chat_1267.js [inner source]
 "use strict";
 var fs = require("fs"), path = require("path"), M = require("./review3_voice_lib.js"), K = M.K, wait = K.wait, until = M.until;
 var DIR = path.join(__dirname, "fixtures", "review3_1267_voice_chat"), json = function (f) { return JSON.parse(fs.readFileSync(path.join(DIR, f), "utf8")); };
-var IN = json("replies.json"), DOCS = json("documents.json"), OLD = json("writer_4675fc5.json"), KNOWN = json("known.json");
+var IN = json("replies.json"), DOCS = json("documents.json"), OLD = json("writer_4675fc5.json"), KNOWN = json("known.json"), RULED = json("ruled.json").rows;
+IN.forEach(function (r) { Object.assign(r, RULED[r.id]); });
+var NONE = "Nothing of this reply can be read aloud: see the screen.", FIGURES = "This text has figures: read it on the screen.", LETTERS = "This text has letters Lantern\u2019s voice cannot say: read it on the screen.";
 var n = 0, known = 0, now = 0, fail = 0, seen = {}, loose = [], ONLY = process.env.ONLY;
 var CHAT = ["VOICE_REPLY_SUMS", "VOICE_REPLY", "VOICE_HEARD", "VOICE_CHAT"];
 function row(name, right, info) {
@@ -58,7 +62,7 @@ async function talking() {
   row("  and nothing was sent by all that", !s.asked.length, s.asked.length);
   // while it listens, a typed question is sent
   s.type(""); talk(); await until(s.live); s.delay = 60; await s.ask("typed while it listens", "It is 5."); row("a typed question sent while Talk listens: the page still says that it listens", !w.live() || (face() === "Stop" && /Listening/.test(status())), "microphone on: " + w.live() + ", button: " + face() + ", line: \u201c" + status() + "\u201d");
-  i = s.asked.length; await s.speak(); await until(function () { return !w.live() && /can i/.test(s.input().value); }); await wait(200); row("  and what it then hears is not sent", s.asked.length === i, s.asked.length - i); s.type(""); s.V.stop(); s.delay = 0;
+  i = s.asked.length; if (w.live()) { await s.speak(); await until(function () { return !w.live() && /can i/.test(s.input().value); }); } await wait(200);   /* since the floor the question ends Talk (order m1): nothing hears */ row("  and what it then hears is not sent", s.asked.length === i, s.asked.length - i); s.type(""); s.V.stop(); s.delay = 0;
   // the browser has not answered yet: may this page use the microphone?
   var own = w.navigator.mediaDevices, pend = [], ask = own.getUserMedia; own.getUserMedia = function () { return new Promise(function (ok) { pend.push(function () { ask.call(own).then(ok); }); }); };
   talk(); await wait(120); row("the browser still asks whether the microphone is allowed: the page does not say that it listens", !/Listening/.test(status()), status());
@@ -130,8 +134,11 @@ async function voices() {
   var got = await M.writer(null, DOCS), clean = function (l) { return l.map(function (t) { return t.replace(/;?Lantern \w+ \(speaks English only\)/g, ""); }); };
   DOCS.forEach(function (x) { var a = OLD[x.id], b = got[x.id]; row("Writer on a device with voices, " + x.id + ": the device is told the same, event for event", JSON.stringify(a.told) === JSON.stringify(b.told), b.told.filter(function (t) { return a.told.indexOf(t) < 0; })); row("  its panel says the same, but for Lantern's voices at the end of the list: " + x.id, JSON.stringify(clean(a.panel)) === JSON.stringify(clean(b.panel)), clean(b.panel).slice(2)); });
   row("  the device's voices come first and the same one is chosen", DOCS.every(function (x) { return got[x.id].panel[1].indexOf("Anna (de-DE);Daniel (en-GB);Zira (en-US);Paulina (es-MX);Lantern") === 0 && / chosen Daniel \(en-GB\)$/.test(got[x.id].panel[1]); })); row("  no error in Writer", !got.errors.length, got.errors);
-  s = await M.page(); var W = await openWriter(s, DOCS[3].html); W.read(); await until(function () { return /^Finished/.test(W.now()); }); row("Writer with Lantern's voice, one Russian sentence of three: it is counted, in the panel and at the foot", /^Finished\. 1 sentence could not be read aloud/.test(W.now()) && /English only/.test((s.d.querySelector(".lv-note") || {}).textContent), [W.now(), (s.d.querySelector(".lv-note") || {}).textContent]);
-  s.w.location.hash = "home"; await wait(50); W = await openWriter(s, DOCS[0].html); i = s.w.played.length; W.read(); await until(function () { return /^Finished/.test(W.now()); }); row("  a page it can read whole: \u201cFinished.\u201d, and nothing at the foot", W.now() === "Finished." && s.w.played.length - i >= 4 && !s.d.querySelector(".lv-note"), [W.now(), s.w.played.length - i]); s.close();
+  // Lantern's own voice (the floor, F2): a letter it cannot say, or a figure, anywhere in the page, and one fixed sentence is all that is spoken
+  s = await M.page(); var foot = function () { return (s.d.querySelector(".lv-note") || {}).textContent; }, notes = [], show = s.w.Lantern.voiceNote.show; s.w.Lantern.voiceNote.show = function (t) { notes.push(t); return show(t); };
+  var W = await openWriter(s, DOCS[3].html); W.read(); await until(function () { return /^Finished/.test(W.now()); }); row("Writer with Lantern's voice, one Russian sentence of three: it is counted, in the panel and at the foot", /^Finished\. 3 sentences could not be read aloud/.test(W.now()) && notes[0] === LETTERS && /^3 sentences could not be read aloud: .*English only/.test(foot()) && s.w.played.length === 1, [W.now(), notes, foot(), s.w.played.length]);
+  s.w.location.hash = "home"; await wait(50); W = await openWriter(s, DOCS[0].html); i = s.w.played.length; W.read(); await until(function () { return /^Finished/.test(W.now()); }); row("  a page with a figure in it: one sentence is spoken, and the foot says why", W.now() === "Finished." && s.w.played.length - i === 1 && foot() === FIGURES, [W.now(), s.w.played.length - i, foot()]);
+  s.w.location.hash = "home"; await wait(50); W = await openWriter(s, DOCS[0].html.replace(/\d+/g, "some")); i = s.w.played.length; W.read(); await until(function () { return /^Finished/.test(W.now()); }); row("  a page it can read whole: \u201cFinished.\u201d, and nothing at the foot", W.now() === "Finished." && s.w.played.length - i >= 4 && !foot(), [W.now(), s.w.played.length - i, foot()]); s.close();
 }
 
 // 5: each module cut out alone, and the rules of the script
@@ -141,6 +148,7 @@ async function cuts() {
     s = await M.page(M.cut([m])); await s.chat(); a = await s.ask("A child of 18 kg takes 10 mg per kg, and the syrup has 20 mg in each mL. How many mL?", "=18*10\nThe dose is {result} mg.\n=ANS/20\nThat is {result} mL.\nANSWER: Give {result} mL."); words = await s.read(a.nodes); await wait(40);
     row(m + " cut out: the page loads and Chat answers with no error", !s.errs.length && /Give 9 mL/.test(s.log().textContent), s.errs);
     if (m === "VOICE_CHAT") row("  no Talk, no Read aloud, no tick", !s.buttons(/^(?:Talk|Read aloud)$/).length && !s.tick());
+    else if (m === "VOICE_REPLY") row(m + " cut out: no wrong number is read, no \u201cresult\u201d", words === NONE, words);   // and it is said that nothing can be read
     else { x = words.match(/dose is ([\d.]+)|That is ([\d.]+) mL/g) || []; row(m + " cut out: no wrong number is read, no \u201cresult\u201d", x.every(function (y) { return /dose is 180|That is 9 mL/.test(y); }) && !/result/i.test(words) && /Give 9 mL/.test(words), words); }
     if (/^(?:VOICE_HEARD|VOICE_NOTE)$/.test(m)) { s.type("keep"); s.press(/^Talk$/); await s.speak(); await until(function () { return /drink/.test(s.input().value); }); row(m + " cut out: what Talk hears still goes in the box, after what was typed", /^keep .*can i drink this/.test(s.input().value), s.input().value); }
     if (m === "RES_PLAY") { s.V.stop(); var h = s.V.say("Five."); a = await Promise.race([h.done.then(String), wait(3000).then(function () { return "nothing"; })]); row("  say ends with a reason", a === "false" && h.error && !/is not a function/.test(h.error.message), [a, h.error && h.error.message]); }

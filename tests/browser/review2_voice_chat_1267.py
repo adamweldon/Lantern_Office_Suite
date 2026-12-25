@@ -55,7 +55,7 @@ def read(p):
             if x not in o["seen"] and not (re.match(r"^\d+(\.\d+)?$", x) and any(abs(y - float(x)) <= 0.0006 * float(x) for y in near)): none.append((r["id"], x))
     row("%d replies of every kind: no number is handed to the voice that is not on the page" % len(IN), not none, 0, none)
     w = lambda k: got[k]["words"]; s = lambda k: got[k]["seen"]
-    row("two sums in one reply: the first sentence is read with its own number, 1.2 litres", "One coat takes 1.2" in w("step1 prose"), 0, w("step1 prose"))
+    row("two sums in one reply: a sentence with an unfilled mark is told as missing a number, never filled in", "A number is missing in a line here" in w("step1 prose") and "One coat takes" not in w("step1 prose"), 0, w("step1 prose"))
     row("  (the page shows 1.2 for that sum, and a mark with no number in the sentence)", "-> 1.2" in s("step1 prose") and "One coat takes {result}" in s("step1 prose"), 0, s("step1 prose"))
     row("MAKE SURE: a warning; what stands after it is read", "Wash for 5 minutes" in w("sure mid"), 0, w("sure mid")); row("  (the page shows it)", "Wash for 5 minutes." in s("sure mid"))
     row("a number in square brackets that is no source is read", "[2]" in w("bracket dose") or "Take 2 tablets" in w("bracket dose"), 0, w("bracket dose")); row("  (the page shows it)", "Take [2] tablets" in s("bracket dose"))
@@ -72,7 +72,7 @@ def mic(p):
     row("no page error in Talk", not g.errs, 0, g.errs); b.close()
     # the browser will not start sound before the first tap: said from the page itself, with nobody touching it
     b, g = start(p, sound=False, before="(() => { const t = setInterval(() => { if (!window.Lantern || !Lantern.voice || document.readyState !== 'complete') return; clearInterval(t); const h = Lantern.voice.say('Hello there.'); window.__r = 'waiting'; h.done.then(v => { window.__r = 'done ' + v + ' ' + (h.error && h.error.message); }); }, 50); })();")
-    g.wait_for_timeout(16000); r = g.evaluate("window.__r"); row("sound the browser will not start: told within 15 seconds, no silent wait", r.startswith("done false"), 6, r); b.close()
+    g.wait_for_timeout(16000); r = g.evaluate("window.__r"); row("sound the browser will not start: told within 15 seconds, no silent wait", r.startswith("done false"), 0, r); b.close()
 NOTE = """() => { const n = document.querySelector('.lv-note'); if (!n) return null; const r = n.getBoundingClientRect(), c = [...document.querySelectorAll('button,input,select,textarea,a')].filter(e => e.offsetParent && !n.contains(e)).filter(e => { const b = e.getBoundingClientRect(); return b.width && b.bottom > r.top + 2 && b.top < r.bottom - 2 && b.left < r.right && b.right > r.left; });
  return {text: n.textContent, role: n.getAttribute('role'), high: Math.round(r.height), covered: c.map(e => (e.getAttribute('aria-label') || e.textContent).slice(0, 20))}; }"""
 SPANISH = "() => { const u = new SpeechSynthesisUtterance('Hola amigo.'); u.lang = 'es-ES'; speechSynthesis.speak(u); }"

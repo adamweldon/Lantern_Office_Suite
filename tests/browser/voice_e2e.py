@@ -25,7 +25,7 @@ def open_page(b, errors):
     c.route("**/*", h); g.goto("file://" + PAGE); g.wait_for_function("window.Lantern && window.Lantern.apps && document.querySelectorAll('.tile').length > 20", timeout=120000); return g
 def go(g, h): g.evaluate("h => { location.hash = h }", h); g.wait_for_timeout(500)
 asked, errors = [], []
-WATCH = """() => { const R = Lantern.resonance.wake(), p = R.play; window.__said = []; R.play = function (t, o) { window.__said.push([typeof t === 'string' ? t : 'clips', o && o.voice]); return p.apply(R, arguments); }; }"""
+WATCH = """() => { const R = Lantern.resonance.wake(), p = R.play; window.__said = []; R.play = function (t, o) { const w = c => (c && c.sounds || []).reduce((a, x) => { if (x.word && a.last !== x.run + ' ' + x.word) { a.last = x.run + ' ' + x.word; a.out.push(x.word); } return a; }, {out: [], last: ''}).out.join(' '); window.__said.push([typeof t === 'string' ? t : [].concat(t).map(c => typeof c === 'string' ? c : w(c)).join(' '), o && o.voice]); return p.apply(R, arguments); }; }"""
 with sync_playwright() as p:
     b = launch(p, None); g = open_page(b, errors)
     check("the voice sleeps until it is wanted", g.evaluate("!Lantern.resonance.speak"), "the engine woke at load")
@@ -42,7 +42,7 @@ with sync_playwright() as p:
     # Writer
     g.evaluate("() => { const id = Lantern.writerDocs.create('Test', '<p>The pump is running. Close the valve.</p>'); Lantern.writerDocs.open(id); }"); g.wait_for_timeout(900)
     g.get_by_role("button", name="Read aloud", exact=True).first.click(); g.wait_for_timeout(300); g.locator(".lc-panel button", has_text="Read").first.click(); g.wait_for_timeout(5200)
-    s = [q[0] for q in g.evaluate("window.__said")]; check("Writer reads a document, sentence by sentence", any("pump is running" in q for q in s) and any("Close the valve" in q for q in s), s)
+    s = [q[0] for q in g.evaluate("window.__said")]; check("Writer reads a document, sentence by sentence", "pump is running" in " ".join(s).lower() and "close the valve" in " ".join(s).lower(), s)
     # the tile
     go(g, "voice"); check("the Voice tile opens", g.get_by_text("A cast for a game or a story").count() == 1)
     with g.expect_download() as dl: g.get_by_role("button", name="Save WAV").click()

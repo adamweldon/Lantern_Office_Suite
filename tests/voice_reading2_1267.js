@@ -4,6 +4,8 @@
 // silent (read by a sure rule, or said by its name). They replace round one's where they differ (widen2.json holds every row that
 // changes). RES_TEXT, RES_SIGNS, RES_NUMBERS, RES_UNREAD and the four taken out of them: RES_FIGURES, RES_UNITS, RES_MARKS, RES_BETWEEN.
 // Usage: node tests/voice_reading2_1267.js [inner source] [own|all]
+// Since the second ruling of 2026-12-25 (agent/orders/2026-12-24-voice-floor/RULING.md, F2) the rules that read figures are
+// in the page and not reached by the voice: a whole text with a figure, or a letter it cannot say, is one fixed sentence.
 "use strict";
 var K = require("./voice_kit_1267.js"), fs = require("fs"), path = require("path"), R = K.engine().resonance.wake(), HERE = {};
 var EIGHT = ["RES_TEXT", "RES_SIGNS", "RES_NUMBERS", "RES_UNREAD", "RES_FIGURES", "RES_UNITS", "RES_MARKS", "RES_BETWEEN"];

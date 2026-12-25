@@ -84,6 +84,8 @@ M.writer = async function (src, docs) {
 // ---- what a person who looks can see of a reply, and one who listens is not told. -> [[kind, line]]
 var MAKE = /^\W*MAKE (?:CODE|DRAWING|MUSIC|DOC|CARDS|PLAN|SLIDES|SCHEMATIC|TURTLE|TABLE|QUILT|SHEET EDIT|SHEET|VIDEO EDIT)\W*:/, AGAIN = /again\u2026$/;
 function plain(t) { return String(t).toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[^a-z0-9\u0400-\u04ff.\/:-]+/g, " ").replace(/[.:](?= |$)/g, "").replace(/\s+/g, " ").trim(); }
+// Since the floor (RULING.md, C and C2): a line in which the page shows a mark and no number is told by GAP, a reply sent back by SENT
+var GAP = "A number is missing in a line here: see the screen.", SENT = "An earlier reply that Lantern sent back is here: see the screen.", MARK = /\{\s*(?:result|ans)\d*\s*\}/i;
 M.silent = function (nodes, words) {
   var out = [], heard = " " + plain(words) + " ", ns = nodes.filter(function (x) { return !/vc-/.test(x.className || ""); }), bubble = function (x) { return x.style.maxWidth === "92%"; }, mono = function (x) { return bubble(x) && /mono/.test(x.firstChild.style.fontFamily); }, last = -1;
   function told(l) { l = plain(l.replace(/\{[^{}]*\}/g, "\n").split("\n").sort(function (a, b) { return b.length - a.length; })[0].replace(/\[\d+(?:, ?\d+)*\]/g, "")); return !l || heard.indexOf(" " + l + " ") >= 0 || plain(words.replace(/\[\d+(?:, ?\d+)*\]/g, "")).indexOf(l) >= 0; }
@@ -91,6 +93,7 @@ M.silent = function (nodes, words) {
   ns.forEach(function (x, k) {
     if (mono(x)) return;
     var early = bubble(x) && k < last, sent = "", inn = false, code, sums = "", j;
+    if (early && words.indexOf(SENT) >= 0) { for (j = k + 1; j < ns.length && (mono(ns[j]) || !bubble(ns[j])); j++) if (ns[j].tagName === "P" && /^Lantern /.test(ns[j].textContent) && AGAIN.test(ns[j].textContent)) return; }
     if (bubble(x)) {
       for (j = k + 1; j < ns.length && (mono(ns[j]) || !bubble(ns[j])); j++) if (mono(ns[j])) sums += ns[j].textContent + "\n";
       code = [].map.call(x.querySelectorAll("code"), function (c) { return c.textContent; });
@@ -100,6 +103,7 @@ M.silent = function (nodes, words) {
         if (early && /^\W*NEED:/.test(l)) return;   // asked of Lantern, which answered
         l = l.replace(/^\W*(?:ANSWER|NEED) ?:\s*/, "");
         if (inn === 3 && !/\S/.test(l)) inn = false;
+        if (MARK.test(l) && words.indexOf(GAP) >= 0) return;
         if (!/\w/.test(l) || told(l)) return;
         if (MAKE.test(l)) { inn = /\n\s*END\b/.test("\n" + all.slice(i).join("\n")) ? 1 : /DOC/.test(l) ? 2 : 3; if (!/Lantern (?:made|could not)/.test(words) && !early) out.push(["made", l]); return; }
         if (inn) { if (/^\s*END\s*$/.test(l)) inn = false; return; }
@@ -114,7 +118,7 @@ M.silent = function (nodes, words) {
       });
     } else if (k > last) {
       if (x.tagName === "P" && !AGAIN.test(x.textContent)) sent = x.textContent; else sent = [].map.call(x.querySelectorAll("p.danger,div.danger,li.danger"), function (y) { return y.textContent; }).join("\n");
-      if (/physresult/.test(x.className)) sent = x.textContent.replace(/(^|\s)\?/g, "$1a missing number");
+      if (/physresult/.test(x.className)) sent = words.indexOf(GAP) >= 0 && /(^|\s)\?/.test(x.textContent) && /-> error/.test(ns.slice(last).map(function (y) { return y.textContent; }).join("\n")) ? "" : x.textContent;
       if (/la-sources/.test(x.className)) sent = "";
       sent.split("\n").forEach(function (l) { if (!told(l.replace(/^\W+/, ""))) out.push([/physresult/.test(x.className) ? "the answer line" : "Lantern\u2019s own sentence", l]); });
     }

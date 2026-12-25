@@ -2,7 +2,10 @@
 // the line at the foot. RES_PLAY, VOICE_STANDIN, VOICE_NOTE, VOICE, WRITER_SPEAK. The rulings: agent/orders/2026-12-24-voice-round2/PLAN.md,
 // part 3. jsdom with a stand-in sound card, a stand-in device voice and a clock of the card's own; where the line stands on a
 // narrow screen is tests/browser/review2_voice_chat_1267.py. Usage: node tests/voice_sound2_1267.js [inner source] [own|all]
+// Since the floor (agent/orders/2026-12-24-voice-floor/RULING.md, F2) a page with one letter Lantern's voice cannot say is not read at all: one
+// fixed sentence is said and shown, and Writer counts every sentence of it. The rows of part 3 want that.
 "use strict";
+var LETTERS = "This text has letters Lantern\u2019s voice cannot say: read it on the screen.";
 var K = require("./voice_kit_1267.js"), LONG = 15000, refusals = 0, OWN = ["RES_PLAY", "VOICE_STANDIN", "VOICE_NOTE", "VOICE", "WRITER_SPEAK"];
 var WHY = /^The sound did not start on this device: nothing was read aloud\./;
 // a sound card as in the kit, then changed: card(c, w)
@@ -43,13 +46,14 @@ K.run("SOUND2", async function () {
   // ---- 3. Writer says what it could not read
   function writer(html, o) {
     var p = open(Object.assign({ more: ["WRITER_SPEAK"], ms: 40 }, o)), d = p.w.document, pg = d.createElement("div"), panel; pg.textContent = html; d.body.appendChild(pg);
+    var show = p.L.voiceNote.show; p.notes = []; p.L.voiceNote.show = function (t) { if (t) p.notes.push(t); return show(t); };
     p.L.writerTools.filter(function (t) { return t.label === "Read aloud"; })[0].run({ page: pg, panel: function (e) { panel = e; d.body.appendChild(e); } });
     [].filter.call(panel.querySelectorAll("button"), function (b) { return /Read$/.test(b.textContent); })[0].click();
     p.now = function () { return panel.querySelector(".lc-saynow").textContent; }; p.reads = function () { return !/^Sentence/.test(p.now()); }; return p;
   }
-  p = writer("\u041d\u0435 \u043f\u0435\u0439\u0442\u0435 \u0432\u043e\u0434\u0443. Boil it first. \u0416\u0434\u0438\u0442\u0435. Then drink."); await until(function () { return p.w.played.length >= 2 && p.reads(); }); await K.wait(60);
-  K.check("own", "Writer, two sentences of four in another script: the line at the foot counts them", /\b2 sentences could not be read aloud\b/.test(line(p)), line(p)); K.check("own", "  the panel does not say only Finished", /Finished/.test(p.now()) && /2 sentences could not be read aloud/.test(p.now()), p.now()); K.check("own", "  held: the others are read", p.w.played.length === 2, p.w.played.length);
-  p = writer("\u6c34\u8981\u716e\u6cb8\u3002"); await until(function () { return line(p); }, 15000); await K.wait(60); K.check("own", "Writer, a page in Chinese: said at the foot and in the panel, nothing sounds", /\b1 sentence could not be read aloud\b/.test(line(p)) && /1 sentence could not be read aloud/.test(p.now()) && !p.w.played.length, [line(p), p.now()]);
+  p = writer("\u041d\u0435 \u043f\u0435\u0439\u0442\u0435 \u0432\u043e\u0434\u0443. Boil it first. \u0416\u0434\u0438\u0442\u0435. Then drink."); await until(function () { return p.w.played.length && p.reads(); }); await K.wait(60);
+  K.check("own", "Writer, two sentences of four in another script: the line at the foot says that the page is not read, then counts them", p.notes[0] === LETTERS && p.notes.length === 2 && /^4 sentences could not be read aloud\b/.test(line(p)), [p.notes, line(p)]); K.check("own", "  the panel does not say only Finished", /Finished/.test(p.now()) && /4 sentences could not be read aloud/.test(p.now()), p.now()); K.check("own", "  nothing of the page is read, only the one fixed sentence", p.w.played.length === 1, p.w.played.length);
+  p = writer("\u6c34\u8981\u716e\u6cb8\u3002"); await until(function () { return p.reads(); }, 15000); await K.wait(60); K.check("own", "Writer, a page in Chinese: said at the foot and in the panel, and only the one fixed sentence sounds", p.notes[0] === LETTERS && /\b1 sentence could not be read aloud\b/.test(line(p)) && /1 sentence could not be read aloud/.test(p.now()) && p.w.played.length === 1, [p.notes, line(p), p.now(), p.w.played.length]);
   p = writer("Boil it first. Then drink."); await until(function () { return p.w.played.length === 2 && p.reads(); }); await K.wait(60); K.check("own", "held: Writer, all read: Finished., and no line", p.now() === "Finished." && !line(p), [p.now(), line(p)]);
   // ---- 4. the line at the foot goes away
   p = open(); p.L.voiceNote.show("Something was not read."); a = line(p); t = Date.now(); await until(function () { return !line(p); }); K.check("own", "the line goes by itself, after 12 seconds and not before 10", /Something/.test(a) && !line(p) && Date.now() - t > 9900, [(Date.now() - t) / 1000, line(p)]);

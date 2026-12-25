@@ -97,7 +97,7 @@ function textOf(c) { return typeof c === "string" ? c : Array.isArray(c) ? c.map
 function sha1(s) { return crypto.createHash("sha1").update(String(s)).digest("hex"); }
 function isQuestioning(t) { return /^(Lantern questioned that: |Lantern asks: the formula uses )/.test(t); }
 // a request with the questioning message put aside (the one thing allowed to change), as a hash
-function callSha(ms, back) { return sha1(JSON.stringify(ms.map(function (m) { var t = textOf(m.content); return [m.role, m.role === "user" && isQuestioning(t) ? "<Q>" : back ? back(t) : t]; }))); }
+function callSha(ms, back) { return sha1(JSON.stringify(ms.map(function (m) { var t = textOf(m.content); if (back) t = voiceBack(t); return [m.role, m.role === "user" && isQuestioning(t) ? "<Q>" : back ? back(t) : t]; }))); }
 // (1.24.57, order p1, the model lab's L2) The full formula prompt for a question with fewer than two numbers has its NEED example
 // pair (Q: How long will it take to fill my water tank? / NEED: ...) right after the FUNCTIONS block, after one added blank line,
 // where 1.24.55 had it among the examples (before the Mona Lisa pair, or before the blank line and FUNCTIONS). A request that
@@ -113,6 +113,14 @@ function pairBack(s) {
   ml = out.indexOf("\nQ: Who painted the Mona Lisa?\nLOOKUP: Mona Lisa painter\n"); fn = out.indexOf("\n\nFUNCTIONS\n");
   ins = ml >= 0 && ml < fn ? ml : fn;
   return out.slice(0, ins) + "\n" + TANK_PAIR + out.slice(ins);
+}
+// (1.24.67) The Voice tile and its help page joined the page's lists: the full prompt's line of tiles ends on Voice and counts one
+// help guide more, and LANTERN CATALOG counts 49 tiles and 44 help guides (48 and 43) and lists Voice. A message that differs from
+// 1.24.55's ONLY by those words is kept: they are taken back, and it must then be 1.24.55's byte for byte.
+function voiceBack(s) {
+  return String(s).split(", Text Reader, Voice.").join(", Text Reader.").split("355 lessons and help guides").join("354 lessons and help guides")
+    .split("49 tiles, 311 lessons, 44 help guides").join("48 tiles, 311 lessons, 43 help guides")
+    .split("\n- Voice -- Speech for videos, games and reading aloud, and an ear that listens offline").join("");
 }
 var LONG = 600;
 // a message as kept in a fixture: whole when it questions a formula or is short, else its length, hash and start
@@ -224,10 +232,10 @@ async function main(file) {
       if (g.sent.length !== c.old_sent.length) why.push("sent " + g.sent.length + " messages, 1.24.55 sent " + c.old_sent.length + ": " + JSON.stringify(g.sent));
       for (var k = 0; k < Math.min(g.sent.length, c.old_sent.length); k++) {
         var e = c.expect[k];
-        if (e === "old" ? !sameMsg(c.old_sent[k], g.sent[k]) : g.sent[k] !== e) why.push("message " + (k + 1) + " sent " + JSON.stringify(g.sent[k]) + " expected " + (e === "old" ? "1.24.55's " + JSON.stringify(c.old_sent[k]) : JSON.stringify(e)));
+        if (e === "old" ? !sameMsg(c.old_sent[k], g.sent[k]) && !sameMsg(c.old_sent[k], voiceBack(g.sent[k])) : g.sent[k] !== e) why.push("message " + (k + 1) + " sent " + JSON.stringify(g.sent[k]) + " expected " + (e === "old" ? "1.24.55's " + JSON.stringify(c.old_sent[k]) : JSON.stringify(e)));
       }
       if (c.old_calls && JSON.stringify(g.calls) !== JSON.stringify(c.old_calls)) {
-        if (JSON.stringify(g.callsBack) === JSON.stringify(c.old_calls)) keptPair++;   // (1.24.57, p1) only the NEED pair's place
+        if (JSON.stringify(g.callsBack) === JSON.stringify(c.old_calls)) keptPair++;   // (1.24.57, p1) the NEED pair's place, or (1.24.67) the Voice tile's words
         else why.push("a request other than the questioning message differs from 1.24.55's");
       }
       if (c.old_end && JSON.stringify(g.end) !== JSON.stringify(c.old_end)) why.push("the result differs from 1.24.55's: " + JSON.stringify(g.end) + " vs " + JSON.stringify(c.old_end));
@@ -261,7 +269,7 @@ async function main(file) {
     console.log(V1[f] + ": " + V.cases.length + " replayed (" + nh + " with a handed line built again), " + (fails - bad1) + " failed");
   }
   if (notReplayed.length) { console.log(notReplayed.length + " cases kept but not replayed:"); notReplayed.forEach(function (x) { console.log("  " + x); }); }
-  console.log(keptPair + " requests differ from 1.24.55's only by the NEED pair's place (1.24.57, p1), kept");
+  console.log(keptPair + " cases differ from 1.24.55's only by the NEED pair's place (1.24.57, p1) or the Voice tile's words (1.24.67), kept");
   if (!keptPair && /^1\.24\.(5[7-9]|[6-9]\d)$/.test(String(X.L.version))) { fails++; console.log("FAIL the allowance for the NEED pair's place kept nothing: take it out"); }
   console.log("time " + Math.round((Date.now() - t0) / 1000) + " s");
   console.log(fails ? "REVIEW 1.24.56 CHECKS FAILED" : "ALL REVIEW 1.24.56 CHECKS PASS");

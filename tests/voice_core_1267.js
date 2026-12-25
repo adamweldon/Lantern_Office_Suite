@@ -82,6 +82,7 @@ K.run("CORE", async function () {
   a = open({ mute: true }); r = await done(a.L.voice.listen({})); await K.wait(5); K.check("own", "a microphone and no sound engine: told, and the microphone is let go", !!r.rejected && a.w.live() === 0, [r, a.w.live()]);
   // ---- with others' work
   p = open(); h = safe(function () { return p.L.voice.say("Dear [Name], thank you."); }); r = await done(h); K.check("all", "say: a word in brackets is read", r.v === true && !h.error, [r, h.error && h.error.message]);
-  h = safe(function () { return p.L.voice.say("\u4e0d\u8981\u559d"); }); K.check("all", "say: a script it cannot read is told of", h.unread && h.unread.all === true && /could not be read aloud/.test(h.unread.say), h.unread);
+  var R2 = p.L.resonance.wake(), made = R2.synthesize, given = []; R2.synthesize = function (ph, o) { given.push(ph.map(function (x) { return x.word; }).filter(function (x, i, a) { return x && x !== a[i - 1]; }).join(" ")); return made(ph, o); };
+  h = safe(function () { return p.L.voice.say("\u4e0d\u8981\u559d"); }); await done(h); R2.synthesize = made; K.check("all", "say: a script it cannot read is told of", h.unread && h.unread.say === "This text has letters Lantern\u2019s voice cannot say: read it on the screen." && given.length === 1 && K.norm(given[0]) === K.norm(h.unread.say.replace("\u2019", "'")), [h.unread, given]);
   K.rules(["VOICE", "RES_MIC", "RES_SPELL", "RES_REPLY"]);
 });

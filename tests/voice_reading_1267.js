@@ -3,6 +3,8 @@
 // dropped or changed in silence; where the text does not settle it, the neutral word is said; what cannot be said is counted.
 // Every row the engine's reviewer graded S (somebody would act on it) is here, read as the lead ruled.
 // Usage: node tests/voice_reading_1267.js [inner source] [own|all]
+// Since the second ruling of 2026-12-25 (agent/orders/2026-12-24-voice-floor/RULING.md, F2) the rules that read figures are
+// in the page and not reached by the voice: a whole text with a figure, or a letter it cannot say, is one fixed sentence.
 "use strict";
 var K = require("./voice_kit_1267.js"), L = K.engine(), R = L.resonance.wake();
 function say(text, right, part) { var s = K.said(R, text); K.check(part || "own", "says " + JSON.stringify(text), K.right(right, s), s + "   right: " + right); }

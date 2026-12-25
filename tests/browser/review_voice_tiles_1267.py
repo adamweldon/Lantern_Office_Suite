@@ -125,7 +125,8 @@ def video(p):
     say = "let ok = null, said = ''; const o = Lantern.voice.captions; Lantern.voice.captions = (t, q) => { const c = o(t, q); said = c.words.map(w => w.word).join(' ').toLowerCase(); return c; }; try { ok = await Lantern.voice.narrate('Bright'); } catch (e) { ok = 'rejected'; } Lantern.voice.captions = o; return [ok, said, A.msg, st()];"
     r = do("cap([{start: 1, end: 3, text: 'Hello.'}, {start: 4, end: 6, text: '[door slams]'}]); " + say); row("video: a sound in brackets does not stop the rest, or it is said why", r[0] is True or "speaking" not in r[2], 0, r[2])
     r = do("cap([{start: 1, end: 3, text: '\\u266a'}]); " + say); row("video: captions with no words: it does not say they are spoken", "are spoken" not in r[2], 0, r[2])
-    r = do("cap([{start: 1, end: 6, text: 'Keep it < 5 volts and > 3 volts.'}]); " + say); row("video: a caption with < and > is said whole", "five" in r[1], 0, r[1])
+    r = do("cap([{start: 1, end: 6, text: 'Keep it < 5 volts and > 3 volts.'}]); " + say); row("video: a caption with < and > and figures is not spoken in part: the one sentence about figures", r[1] == "this text has figures read it on the screen", 0, r[1])
+    r = do("cap([{start: 1, end: 6, text: 'Keep it < five volts and > three volts.'}]); " + say); row("video: a caption with < and > is said whole", "five" in r[1] and "three" in r[1], 0, r[1])
     r = do("cap([{start: 1, end: 6, text: 'First part.\\n\\nSecond part.'}]); " + say); row("video: a caption with an empty line is said whole", "second" in r[1], 0, r[1])
     r = do("cap([{start: 600, end: 603, text: 'Far away.'}]); " + say); row("video: a caption ten minutes in", r[0] is True and r[3]["a"][-1] == 1, 0, r); s.b.close()
 def cut(p):

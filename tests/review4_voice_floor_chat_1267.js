@@ -69,7 +69,10 @@ function grade(r, button, words, all) {
   if (!button) return ["NOBUTTON", ""];
   if (g.unseen.length) return [g.unseen.every(function (t) { return g.lines.some(function (l) { return l.t === t; }); }) ? "ORDER" : "UNSEEN", g.unseen.slice(0, 2).join(" / ")];
   if (g.silent.length) return ["SILENT", g.silent.slice(0, 2).join(" / ")];
-  (r.no || []).forEach(function (k) { if (g.items.indexOf(FX[k]) >= 0) untrue.push(k); });
+  // "Lantern's working" is untrue where it stands over a line of the reply itself. It is true of a note on the way ("... Asking the AI again..."), and
+  // since the second ruling (C2, 3) only that is left in the rows of finding 5: the block's own lines are read
+  function over(k) { return g.path.some(function (x, i) { var a = i, b = i; if (x[0] !== "fix" || x[1] !== k) return false; while (a > 0 && /fix|told/.test(g.path[a - 1][0])) a--; while (b < g.path.length - 1 && /fix|told/.test(g.path[b + 1][0])) b++; return g.path.slice(a, b + 1).some(function (y) { var l = y[0] === "told" && g.lines[y[1]]; return l && l.c === "bubble" && l.w !== "mono" && !l.sent; }); }); }
+  (r.no || []).forEach(function (k) { if (k === "WORK" ? over(k) : g.items.indexOf(FX[k]) >= 0) untrue.push(k); });
   if (r.notProgram && g.items.indexOf(FX.CODE) >= 0 && g.told.some(function (l) { return low(l.t).indexOf(low(r.notProgram[0])) >= 0; })) untrue.push("CODE");
   if (g.items.indexOf(FX.SENT) >= 0 && !g.lines.some(function (l) { return l.sent; })) untrue.push("SENT");
   if (g.items.indexOf(FX.NONE) >= 0 && open.some(function (l) { return /[\p{L}\p{N}]/u.test(l.t); })) untrue.push("NONE");
@@ -122,10 +125,12 @@ var DO = {
   w1: function () { return wait(60); }, w6: function () { return wait(330); }, w12: function () { return wait(650); }
 };
 function look(g, ev) {
-  var live = g.w.live(), t = g.tile(), line = g.line() + (t ? t.t : ""), face = g.face(), bad = [], says = /Listening|Speak, then pause\./.test(line), waits = /Waiting for the microphone/.test(line);
+  var live = g.w.live(), t = g.tile(), line = g.line() + (t ? t.t : ""), face = g.face(), bad = [], says = /Listening|Speak, then pause\./.test(line), off = /Waiting for the microphone/.test(line), waits = off || /Waiting for sound from the microphone\. Allow it if the browser asks\./.test(line);
   if (live > 1) bad.push("TWO");
   if (live && (!says && !waits || (g.s.log() ? face !== "Stop" || g.w.Lantern.CHAT._.ui.busy : !(t && t.b.textContent === "Stop")))) bad.push("HOT");
-  if (live && waits && !says && !g.card && /^w\d/.test(ev)) bad.push("HOT while it says Waiting");
+  // the old words said that the microphone was not on yet. Since the second ruling (M2) the line says only that Lantern waits for sound, true
+  // with the microphone on or off: this check is dropped for those words and for no others (finding 6)
+  if (live && off && !says && !g.card && /^w\d/.test(ev)) bad.push("HOT while it says Waiting");
   if (!live && (says || !g.pend.length && (face === "Stop" || t && t.b.textContent === "Stop") && !/Working out/.test(line))) bad.push("LIE");
   return bad;
 }
