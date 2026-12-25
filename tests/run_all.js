@@ -143,7 +143,7 @@ var steps = [
   ["Bench run 14 replayed, the 4B (LED lamps, parallel wiring, slide counts, plan dates, made-up inputs, amp-hours, retyped numbers, the quote that says it, unread pages)", "node", ["tests/bench_run14.js"], /ALL BENCH RUN 14 CHECKS PASS/],
   ["Bench run 15 replayed, the 4B (newtons over g, a sum glued with *, amp-hours any way round, a phone number, a note after END, TRACK positions and the line that needs the 2)", "node", ["tests/bench_run15.js"], /ALL BENCH RUN 15 CHECKS PASS/],
   ["Text Reader, PDF in and out, Chat with a document, Sheet Music Reader", "node", ["tests/text_reader.js"], /ALL TEXT READER TESTS PASS/],
-  ["AI modules isolated (rule 11)", "node", ["tests/ai_isolation.js"], /AI MODULES ISOLATED/],
+  ["AI modules isolated (rule 11)", "node", ["tests/ai_isolation.js"], /AI MODULES ISOLATED/, 1500000],   // (1.24.67) 220 modules, each taken out of a page that is 50 modules larger: past the 300 s it had (it ended twice at the limit in a whole run, and passes)
   ["Kit: model choice and bigger-model offer; popups; engine built here", "python3", ["tests/kit_offer.py"], /KIT OFFER TESTS PASS/],
   ["Kit window: Install / Start Lantern by double-click (Linux)", "python3", ["tests/kit_window.py"], /KIT WINDOW TESTS PASS/],
   ["Lantern Watch: the load watcher's story and plan, Python and PowerShell agree; the two real laptops warn of nothing (1.16.1)", "python3", ["tests/lantern_watch/run_tests.py", "kit"], /^\d+ checks, 0 failed/m],
