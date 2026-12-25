@@ -19,13 +19,13 @@ function isTool(n) { return isBubble(n) && n.firstChild && isMono(n.firstChild);
 function isReply(n) { return isBubble(n) && !isTool(n); }
 // the person's own bubble; jsdom loses the margin and keeps the attribute
 function theirs(n) { return !!n.style && (n.style.marginLeft === "auto" || /margin-left:\s*auto/.test(n.getAttribute("style") || "")); }
-// an empty line, dots, or a drawn rule of one sign (---, |---|---|) is no line; +++ and *** can be values and are lines
-function drawn(t) { return !/\S/.test(t) || /^(?:\s*[.\u2026]){3,}\s*$/.test(t) || /^[|:\s]*([-=_\u2013\u2014])\1\1(?:\1|[|:\s])*$/.test(t); }
+// only an empty line is no line: a line of signs alone (---, ..., +++) is a line as it stands (third ruling, point 5)
+function drawn(t) { return !/\S/.test(t); }
 var MARK = /\{\s*(?:result|ans)\d*\s*\}/i, BLOCKTAG = /^(?:P|DIV|LI|UL|OL|TR|H\d|BR|SECTION|ARTICLE|BLOCKQUOTE|DL|DT|DD|HR)$/;
 // C2, 3: a block is Lantern's working only when the page shows the thing made: the box after the reply whose first line is "Lantern made <what>: <name>"
 function plain(t) { return String(t).replace(/[*\x60#\s]+/g, ""); }
 function made(L, l, boxes) {
-  var m = /^[\s>*\x28\x60]*MAKE +([A-Z][A-Z ]{0,20}?) *\** *:(.*)$/.exec(l), names = m ? (L.aiActions || []).filter(function (a) { return (a.kinds || [a.kind]).indexOf(m[1].trim()) >= 0; }).map(function (a) { return a.title + (plain(m[2]) ? ": " + m[2] : ""); }) : [];
+  var m = /^\s*MAKE +([A-Z][A-Z ]{0,20}?) *\** *:(.*)$/.exec(l), names = m ? (L.aiActions || []).filter(function (a) { return (a.kinds || [a.kind]).indexOf(m[1].trim()) >= 0; }).map(function (a) { return a.title + (plain(m[2]) ? ": " + m[2] : ""); }) : [];
   function box(how) { return names.some(function (x) { return boxes.some(function (b) { b = plain(b); x = plain(x); return b === plain(how) + x || b.indexOf(plain(how) + x + "\u2014") === 0; }); }); }
   return box("Lantern made ") && !box("Lantern could not make ");
 }
@@ -79,7 +79,8 @@ function shown(L, log, from) {
     if (n.tagName === "P" && cls(n, "muted") && /\u2026$/.test(n.textContent.trim()) && !/^\s*\u26a0/.test(n.textContent)) { out.push({ t: flat(n.textContent), why: "WORK" }); continue; }
     boxLines(n, out);
   }
-  return out;
+  // VOICE_CHAT: of a reply with no word at all, signs only, it says that nothing can be read
+  return out.some(function (x) { return x.why || /[^\s!-\/:-@\x5b-\x60\x7b-~\u2000-\u206f]/.test(x.t); }) ? out : [];
 }
 // what must be handed over: each line whole, and for each run of lines not read their sentences, each once, in order
 function wanted(lines) {
@@ -159,7 +160,7 @@ K.run("FLOOR CHAT", async function () {
   await row("a figure in brackets", "how many", "Take [3] tablets, then [2] more after 8 hours.", ["Take [3] tablets, then [2] more after 8 hours."]);
   await row("a table with bars", "how much", "Weight | Dose\n--- | ---\n6 kg | 3 mL", ["Weight | Dose", "6 kg | 3 mL"]);
   await row("one sign alone is a line", "which pole", "The one marked:\n+\nand no other.", ["+"]);
-  await row("a test result of plus signs alone", "how much sugar", "The strip shows:\n+++\nand the other one:\n***\n---\nTell a nurse.", ["+++", "***", "Tell a nurse."], /---/);
+  await row("a test result of plus signs alone", "how much sugar", "The strip shows:\n+++\nand the other one:\n***\n---\nTell a nurse.", ["+++", "***", "---", "Tell a nurse."]);
   await row("a dose in braces is no missing number", "which patch", "Use {transdermal 25 mcg} each day.\nNever {two answers} at once.", ["Use {transdermal 25 mcg} each day.", "Never {two answers} at once."], /missing/);
   // the second ruling, C2: what the cuts give back
   await row("C2, 1. doses in a plain fence that begin with from", "how much", "```\nfrom 6 kg to 10 kg: 5 mL\nfrom 10 kg to 20 kg: 10 mL\nnever more than 4 doses in a day\n```", ["from 6 kg to 10 kg: 5 mL", "never more than 4 doses in a day"], /program/);
