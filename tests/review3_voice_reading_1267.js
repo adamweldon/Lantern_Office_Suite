@@ -62,4 +62,6 @@ check("4,000 mixed strings: no figure is unsaid and uncounted", silent === 0, fi
 Object.keys(names).forEach(function (w) { console.log("KNOWN (" + names[w].length + ") " + w); names[w].forEach(function (x) { console.log("    " + x); }); });
 console.log(pass + " pass, " + fail + " fail, " + known + " known wrong today, " + mended + " mended since, " + poor + " clumsy");
 if (!fail) console.log("ALL REVIEW3 VOICE READING 1267 CHECKS PASS");
-process.exit(fail ? 1 : 0);
+// (2026-12-26) The whole run cut this output at 9,585 of its 11,867 characters, the last line with it: process.exit does not wait for a pipe. The exit waits for the writes now.
+var exitCode = fail ? 1 : 0;
+process.stdout.write("", function () { process.exit(exitCode); });
