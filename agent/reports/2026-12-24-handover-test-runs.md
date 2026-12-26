@@ -11,7 +11,7 @@ the third run; only four tests and one time limit did.
 |---|---|---|
 | 1 | before the notes | stopped by the lead at 228 suites (its own reviewer ran beside it); 1 failed: AI modules isolated, at its 300 s |
 | 2 | with the notes | stopped at 242; the same suite at its 300 s again: now given 1,500 s in `tests/run_all.js` (it passes) |
-| 3 | 37d... to the commit before 9c71bdf | 396 of 400. Failed: `energy_bill_card.js`, `review_energy_1261.js`, `supply_days_grammar.js`, `dozen_grammar.js`: each compared the search index (635 entries) with an older version's, and the Voice adds two (tile/voice, guide/voice). Mended in 9c71bdf: VOICE_TILE and GUIDE_VOICE are cut out before that comparison, and a new check says the whole page holds exactly those two more (`tests/voice_entries_1267.js`) |
+| 3 | the commit before 9c71bdf | 396 of 400. Failed: `energy_bill_card.js`, `review_energy_1261.js`, `supply_days_grammar.js`, `dozen_grammar.js`: each compared the search index (635 entries) with an older version's, and the Voice adds two (tile/voice, guide/voice). Mended in 9c71bdf: VOICE_TILE and GUIDE_VOICE are cut out before that comparison, and a new check says the whole page holds exactly those two more (`tests/voice_entries_1267.js`) |
 | 4 | 9c71bdf | 398 of 400. Failed: `review_share_kit_1258.py` (one address row of 2,099) and `review_share_queue_1261.py` ("S1 did not come up"). Both passed in run 3, both pass run alone right after, both passed in run 5 |
 | 5 | 9c71bdf | 399 of 400. Failed: `review3_voice_reading_1267.js`: status 0, 9,585 characters, its last line was a KNOWN row and the line "ALL REVIEW3 VOICE READING 1267 CHECKS PASS" was missing (the end of its output was lost). It passed in runs 3 and 4 |
 
