@@ -159,7 +159,7 @@ var flows = {
   "say/checked": async function () {
     var p = await boot(JS), bad = [];
     p.L.mathLessons.list().forEach(function (l) {
-      var x = open(p, l.key), g = p.L.mathLessons.get(l.key), t = x.panel.textContent.replace(g.sources || "\u0000", "").replace("cannot show you here what it was checked against.", "");
+      var x = open(p, l.key), g = p.L.mathLessons.get(l.key), t = x.panel.textContent.replace(g.sources || "\u0000", "").replace(NONE, "")   /* by the ruling of 2026-12-26, round 2 */;
       if (/checked|verified|reviewed|approved|trusted/i.test(t)) bad.push(l.key); x.close();
     });
     return [!bad.length, bad];
@@ -214,7 +214,7 @@ var flows = {
   "seam/cut-notes": async function () {
     var p = await boot(T.cut(JS, ["LESSON_NOTES"])); await T.go(p, "cards");
     var h = p.L.lessonPack.html(["farm_manure", "rep_generator", "health_cpr"]);
-    return [!p.errs.length && !p.d.querySelector(".ln-saved") && !/No source is listed/.test(h) && /Resuscitation Council UK, Adult Basic/.test(h), p.errs];
+    return [!p.errs.length && !p.d.querySelector(".ln-saved") && !/no list of sources/i.test(h) /* by the ruling of 2026-12-26, round 2 */ && /Resuscitation Council UK, Adult Basic/.test(h), p.errs];
   },
   "seam/cut-saved-pack": async function () {
     var p = await boot(T.cut(JS, ["LESSON_SAVED", "LESSON_PACK"])), x = open(p, "sum"); T.type(p, x.note, "a"); await T.go(p, "cards");
@@ -222,7 +222,7 @@ var flows = {
   },
   "seam/foot-true-when-refused": async function () {
     var p = await boot(JS, { blocked: true }), x = open(p, "sum"); T.type(p, x.note, "a");
-    return [!/Saved as you type, on this device/.test(x.panel.textContent), x.panel.textContent.slice(-330)];
+    return [!/Saved as you type, on this device/.test(x.panel.textContent) && x.panel.textContent.indexOf("Kept only in this browser on this device. Find your notes in Flashcards, under Saved lessons. Anyone who uses Lantern in this browser can read them.") >= 0 /* by the ruling of 2026-12-26, round 2 */, x.panel.textContent.slice(-330)];
   },
   "seam/erase-all": async function () {
     var p = await boot(JS), x = open(p, "sum"); T.type(p, x.note, "a"); T.type(p, x.note, "");
@@ -255,6 +255,9 @@ async function studyHash() {
 }
 exports.record = async function () { var p = await boot(JS); return { search: entryHash(p), lessons: lessonHash(p), tiles: sha([p.L.order, Object.keys(p.L.apps).sort()]), cards: await cardsHash(), study: await studyHash() }; };
 
+// by the ruling of 2026-12-26, round 2: the three lessons of findings F1 to F3, and what their own words name
+var NONE = "This lesson has no list of sources that Lantern can show here. That does not mean it is wrong. Look in its own words: some lessons say there what they were taken from.";
+var RULED = { rep_generator: /Where these figures are from[\s\S]*(CPSC|OSHA)/, rep_check: /ABC Quick Check[\s\S]*NHTSA/, rep_maintain: /Briggs (&|and) Stratton/ };
 function plainText(d, html) { var e = d.createElement("div"); e.innerHTML = html; return e.textContent; }
 async function run() {
   var p = await boot(JS), i, r, x, res;
@@ -269,15 +272,17 @@ async function run() {
       if (r.kind === "source") {
         var s = N.source(r.lesson); x = open(p, r.lesson); var shown = x.panel.querySelector(".ln-source").textContent; x.close();
         res = r.right === "listed" ? [s.kind === "listed" && s.text === r.text && shown === "This lesson lists its sources: " + r.text, shown]
-          : r.right === "none" ? [s.kind === "none" && s.text === "" && /^No source is listed for this lesson\. That does not mean it is wrong\./.test(shown), shown]
+          : r.right === "none" ? [s.kind === "none" && s.text === NONE && shown === NONE, shown]   // by the ruling of 2026-12-26, round 2
+          : r.ruled ? [s.kind === "none" && s.text === NONE && shown === NONE && RULED[r.lesson].test(plainText(p.d, ML.get(r.lesson).html)), shown]   // RIGHT BY THE RULING: true of them, their own words say it
           : [s.kind !== "none", shown];
       } else if (r.kind === "pack") {
         var sec = secs[order.indexOf(r.lesson)], g = ML.get(r.lesson), c = sec.cloneNode(true), src = c.querySelector("p.source:last-child"), one = p.L.lessonPack.html([r.lesson]);
         var st = src ? src.textContent : ""; if (src) src.parentNode.removeChild(src); var h2 = c.querySelector("h2"); c.removeChild(h2);
         var bad = all(sec, "*").filter(function (e) { return /^(script|iframe|object|embed|link|img|base|form|input|button|foreignObject)$/i.test(e.tagName) || [].some.call(e.attributes, function (a) { return /^on/i.test(a.name) || /(https?:|\/\/|javascript:|url\()/i.test(a.value) || a.name === "data-lesson"; }); }).length;
         var same = c.textContent.trim() === plainText(p.d, g.html).trim(), k = N.source(r.lesson).kind;
-        var ok = k === "listed" ? st === g.sources : k === "text" ? st === "" : /^No source is listed for this lesson\./.test(st);
-        if (rows.some(function (q) { return q.id === "source/" + r.lesson && q.right === "not none"; }) && /^No source/.test(st)) ok = false;
+        var ok = k === "listed" ? st === g.sources : k === "text" ? st === "" : st === NONE;   // by the ruling of 2026-12-26, round 2
+        // by the ruling of 2026-12-26, round 2: where the lesson's own words name a source, the page sends the reader to them, and they stand in it
+        if (RULED[r.lesson] && !(st === NONE && RULED[r.lesson].test(c.textContent))) ok = false;
         res = [same && !bad && ok && one.indexOf(h2.textContent) !== 0 && !/<script|\son[a-z]+=|https?:/i.test(one), [same, bad, st.slice(0, 120)]];
       } else if (r.kind === "key") {
         var y; if (r.where === "source") { y = N.source(r.key); res = [y.kind === "none", y]; }

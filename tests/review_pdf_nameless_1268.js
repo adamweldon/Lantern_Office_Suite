@@ -17,7 +17,6 @@ var RUN = {
   page: async function (X, r) {
     var t = await X.L.pdf.pageText(await X.L.pdf.open(bytes(X, r)), r.page), n = t.nameless, whole = squeeze(t.text) === squeeze(r.shown), g = { text: t.text, nameless: n, own: t.ownLetters };
     if (typeof n !== "number" || n < 0 || n !== Math.floor(n)) g.grade = "NO COUNT";
-    else if ((n > 0) !== (t.ownLetters === 0) && squeeze(t.text)) g.grade = "OWN";
     else if (r.want === "missing" ? !n && !whole : !whole && !n) g.grade = "MISSED";
     else if (n && r.want === "whole") g.grade = "OVER";
     else g.grade = r.reads !== undefined && t.text !== r.reads && !whole && !n ? "MOVED" : "RIGHT";
@@ -39,7 +38,12 @@ var RUN = {
     doc = { kind: "pdf", pdf: pdf, per: 5, title: "a", pages: [{ n: 1, text: "", conf: 0, done: false }] };
     try { await TR.docs.readSection(doc, 0, {}); } finally { P.pageImage = was[0]; P.pageDraw = was[1]; TR.read = was[2]; }
     t = doc.pages[0].text;
-    return { text: t, grade: r.holds.every(function (h) { return t.replace(/\s+/g, " ").indexOf(h) >= 0; }) ? "RIGHT" : "LOST" };
+    // by the ruling of 2026-12-26, round 2: a page with letters that have no name keeps its own words, with the line saying so directly above
+    // them; a page with none has its own words and no line. A row with "told" is one whose words lack a shown letter:
+    // it is RIGHT when the line is there (TOLD)
+    var own = await P.pageText(pdf, 0), all = r.holds.every(function (h) { return t.replace(/\s+/g, " ").indexOf(h) >= 0; });
+    var line = own.nameless > 0 ? "Page 1 of " + pdf.count + " has letters Lantern cannot read: the text below may lack a word or a number.\n" : "";
+    return { text: t, grade: t === line + own.text && (all || line && r.told) ? "RIGHT" : "LOST" };
   }
 };
 async function look(X, what) {

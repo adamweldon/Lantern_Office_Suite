@@ -34,6 +34,13 @@ async function main() {
   same("not moving: pages 1-3 of a textOf with no nameless", await look(old, "pages 1-3"), page1.concat(page2, [NONE3]));
   same("not moving: find child", await look(bad, "find child"), ["The word \u201cchild\u201d is on page 1."]);
   same("not moving: all", await look(bad, "all"), ["\u201ca.pdf\u201d, 3 pages, numbered 1 to 3."]);
+  // ---- find, when no page has the words asked for: by the ruling of 2026-12-26, round 2
+  var NO = "No page has the word \u201czebra\u201d (a page that is a picture cannot be searched; for a page\u2019s own words the line is LOOK: page <its number>).";
+  function cool(n) { return thing(n.map(function (k) { return { text: P2, nameless: k }; })); }
+  same("find, no such word, one page with nameless letters: its number", await look(cool([1]), "find zebra"), [NO + " Page 1 has letters Lantern cannot read, so it may be there."]);
+  same("find, no such word, pages 1 and 3 with nameless letters", await look(cool([1, 0, 2]), "find zebra"), [NO + " Pages 1 and 3 have letters Lantern cannot read, so it may be on one of them."]);
+  same("find, no such word, three pages with nameless letters", await look(cool([1, 1, 1]), "find zebra"), [NO + " Pages 1, 2 and 3 have letters Lantern cannot read, so it may be on one of them."]);
+  same("find, no such word, no nameless letters: the bare sentence", await look(cool([0, 0]), "find zebra"), [NO]);
   var spec = door.fromSpec({ name: "a.pdf", pages: [P1, P2, ""] });
   same("not moving: a thing made by fromSpec, pages 1-3", await look(spec, "pages 1-3"), page1.concat(page2, [NONE3]));
 }

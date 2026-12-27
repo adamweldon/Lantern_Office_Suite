@@ -6,7 +6,7 @@
 var T = require("./lesson_study_1268_shared.js");
 var JS = T.JS, ok = T.ok, check = T.check, part = T.part, boot = T.boot, all = T.all;
 var LABEL = "LESSON PACK";
-var NONE = "No source is listed for this lesson. If its own words name one, that is where to look.";
+var NONE = "This lesson has no list of sources that Lantern can show here. That does not mean it is wrong. Look in its own words: some lessons say there what they were taken from.";   // by the ruling of 2026-12-26, round 2
 var MANURE = "Source: United States federal regulations, 7 CFR 205.203(c); USDA (AMS), Soil Building - Manures and Composts.";
 var COUNTED = ["table", "li", "sup", "sub", "svg", "br"];
 

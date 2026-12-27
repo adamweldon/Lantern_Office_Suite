@@ -1,5 +1,7 @@
 // seams_t1_pdf_text_1268.js -- order t1 (agent/orders/2026-12-26-seams): PDF_TEXT says when a page holds letters it cannot
-// name (nameless), and then ownLetters is 0, so that Text Reader reads the picture. Nothing else moves.
+// name (nameless). Nothing else moves.
+// by the ruling of 2026-12-26, round 2: ownLetters is what 1.24.67 gave, nameless or not, and Text Reader keeps the page's own words, with a
+// line above them that says letters are missing.
 // Usage: node tests/seams_t1_pdf_text_1268.js [inner source]
 //        node tests/seams_t1_pdf_text_1268.js <inner source of 1.24.67> record    writes the hashes of what must not move
 "use strict";
@@ -52,12 +54,12 @@ function own(t) { return t.replace(/\s/g, "").length; }
 async function main() {
   if (!RECORD) {
     var r, i;
-    var BROKEN = [["the 5 in a font the file does not name", five(), 1], ["\u201cnot\u201d in a font the file does not name", lid(), 3], ["a map that names the 5 as U+0005", five({ map: { "5": "0005" } }), 1], ["a map that names the 5 as U+0000", five({ map: { "5": "0000" } }), 1]];
+    var BROKEN = [["the 5 in a font the file does not name", five(), 1, 61], ["\u201cnot\u201d in a font the file does not name", lid(), 3, 52], ["a map that names the 5 as U+0005", five({ map: { "5": "0005" } }), 1, 62], ["a map that names the 5 as U+0000", five({ map: { "5": "0000" } }), 1, 62]];   // the last: ownLetters as 1.24.67 gave, by the ruling of 2026-12-26, round 2
     var SAME = [T.five, T.lid, null, null];
     for (i = 0; i < BROKEN.length; i++) {
       r = await page1(BROKEN[i][1]);
       check(BROKEN[i][0] + ": nameless " + BROKEN[i][2], r.nameless === BROKEN[i][2], r.nameless === undefined ? "no field" : r.nameless);
-      check(BROKEN[i][0] + ": ownLetters 0", r.ownLetters === 0, r.ownLetters);
+      check(BROKEN[i][0] + ": ownLetters " + BROKEN[i][3] + " as 1.24.67", r.ownLetters === BROKEN[i][3], r.ownLetters);
       check(BROKEN[i][0] + ": no U+FFFD in the text", r.text.indexOf("\ufffd") < 0 && r.text.length > 30, r.text);
       if (SAME[i]) check("not moving: " + BROKEN[i][0] + ": the text is 1.24.67's", r.text === SAME[i], r.text);
       else check("not moving: " + BROKEN[i][0] + ": the text is 1.24.67's", sha(r.text) === sha(i === 2 ? HASH.u5 : HASH.u0), r.text);
@@ -65,7 +67,7 @@ async function main() {
     for (i = 0x0e; i <= 0x9f; i += 1) {
       if (i !== 0x0e && i !== 0x1f && i !== 0x7f && i !== 0x80 && i !== 0x9f) continue;
       var h = ("000" + i.toString(16)).slice(-4); r = await page1(five({ map: { "5": h } }));
-      check("a map that names the 5 as U+" + h.toUpperCase() + ": nameless 1, ownLetters 0", r.nameless === 1 && r.ownLetters === 0, [r.nameless, r.ownLetters]);
+      check("a map that names the 5 as U+" + h.toUpperCase() + ": nameless 1, ownLetters 62", r.nameless === 1 && r.ownLetters === 62, [r.nameless, r.ownLetters]);
     }
     r = await page1(five({ map: {} }));
     check("every letter named: nameless 0", r.nameless === 0, r.nameless === undefined ? "no field" : r.nameless);
@@ -81,24 +83,25 @@ async function main() {
     check("a code with no letter in a layer that is off: nameless 0", r.nameless === 0, r.nameless === undefined ? "no field" : r.nameless);
     check("not moving: ...and text and ownLetters as 1.24.67", r.text === words && r.ownLetters === own(words), [r.text, r.ownLetters]);
     r = await page1(pdf([words, { raw: "ET /Fm Do BT" }], { form: "BT /F2 12 Tf 50 600 Td <" + code("5") + code("6") + "> Tj ET" }));
-    check("codes with no letter in a form the page draws: nameless 2, ownLetters 0", r.nameless === 2 && r.ownLetters === 0, [r.nameless, r.ownLetters]);
+    check("codes with no letter in a form the page draws: nameless 2, ownLetters 45", r.nameless === 2 && r.ownLetters === 45, [r.nameless, r.ownLetters]);
     r = await page1(pdf([words, { raw: "ET /Fm Do BT" }], { form: "BT /F1 12 Tf 50 600 Td (In the form) Tj ET" }));
     check("not moving: the words of a form the page draws are read", r.text.indexOf("In the form") >= 0 && r.ownLetters === own(words) + 9, [r.text, r.ownLetters]);
     r = await page1(pdf([words, { raw: "/F3 12 Tf (xyz) Tj" }]));
-    check("a string in a font that could not be read: each byte counts (3), ownLetters 0", r.nameless === 3 && r.ownLetters === 0, [r.nameless, r.ownLetters]);
+    check("a string in a font that could not be read: each byte counts (3), ownLetters 45", r.nameless === 3 && r.ownLetters === 45, [r.nameless, r.ownLetters]);
     r = await page1(pdf([], {}));
     check("a blank page: nameless 0", r.nameless === 0, r.nameless === undefined ? "no field" : r.nameless);
     r = await page1(pdf([], { content: "BT 50 700 Td (ab) Tj /F1 12 Tf (" + words + ") Tj ET" }));
     check("a string shown before any Tf counts nothing: nameless 0", r.nameless === 0, r.nameless === undefined ? "no field" : r.nameless);
     check("not moving: ...and text and ownLetters as 1.24.67", r.text === words && r.ownLetters === own(words), [r.text, r.ownLetters]);
-    // ---- Text Reader: the broken page takes the picture's words, the well-made one keeps its own
+    // ---- Text Reader: the broken page keeps its own words under the line (by the ruling of 2026-12-26, round 2), the well-made one its own alone
     var drawn = 0;
     L.pdf.pageImage = function () { return Promise.resolve(null); }; L.pdf.pageDraw = function () { drawn++; return Promise.resolve({ width: 100, height: 100 }); };
     async function section(s) { var d = { kind: "pdf", per: 10, pdf: await L.pdf.open(bytes(s)), pages: [{ n: 1 }], files: [] }; await L.textReader.docs.readSection(d, 0); return d.pages[0]; }
     var g = await section(five());
-    check("Text Reader, the broken page: the picture's words, and no own", g.text === "FROM THE PICTURE" && !g.own, { text: g.text, own: g.own, error: g.error });
+    var LINE = "Page 1 of 1 has letters Lantern cannot read: the text below may lack a word or a number.\n";
+    check("Text Reader, the broken page: its own words under the line", g.text === LINE + T.five && g.own === true, { text: g.text, own: g.own, error: g.error });
     g = await section(five({ map: { "5": "0005" } }));
-    check("Text Reader, the 5 named U+0005: the picture's words, and no own", g.text === "FROM THE PICTURE" && !g.own, { text: g.text, own: g.own, error: g.error });
+    check("Text Reader, the 5 named U+0005: its own words under the line", g.text === LINE + T.five5 && g.own === true, { text: g.text, own: g.own, error: g.error });
     g = await section(five({ map: {} }));
     check("not moving: Text Reader, the well-made page: its own words", g.own === true && g.text === T.named, { text: g.text, own: g.own, error: g.error });
   }

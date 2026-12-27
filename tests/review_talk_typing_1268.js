@@ -11,6 +11,8 @@ var fs=require("fs"),path=require("path"),FILE=process.argv[2]||process.env.LANT
 process.argv[2]=FILE;
 var M=require("./review3_voice_lib.js"),wait=M.K.wait;
 var ONE="Talk was stopped: you are typing.",BOTH="Back and forth is off: you are typing. Tick it to go on.";
+// by the ruling of 2026-12-26, round 2: Stop with Back and forth, then typing while the words are worked out, says what Stop says
+var STOPPED="Back and forth is off: you pressed Stop. Tick it to go on.";
 var drive=async function(src){
  var vis="visible",s=await M.page(src,{mute:true,before:function(x){Object.defineProperty(x.document,"visibilityState",{get:()=>vis});Object.defineProperty(x.document,"hidden",{get:()=>vis==="hidden"});}}),w=s.w,d=s.d,H={s:s,opens:0},X;
  s.V.names();try{s.V.clip("a word");}catch(e){}
@@ -71,7 +73,7 @@ function gen(seed){var x=seed;return function(n){x=(x*1103515245+12345)&0x7fffff
 var W=["talk",10,"stop",3,"loud",4,"quiet",3,"speak",12,"words",12,"app",14,"del1",3,"delall",3,"ws",3,"ime",4,"paste",4,"compstart",1,"compend",1,"other",3,"shift",2,"click",1,"arrow",1,"enter",5,"send",4,"bf",5,"hide",2,"show",3,"home",1,"chat",4,"hold",2,"grant",5,"deny",1,"holdreply",2,"reply",5,"holdread",2,"endread",5,"readaloud",2,"setval",1,"unsure",1,"sure",2,"tapword",2];
 var bag=[];for(var i=0;i<W.length;i+=2)for(var j=0;j<W[i+1];j++)bag.push(W[i]);
 var random=async function(H,seed,right){
- var r=gen(seed),len=6+r(9),S=H.s,out=[],trace=[],hw=0,tk=0,bad=null,k;
+ var r=gen(seed),len=6+r(9),S=H.s,out=[],trace=[],hw=0,tk=0,bad=null,k,off=false; /* off: Stop was pressed with Back and forth, the words still being worked out */
  await H.start();
  for(k=0;k<len&&!bad;k++){
   var s=k===0&&r(2)?(r(2)?"talk":"bf"):bag[r(bag.length)],away=!S.log();
@@ -89,7 +91,8 @@ var random=async function(H,seed,right){
   if(wbad){bad=wbad;break;}
   if(S.log()){
    var tn=H.typing().length-ty0,vb=S.input().value,want=p.slice(p.indexOf(":")+1);if(/^home|^chat/.test(p))tn=0;
-   if(isType&&act){if(tn!==1)bad="NOTE said "+tn+" times";else if(H.typing().pop()!==(on?"Back and forth is off: you are typing. Tick it to go on.":"Talk was stopped: you are typing."))bad="NOTE wrong one";else if(S.notes().length-note0!==1)bad="NOTE more said";else if(S.tick().checked)bad="FALSE tick on";else if(vb!==want)bad="SENT box "+vb;else if(H.sent.length!==s0)bad="SENT";else if(H.btn().textContent!=="Talk"||S.w.live()||H.line())bad="HOT "+H.btn().textContent+H.line();}
+   if(isType&&act&&off){if(tn!==0||S.notes().length-note0!==1||S.notes().slice(-1)[0]!==STOPPED)bad="NOTE not the Stop line";else if(S.tick().checked)bad="FALSE tick on";else if(vb!==want)bad="SENT box "+vb;else if(H.sent.length!==s0)bad="SENT";else if(H.btn().textContent!=="Talk"||S.w.live()||H.line())bad="HOT "+H.btn().textContent+H.line();}   // by the ruling of 2026-12-26, round 2
+   else if(isType&&act){if(tn!==1)bad="NOTE said "+tn+" times";else if(H.typing().pop()!==(on?"Back and forth is off: you are typing. Tick it to go on.":"Talk was stopped: you are typing."))bad="NOTE wrong one";else if(S.notes().length-note0!==1)bad="NOTE more said";else if(S.tick().checked)bad="FALSE tick on";else if(vb!==want)bad="SENT box "+vb;else if(H.sent.length!==s0)bad="SENT";else if(H.btn().textContent!=="Talk"||S.w.live()||H.line())bad="HOT "+H.btn().textContent+H.line();}
    else if(tn)bad="FALSE said typing at "+p;
    // words that land: only of the listening still on, never with a letter typed since it began
    var m=/^words:(hw\d+x)/.exec(p);if(m){var landed=(vb+" "+H.sent.slice(s0).join(" ")).indexOf(m[1])>=0;
@@ -99,6 +102,7 @@ var random=async function(H,seed,right){
    H.sent.slice(s0).forEach(function(q){if(!/^(send|enter)/.test(p)&&/t\d+x|lantern/.test(q))bad="SENT by itself: "+q;if(!/^(send|enter|words)/.test(p)&&!bad)bad="SENT by itself "+q;});
    if(act&&H.btn().textContent==="Talk"&&S.notes().length===note0&&H.sent.length===s0&&!/^(bf|home|chat|readaloud)/.test(p))bad="SILENT Talk went off at "+p;
   }
+  if(!S.log()||H.btn().textContent!=="Stop")off=false;else if((p==="stop"||p==="talk")&&act&&on)off=true;
   trace.push(H.state());
  }
  if(S.errs.length)bad="ERROR "+S.errs.splice(0)[0];

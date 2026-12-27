@@ -36,8 +36,8 @@ function engine(row) {
   return { handed: R.tape.join(" | "), told: told };
 }
 // ---- the modules of the voice, PDF and Video
-var MODS = K.res.concat(["PDF_PARSE", "PDF_PAGES", "PDF_TEXT", "PDF_VIEW", "VOICE", "VOICE_NOTE", "VOICE_STANDIN", "LITERACY_DATA", "COMPOSE_TEXT", "COMPOSE_DOM", "WRITER_SPEAK_TOLD", "WRITER_SPEAK", "VIDEO_TIME", "VIDEO_CAPTIONS", "VOICE_VIDEO"]);
-var THEN = "window.Lantern.apps={};window.Lantern.register=function(i,a){window.Lantern.apps[i]=a;};window.Lantern.pdf={pageDraw:function(){return Promise.resolve(document.createElement('canvas'));}};" +
+var MODS = K.res.concat(["PDF_PARSE", "PDF_PAGES", "PDF_TEXT", "PDF_VIEW", "TEXT_READER_DOCS", "VOICE", "VOICE_NOTE", "VOICE_STANDIN", "LITERACY_DATA", "COMPOSE_TEXT", "COMPOSE_DOM", "WRITER_SPEAK_TOLD", "WRITER_SPEAK", "VIDEO_TIME", "VIDEO_CAPTIONS", "VOICE_VIDEO"]);
+var THEN = "window.Lantern.textReader={image:{},read:function(){return Promise.resolve({text:'FROM THE PICTURE',conf:0.9,unsure:0});}};window.Lantern.apps={};window.Lantern.register=function(i,a){window.Lantern.apps[i]=a;};window.Lantern.pdf={pageDraw:function(){return Promise.resolve(document.createElement('canvas'));}};" +
   "Lantern.video={panels:{captions:function(){var d=document.createElement('div');d.appendChild(document.createElement('p'));return {el:d};}},cmd:{addMedia:function(){Lantern.video.added=1;}},app:{exec:function(){Lantern.video.added=1;},importFiles:function(){Lantern.video.added=1;return Promise.resolve();},status:function(m){this.msg=m;},seq:{a:[],v:[],cap:[]},p:{media:{}}}};";
 function open(o) {
   var p = K.page(MODS, { then: THEN, store: o.voice ? { "voice.id": o.voice } : {}, before: function (w) { K.sound(w, 1); K.mic(w); if (o.device) K.device(w, DEV, { late: o.late, ms: 40 }); w.vis = "visible"; Object.defineProperty(w.document, "visibilityState", { get: function () { return w.vis; }, configurable: true }); } });
@@ -52,9 +52,14 @@ async function tile(row) {   // PDF's own button. o.press: presses; o.come: voic
   out = { handed: p.R.tape.join(" | "), device: (p.w.deviceLog || []).join(" / "), told: [].map.call(h.querySelectorAll("[aria-live]"), function (x) { return x.textContent; }).join(" ").trim() }; p.w.close(); return out;
 }
 var wp = null;
-async function writer(row) {   // PDF -> Read in Text Reader (its own words, 30 letters or more, are taken as they are) -> Open in Writer -> Read aloud
+async function writer(row) {   // PDF -> Read in Text Reader (TEXT_READER_DOCS itself) -> Open in Writer -> Read aloud
+  // by the ruling of 2026-12-26, round 2: Text Reader keeps the page's own words and writes a line above them where letters
+  // have no name, so the text it makes is asked of the module, no longer built here from pageText as 1.24.67 did
   var p = wp = wp || open({}), d = p.w.document, page, panel, t = row.arg, x, now;
-  if (row.way === "pdf>reader>writer") { x = await p.L.pdf.open(new p.w.Uint8Array(Buffer.from(pdf(row.arg), "latin1"))); x = await p.L.pdf.pageText(x, 0); t = x.text; if ((x.ownLetters == null ? t.replace(/\s/g, "").length : x.ownLetters) < 30) return { handed: "", picture: true, told: "Text Reader looks at the picture of the page" }; }
+  if (row.way === "pdf>reader>writer") {
+    x = { kind: "pdf", per: 10, pdf: await p.L.pdf.open(new p.w.Uint8Array(Buffer.from(pdf(row.arg), "latin1"))), pages: [{ n: 1 }], files: [] };
+    await p.L.textReader.docs.readSection(x, 0); t = x.pages[0].text; if (!x.pages[0].own) return { handed: "", picture: true, told: "Text Reader looks at the picture of the page" };
+  }
   page = d.createElement("div"); d.body.appendChild(page); page.innerHTML = t.split(/\n\s*\n/).map(function (q) { return "<p>" + esc(q).replace(/\n/g, "<br>") + "</p>"; }).join("");
   p.R.tape = []; p.w.getSelection().removeAllRanges(); x = p.L.writerTools.filter(function (q) { return q.label === "Read aloud"; })[0]; x.run({ page: page, panel: function (q) { panel = q; d.body.appendChild(q); } });
   [].filter.call(panel.querySelectorAll("button"), function (b) { return b.textContent === "\u25b6 Read"; })[0].click(); now = panel.querySelector(".lc-saynow");

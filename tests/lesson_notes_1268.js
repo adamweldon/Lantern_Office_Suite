@@ -6,7 +6,8 @@ var T = require("./lesson_study_1268_shared.js");
 var JS = T.JS, ok = T.ok, check = T.check, part = T.part, boot = T.boot, disk = T.disk, raw = T.raw, all = T.all, sleep = T.sleep, type = T.type, big = T.big;
 var LABEL = "LESSON NOTES";
 
-var NONE = "No source is listed for this lesson. That does not mean it is wrong. It means that Lantern cannot show you here what it was checked against.";
+var NONE = "This lesson has no list of sources that Lantern can show here. That does not mean it is wrong. Look in its own words: some lessons say there what they were taken from.";   // by the ruling of 2026-12-26, round 2
+var NOLIST = /no list of sources/;
 var LISTED = "This lesson lists its sources:", INTEXT = "This lesson names its source in its own text:";
 var MANURE = "Source: United States federal regulations, 7 CFR 205.203(c); USDA (AMS), Soil Building - Manures and Composts.";
 var SAVED = "Saved.";
@@ -72,14 +73,15 @@ function keysOf(p) { return p.L.mathLessons.list().map(function (l) { return l.k
     var p = await boot(JS), s = N(p).source("farm_manure");
     return [s.kind === "text" && s.text === MANURE, s];
   });
+  // a lesson with no list and no "Source:" line carries the sentence as its text, by the ruling of 2026-12-26, round 2; an unknown key still ""
   var TRAPS = [
-    ["\"Near its source: a spring\" (a small s) is none", "<p>Near its source: a spring.</p>", null, "none", ""],
-    ["\"Sources of light are many\" is none", "<p>Sources of light are many.</p><ul><li>Source of the Nile</li></ul>", null, "none", ""],
+    ["\"Near its source: a spring\" (a small s) is none", "<p>Near its source: a spring.</p>", null, "none", NONE],
+    ["\"Sources of light are many\" is none", "<p>Sources of light are many.</p><ul><li>Source of the Nile</li></ul>", null, "none", NONE],
     ["two paragraphs with a source are joined by a line break", "<p>Source: A, 1.</p><p>more</p><p>Source: B, 2.</p>", null, "text", "Source: A, 1.\nSource: B, 2."],
     ["the words run from Source to the end of its paragraph", "<p>Figures from two places. Sources: C and D.</p>", null, "text", "Sources: C and D."],
     ["\"Source: X\" in a list item gives that item alone", "<ul><li>one</li><li>Source: X</li><li>three</li></ul>", null, "text", "Source: X"],
     ["a paragraph inside a list item is said once", "<ul><li><p>Source: Y</p></li></ul>", null, "text", "Source: Y"],
-    ["a sources field of blanks only is none", "<p>nothing</p>", "   \n ", "none", ""],
+    ["a sources field of blanks only is none", "<p>nothing</p>", "   \n ", "none", NONE],
     ["a sources field comes before words in the text, trimmed and whole", "<p>Source: in the text</p>", "  Sources: the field.  ", "listed", "Sources: the field."]
   ];
   for (var i = 0; i < TRAPS.length; i++) await (async function (t) {
@@ -107,11 +109,11 @@ function keysOf(p) { return p.L.mathLessons.list().map(function (l) { return l.k
         if (kind in n) n[kind]++;
         if (kind !== want) wrong.push([key, kind]);
         var block = s ? s.parentNode === x.panel ? all_ : all_ : "";
-        if (want === "listed" && !(block.indexOf(LISTED) >= 0 && block.indexOf(g.sources) >= 0 && block.indexOf("No source is listed") < 0)) wrong.push([key, "words"]);
-        if (want === "text" && !(block.indexOf(INTEXT) >= 0 && block.indexOf(MANURE) >= 0 && block.indexOf("No source is listed") < 0)) wrong.push([key, "words"]);
+        if (want === "listed" && !(block.indexOf(LISTED) >= 0 && block.indexOf(g.sources) >= 0 && !NOLIST.test(block))) wrong.push([key, "words"]);
+        if (want === "text" && !(block.indexOf(INTEXT) >= 0 && block.indexOf(MANURE) >= 0 && !NOLIST.test(block))) wrong.push([key, "words"]);
         if (want === "none" && block.indexOf(NONE) < 0) wrong.push([key, "words"]);
         // Lantern's own words, the lesson's own sources taken away: nothing says it was checked
-        var own = all_.split(g.sources || "\u0000").join(" ").split(MANURE).join(" ").split("it was checked against.").join(" ");
+        var own = all_.split(g.sources || "\u0000").join(" ").split(MANURE).join(" ").split(NONE).join(" ")   /* by the ruling of 2026-12-26, round 2 */;
         if (/verified|reviewed|hecked/i.test(own)) claims.push([key, own.match(/.{0,30}(verified|reviewed|hecked).{0,30}/i)[0]]);
         close(x.ov);
       });
