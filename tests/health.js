@@ -62,10 +62,10 @@ function all(root, sel) { return Array.prototype.slice.call(root.querySelectorAl
     b.click();
     var ov = d.querySelector(".lesson-overlay");
     if (ov && ov.querySelector(".lesson-body").textContent.length > 250) opened++;
-    if (ov && all(ov, ".guide-head button").map(function (x) { return x.textContent; }).join("|") === "Print|Close") withPrint++;
+    if (ov && all(ov, ".guide-head button").map(function (x) { return x.textContent; }).join("|") === "Print|Notes|Close") withPrint++;
     if (ov) all(ov, ".guide-head button").pop().click();
   });
-  ok("every topic opens its lesson, with Print and Close", opened === 42 && withPrint === 42 && !d.querySelector(".lesson-overlay"), [opened, withPrint]);
+  ok("every topic opens its lesson, with Print, Notes and Close", opened === 42 && withPrint === 42 && !d.querySelector(".lesson-overlay"), [opened, withPrint]);
   ok("the first topics are what cannot wait", topics.slice(0, 4).map(function (b) { return b.textContent; }).join("|") === "First things first|Not breathing (CPR)|Choking|Unconscious: recovery position",
     topics.slice(0, 4).map(function (b) { return b.textContent; }));
 
@@ -370,12 +370,12 @@ function all(root, sel) { return Array.prototype.slice.call(root.querySelectorAl
   ok("no page errors", o.errs.length === 0, o.errs);
 
   // --- rule 11: each new module can be dropped ----------------------------------------------------------
-  var o2 = load(["HEALTH_LESSONS_BIRTH", "HEALTH_COUNT", "LESSON_PRINT", "HEALTH_CHAT", "HEALTH_RECIPES", "HEALTH_BENCH_DATA"]), ws2 = mount(o2);
+  var o2 = load(["HEALTH_LESSONS_BIRTH", "HEALTH_COUNT", "LESSON_PRINT", "LESSON_NOTES", "HEALTH_CHAT", "HEALTH_RECIPES", "HEALTH_BENCH_DATA"]), ws2 = mount(o2);
   var heads2 = all(ws2, "h2").map(function (h) { return h.textContent; });
   ok("without the birth lessons the tile has no Mother and baby group; without the counter, none", heads2.indexOf("Mother and baby") < 0 && heads2.indexOf("Breath and pulse counter") < 0 && heads2.indexOf("Bleach for drinking water") > 0 &&
     all(ws2, "button.tile").length === 38, heads2);
   o2.L.mathLessons.open("health_cpr");
-  ok("...without LESSON_PRINT a lesson has Close only; without HEALTH_CHAT no provider, and nothing breaks",
+  ok("...without LESSON_PRINT and LESSON_NOTES a lesson has Close only; without HEALTH_CHAT no provider, and nothing breaks",
     all(o2.d.querySelector(".lesson-overlay"), ".guide-head button").map(function (x) { return x.textContent; }).join() === "Close" &&
     !(o2.L.chatContext || []).some(function (c) { return c.id === "health-need"; }) && !o2.L.healthLessons && !o2.L.aiBenchQuestions.some(function (q) { return /^health-/.test(q.id); }) && o2.errs.length === 0, o2.errs);
   var o3 = load(["HEALTH_LESSONS_FIRST", "HEALTH_LESSONS_SUDDEN", "HEALTH_LESSONS_INJURY", "HEALTH_LESSONS_CHILD", "HEALTH_LESSONS_CARE", "HEALTH_LESSONS_WASH", "HEALTH_BLEACH"]), ws3 = mount(o3);

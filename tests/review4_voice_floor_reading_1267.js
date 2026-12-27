@@ -65,6 +65,8 @@ function wrong(parts, tape, whole) {
     if (r.path === "speak") bad = wrong(r.required, got, r.grade === "RIGHT"); else bad = same(got, r.required) ? "" : "not as required";
     // the second ruling: with a figure anywhere, only the fixed sentence, whatever the row asked for on the day
     if (r.path !== "who" && figured(r)) check(r.grade + ": " + name, same(got, ["F"]), JSON.stringify(got));
+    // overruled by the ruling of 2026-12-26 (1.24.68, order k1): a pill is a figure (finding H), so the row is refused
+    else if (r.id === "a487") check("ruled 2026-12-26 (finding H: a pill is a figure): " + name, same(got, ["F"]), JSON.stringify(got));
     else if (r.grade === "OUTSIDE") { if (!was) { changed++; console.log("changed (outside the rule): " + name + "  >>  " + JSON.stringify(got)); } }
     else if (why[r.id]) { if (was) { known[why[r.id]] = (known[why[r.id]] || 0) + 1; pass++; } else if (!bad) { mended.push(r.id); pass++; } else check(r.grade + " wrong in another way: " + name, false, JSON.stringify(got)); }
     // a short form is said in full (doctor, for example): the same words as the day it was read by a person are right too

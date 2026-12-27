@@ -29,6 +29,7 @@
 // codelabTools (1.24.66: Turtle Code's new words, Step and My programs; Code Lab's Go to line, parts and Tidy).
 // cardLine (1.24.66: a number typed under a recipe card's own line: agreed with, sent back with the line, or left as before).
 // voice (1.24.67: what Lantern's own voice says for twenty-three fixed texts, that no figure is spoken, what it counts as not read, cues, the tile, its keys).
+// lesson_notes (1.24.68: Notes in a lesson's head, the sources count, a note kept, saved lessons in Flashcards, a page of lessons).
 //
 (async () => {
   const L = window.Lantern, out = { __fail: [] };
@@ -980,6 +981,7 @@
       const b = document.createElement('button'); b.className = 'vc-read'; log.appendChild(b);
       return L.voiceReply.text({ final: '', value: null }, b).split(/\n+/).join(' | ');
     });
+    r.seams = fact(() => typeof R.refuses !== 'function' ? 'no floor' : ['Give the child \u0005 mL now', 'Take \u25d0 tablet at night', '\u{1f44f}\u{1f44f}', '\u{1f44f} well done'].map((t) => { const no = R.refuses(t); return no === R.letterLine ? 'letters' : no === R.floorLine ? 'figures' : no === '' ? 'read' : 'other'; }).join(' '));
     r.ear = fact(() => { try { V.ear('Resonance ear 1\nprobe\n' + R.dataEar.slice(0, 80000)); V.ear(''); return 'half an ear taken'; } catch (e) { return S.get('voice.ear', '') ? 'kept' : 'refused'; } });
     try {
       location.hash = 'voice'; await sleep(200);
@@ -998,6 +1000,60 @@
     held(r.reply === '=5 mL | Some lines here are Lantern\u2019s working: see the screen. | A number is missing in a line here: see the screen. | The answer follows. | Give 180 mg.', 'Read aloud says of a reply: ' + r.reply);
     held(r.tile === '5 3 Say it; A voice track for a video; A cast for a game or a story; How Lantern reads; Try the ear', 'the Voice tile: ' + r.tile);
     held(r.search === 1, 'Search for "text to speech" finds ' + r.search);
+    held(r.seams === 'letters figures figures read', 'control character, half circle, two hands, one hand: ' + r.seams);
+    return r;
+  });
+  // (1.24.68) lesson_notes: orders u1 (LESSON_NOTES), u2 (CARDS' hook, LESSON_SAVED) and u3 (LESSON_PACK) of 2026-12-26
+  // (tests/lesson_notes_1268.js, lesson_saved_1268.js, lesson_pack_1268.js; agent/orders/2026-12-26-study). The notes,
+  // the decks and the hash are borrowed and put back. Names, counts and booleans only.
+  await section('lesson_notes', async () => {
+    const tools = L.lessonTools || [];
+    if (!L.lessonNotes || !tools.some((t) => t && t.id === 'notes')) return notBuilt('lesson_notes');
+    const K = 'study.lessons', was = location.hash;
+    const keep = [K, 'cards.decks'].map((k) => [k, localStorage.getItem('lantern.' + k)]);
+    const disk = (k) => JSON.parse(localStorage.getItem('lantern.' + k) || 'null');
+    const r = { tool: null, sources: null, kept: null, hook: null, list: null, deck: null, pack: null };
+    const mine = [];
+    try {
+      localStorage.removeItem('lantern.' + K); localStorage.setItem('lantern.cards.decks', '{}');
+      L.mathLessons.open('farm_soil');
+      const ov = document.querySelector('.lesson-overlay');
+      const names = Array.prototype.map.call(ov.querySelectorAll('.guide-head button'), (b) => b.textContent);
+      r.tool = names.join(); Array.prototype.filter.call(ov.querySelectorAll('.guide-head button'), (b) => b.textContent === 'Close')[0].click();
+      const n = { listed: 0, text: 0, none: 0 };
+      L.mathLessons.list().forEach((l) => { n[L.lessonNotes.source(l.key).kind]++; });
+      r.sources = n.listed + '/' + n.text + '/' + n.none;
+      const put = L.lessonNotes.put('farm_soil', { note: 'goats', question: 'q', answer: 'a' });
+      r.kept = put + ' ' + ((disk(K) || [])[0] || {}).note;
+      const t = L.cardLibraryTools = L.cardLibraryTools || [];
+      let given = null;
+      const fn = (d) => { given = d; };
+      t.push(fn); mine.push(fn);
+      location.hash = 'cards'; await sleep(200);
+      const list = document.querySelector('main > .list');
+      r.hook = !!(given && list && given.parentNode === list.parentNode && (list.compareDocumentPosition(given) & 4));
+      const box = document.querySelector('details.ln-saved');
+      r.list = box ? box.querySelector('summary').textContent : null;
+      const make = box && box.querySelector('button.ln-deck');
+      if (make) { make.click(); await sleep(200); }
+      r.deck = Object.values(disk('cards.decks') || {}).reduce((s, d) => s + (d.cards || []).length, 0);
+      if (L.lessonPack) {
+        const d = new DOMParser().parseFromString(L.lessonPack.html(['health_ors', 'farm_manure', 'farm_soil']), 'text/html');
+        r.pack = d.querySelectorAll('section').length + ' ' + d.querySelectorAll('p.source').length;
+      }
+    } finally {
+      mine.forEach((fn) => { const i = L.cardLibraryTools.indexOf(fn); if (i >= 0) L.cardLibraryTools.splice(i, 1); });
+      keep.forEach(([k, v]) => { if (v === null) localStorage.removeItem('lantern.' + k); else localStorage.setItem('lantern.' + k, v); });
+      Array.prototype.forEach.call(document.querySelectorAll('.lesson-overlay'), (o) => o.parentNode.removeChild(o));
+      location.hash = was; await sleep(150);
+    }
+    held(r.tool === 'Print,Notes,Close', 'the head of a lesson: ' + r.tool);
+    held(r.sources === '42/1/268', 'lessons listed, named in their text, with no source: ' + r.sources);
+    held(r.kept === 'saved goats', 'a note put and on the disk: ' + r.kept);
+    held(r.hook === true, 'Flashcards gives a tool its place after the decks');
+    held(r.list === 'Saved lessons (1)', 'Saved lessons in Flashcards: ' + r.list);
+    held(r.deck === 1, 'cards in a deck made of one question: ' + r.deck);
+    held(r.pack === '3 2', 'a page of three lessons, sections and source lines: ' + r.pack);
     return r;
   });
   return out;

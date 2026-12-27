@@ -54,9 +54,10 @@ async function talking() {
   var s = await M.page(), w = s.w, i, j, k, q, x, adds, bad; await s.chat(); s.queue = ["The pump is on. The tap is shut."];
   var talk = function () { s.press(/^(?:Talk|Stop)$/); }, face = function () { return s.buttons(/^(?:Talk|Stop)$/)[0].textContent; }, status = function () { return s.log().nextSibling.textContent; };
   // typed words and Talk
-  s.type("my goat weighs 40 kg"); s.input().setSelectionRange(7, 7); talk(); await until(s.live); s.type("my goat weighs 40 kg now"); await s.speak(); await until(function () { return /can i drink this/.test(s.input().value); }); await wait(400);
+  s.type("my goat weighs 40 kg now"); s.input().setSelectionRange(7, 7); talk(); await until(s.live); await s.speak(); await until(function () { return /can i drink this/.test(s.input().value); }); await wait(400);
   row("Talk with words in the box: they stay, the heard ones go in, nothing is sent", !s.asked.length && s.input().value.replace(/can i drink this/, "").replace(/\s+/g, " ").trim() === "my goat weighs 40 kg now", s.input().value);
   row("  the microphone is off and the button says Talk", !w.live() && face() === "Talk", [w.live(), face()]);
+  s.type(""); talk(); await until(s.live); s.type("my goat"); await wait(40); row("typed while Talk listens: Talk ends, the microphone off, what was typed stays", !w.live() && face() === "Talk" && s.input().value === "my goat" && /you are typing/.test(s.last()), [w.live(), face(), s.input().value, s.last()]);
   s.type(""); for (i = 0; i < 9; i++) talk(); await wait(60); x = w.live(); if (face() === "Stop") talk(); await until(function () { return face() === "Talk"; }); await wait(40); row("Talk tapped nine times at once: one microphone at most, then none", x <= 1 && !w.live(), [x, w.live()]);
   bad = []; for (i = 0; i < 24; i++) { talk(); await wait(i % 5 * 3); if (w.live() > 1) bad.push(i); if (w.live() === 1 && face() !== "Stop") bad.push("on, and it says " + face()); } if (face() === "Stop") talk(); await until(function () { return face() === "Talk"; }); await wait(30); row("Talk tapped 24 times with gaps: never two microphones, never on while the button says Talk", !bad.length && !w.live(), bad);
   row("  and nothing was sent by all that", !s.asked.length, s.asked.length);

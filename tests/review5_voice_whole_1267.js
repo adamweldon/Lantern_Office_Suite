@@ -120,6 +120,10 @@ var ENTRY = {
   captions: function (R, x) { R.captions([{ start: 1, end: 2, text: "Boil the water." }, { start: 3, end: 4, text: x }, { start: 5, end: 6, text: "Rest." }], { hz: 8000 }); }, script: function (R, x) { R.script("MAYA: Boil the water.\n" + x + "\nGUARD: Rest."); },
   near: function (R, x) { var l = ["Boil the water.", x, "Rest."], run = {}; l.forEach(function (t) { var f = R.floorNext(run, { text: t, near: { list: l } }); if (f.say.length) { R.play(f.say); R.drain(); } }); }
 };
+// overruled by the ruling of 2026-12-26 (1.24.68, order k1): the same picture twice or more in a row (spaces between allowed)
+// is a figure, and so are a pill, a drop, a spoon, a syringe and the half and quarter signs. Written by hand, not with R.figure.
+var TWICE = /(\ud83d\ude42|\u26a0\ufe0f|\u2764)[ \t\u00a0]{0,8}\1/;
+var ONE = /[\u25d0-\u25d7\u25dc-\u25e1\u25f4-\u25f7\u2bca\u2bcb\u2580-\u2587\u2589-\u2590\u2594-\u259f]|\ud83c[\udf13\udf17]|\ud83d[\udc8a\udca7\udc89]|\ud83e\udd44/;
 function fuzz(n) {
   var A = engine(), B = engine(true), bad = [], c = {}, seen = {}, i, m, k = Object.keys(ENTRY);
   function take(R, e, x) { R.tape = []; try { ENTRY[e](R, x); } catch (y) { return ["(stops) " + y.message]; } return R.tape; }
@@ -128,7 +132,7 @@ function fuzz(n) {
     seen[m.t] = 1;
     k.forEach(function (e) {
       // sounds in brackets are no figure where they stand alone, and are one beside a word (RES_FLOOR)
-      var spelt = m.t.indexOf("[HH AH0 L OW1]") >= 0 && (/^(?:speak|play)$/.test(e) ? /\w/.test(m.t.split("[HH AH0 L OW1]").join("").split("[=SH]").join("")) : true), fig = m.fig || spelt;
+      var spelt = m.t.indexOf("[HH AH0 L OW1]") >= 0 && (/^(?:speak|play)$/.test(e) ? /\w/.test(m.t.split("[HH AH0 L OW1]").join("").split("[=SH]").join("")) : true), fig = m.fig || spelt || TWICE.test(m.t) || ONE.test(m.t);
       var a = take(A, e, m.t).slice(), g = "RIGHT", s = JSON.stringify(a), b;
       if (fig) g = s === JSON.stringify([SAID]) ? g : a.indexOf(SAID) > 0 ? "PARTIAL" : a.length ? "LEAK" : "SILENT";
       else if (m.let) g = s === JSON.stringify([SAIDL]) ? g : a.length === 1 && a[0] === SAID ? "OVER" : a.length ? "LEAK" : "SILENT";

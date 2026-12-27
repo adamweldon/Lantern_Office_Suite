@@ -110,7 +110,7 @@ try:
         for n in names:
             pg.locator("button.tile", has_text=n).first.click()
             ov = pg.locator(".lesson-overlay")
-            if ov.count() != 1 or len(ov.locator(".lesson-body").inner_text()) < 250 or ov.locator(".guide-head button").all_inner_texts() != ["Print", "Close"]:
+            if ov.count() != 1 or len(ov.locator(".lesson-body").inner_text()) < 250 or ov.locator(".guide-head button").all_inner_texts() != ["Print", "Notes", "Close"]:
                 bad.append(n)
             pg.keyboard.press("Escape")
             if pg.locator(".lesson-overlay").count():
