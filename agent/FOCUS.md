@@ -22,6 +22,7 @@ is done it moves the line under "Done" with the version.
 ## New modules or tiles wanted (his words, oldest first)
 
 - 2026-12-14, with a file of his, `Lantern-Remote.html` (kept as he attached it in `agent/drafts/Lantern-Remote.html`): "see if this Lantern-Remote.html is a good candidate to add a new tile in lantern. Ideally we would want a way to remote into a computer bi directionally occasionally but mainly so a more powerful computer running on a network could server less powerful devices on the same network to Lantern on the more powerful one which could run requests in a que. For example I have a mac ultra that could run a 35b parameter or larger model faster and the other devices (say a phone, tablet, or PC could just access it without running the ai locally on the weak device for a school or hospital or farm setup off grid. ... Formalize a plan to run tonight at 8:47 for all the workers and yourself"
+- 2026-12-26, to the lead during its scheduled run, with a proposal the 35B wrote (kept as he pasted it in `agent/drafts/self-modifying-sandbox/PROPOSAL.md`: a `SELF_MODIFYING_SANDBOX` module with MAKE_TILE, TEST_TILE, DEPLOY_TILE and REFINE_TILE, by which the AI writes a new tile, tries it in a sandbox and puts it in the catalog): "The local 35b is requesting this itself so it can help us improve lantern:"
 
 ## Done (the line, and the version that did it)
 
