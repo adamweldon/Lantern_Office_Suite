@@ -11,6 +11,8 @@ var fs=require("fs"),path=require("path"),FILE=process.argv[2]||process.env.LANT
 process.argv[2]=FILE;
 var M=require("./review3_voice_lib.js"),wait=M.K.wait;
 var ONE="Talk was stopped: you are typing.",BOTH="Back and forth is off: you are typing. Tick it to go on.";
+// by the ruling of 2026-12-26, round 3: where the ear does not open by itself because the box holds words, the page says so
+var BOXED="Back and forth is off: there are words in the box. Tick it to go on.";
 // by the ruling of 2026-12-26, round 2: Stop with Back and forth, then typing while the words are worked out, says what Stop says
 var STOPPED="Back and forth is off: you pressed Stop. Tick it to go on.";
 var drive=async function(src){
@@ -29,7 +31,7 @@ var drive=async function(src){
  var said=[],text="can i drink this",sent=[],watch=null;
  function btn(){var l=s.log();return l&&[].filter.call(l.parentNode.querySelectorAll("button"),b=>/Talk to the AI|Stop listening/.test(b.getAttribute("aria-label")||""))[0];}
  function line(){return s.log().nextSibling.textContent;}
- function typing(){return s.log()?s.notes().filter(x=>/you are typing/.test(x)):[];}
+ function typing(){return s.log()?s.notes().filter(x=>/you are typing|there are words in the box/.test(x)):[];}   // by the ruling of 2026-12-26, round 3
  var seen=new Set();
  function hook(){if(s.log()&&watch!==s.log()){watch=s.log();var take=ns=>[].forEach.call(ns,n=>{if(n.nodeType===1&&n.style.marginLeft==="auto"&&!seen.has(n)&&n.parentNode===watch){seen.add(n);sent.push(n.textContent);}});take(watch.childNodes);sent.length=0;new w.MutationObserver(r=>r.forEach(q=>take(q.addedNodes))).observe(watch,{childList:true});}}
  function fire(v,extra){var i=s.input();i.value=v;var e=new w.InputEvent("input",Object.assign({bubbles:true},extra||{}));i.dispatchEvent(e);}
@@ -59,13 +61,13 @@ var drive=async function(src){
   if(/^=b:/.test(c))return s.input().value===v?null:"SENT box '"+s.input().value+"'";if(/^=has:/.test(c))return s.input().value.indexOf(v)>=0?null:"SILENT box '"+s.input().value+"'";
   if(/^=s\d/.test(c))return sent.length===+c[2]?null:"SENT "+sent.length+" sent";if(/^=sent:/.test(c))return sent[sent.length-1]===v?null:"SENT '"+sent[sent.length-1]+"'";
   if((m=/^=typed(\d?)$/.exec(c)))return typing().join("|")===Array(+(m[1]||1)).fill(ONE).join("|")?null:"NOTE "+typing().join("|");
-  if((m=/^=both(\d?)$/.exec(c)))return typing().join("|")===Array(+(m[1]||1)).fill(BOTH).join("|")?null:"NOTE "+typing().join("|");
+  if((m=/^=both(\d?)$/.exec(c)))return typing().join("|")===Array(+(m[1]||1)).fill(BOTH).join("|")||/^(b15|s11|s12|s13)$/.test(H.id)&&typing().join("|")===Array(+(m[1]||1)).fill(BOXED).join("|")?null:"NOTE "+typing().join("|");   // by the ruling of 2026-12-26, round 3
   if(c==="=quiet")return typing().length?"NOTE "+typing().join("|"):null;if(c==="=on"||c==="=off")return s.tick().checked===(c==="=on")?null:"FALSE the tick is "+(s.tick().checked?"on":"off");
   if((m=/^=has(\d):/.exec(c)))return s.notes().filter(x=>x.indexOf(v)>=0).length===+m[1]?null:"SILENT notes: "+s.notes().join("|");throw Error("no check "+c);};
  H.step=async function(p){var i=p.indexOf(":"),n=i<0?p:p.slice(0,i),a=i<0?undefined:p.slice(i+1),on=w.live();if(!DO[n])throw Error("no step "+n);var r=DO[n](a),bad=null;
   if(/^(type|paste|ime|untrusted)$/.test(n)&&/\S/.test(a)&&s.log()&&H.now&&w.live())bad="HOT still on in the breath after typing";await r;await calm();hook();return bad||H.lie();};
  H.now=true;
- H.run=async function(row){await H.start();var st=row.steps.split("|"),k,r;for(k=0;k<st.length;k++){r=st[k][0]==="="?H.check(st[k]):await H.step(st[k]);if(r)return{at:k+" "+st[k],bad:r,notes:s.log()?s.notes():[]};}return s.errs.length?{at:"end",bad:"ERROR "+s.errs.splice(0)[0]}:null;};
+ H.run=async function(row){H.id=row.id;await H.start();var st=row.steps.split("|"),k,r;for(k=0;k<st.length;k++){r=st[k][0]==="="?H.check(st[k]):await H.step(st[k]);if(r)return{at:k+" "+st[k],bad:r,notes:s.log()?s.notes():[]};}return s.errs.length?{at:"end",bad:"ERROR "+s.errs.splice(0)[0]}:null;};
  H.state=function(){return s.log()?[w.live(),btn().textContent,line(),s.input().value,s.tick().checked,sent.join("/"),s.notes().join("|")].join(" ; "):"away "+w.live();};
  H.DO=DO;H.sent=sent;H.work=()=>work;H.btn=btn;H.line=line;H.typing=typing;H.wait=wait;H.asks=()=>asks;H.heldR=()=>heldR;H.other=other;H.calm=calm;H.hook=hook;H.vis=()=>vis;return H;
 };

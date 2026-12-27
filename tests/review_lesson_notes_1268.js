@@ -136,7 +136,11 @@ var flows = {
   "backup/empty": async function () {
     var l = [note("health_cpr", "<b>&\u201c\ud83d\udc10", "q", "a"), null, { key: "gone", extra: 1, note: "x" }], p = await boot(JS), r = await restore(p, backup(l));
     if (r.box) { r.box.checked = true; r.apply(); }
-    return [T.raw(p, K) === JSON.stringify(l), [r.line, T.raw(p, K)]];
+    // by the ruling of 2026-12-26, round 3 (the notes' group is in LISTS of RESTORE_GROUPS): a group with a row that is no
+    // note (null) is damaged and is not offered; the same group without it, its odd row kept, is put back character for character
+    var odd = !r.box && T.raw(p, K) === null, m = [l[0], l[2]], q = await boot(JS), s = await restore(q, backup(m));
+    if (s.box) { s.box.checked = true; s.apply(); }
+    return [odd && T.raw(q, K) === JSON.stringify(m), [r.line, T.raw(p, K), s.line, T.raw(q, K)]];
   },
   "backup/open-panel": async function () {
     var p = await boot(JS), x = open(p, "sum"); T.type(p, x.note, "a");
@@ -170,7 +174,7 @@ var flows = {
       var due = Date.now() + when[i];
       p = await cards({ prefill: { "cards.decks": { d1: { id: "d1", title: "D", updated: 1, cards: [{ id: "c", f: "f", b: "b", box: 1, due: due + 86400000 }, { id: "e", f: "f", b: "b", box: 1, due: due }] } } } });
       p.L.cardDocs.open("d1"); all(p.d, "main button").filter(function (b) { return /^Study/.test(b.textContent); })[0].click();
-      var t = p.d.querySelector("main").textContent, D = new p.w.Date(due), today = D.toDateString() === new p.w.Date().toDateString();
+      var t = p.d.querySelector("main").textContent, D = new p.w.Date(Math.ceil(due / 60000) * 60000) /* by the ruling of 2026-12-26, round 3: up to the minute, never early */, today = D.toDateString() === new p.w.Date().toDateString();
       out.push([t.indexOf(today ? "due today at " + D.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "due on " + D.toLocaleDateString()) >= 0, t]);
     }
     return [out.every(function (o) { return o[0]; }), out];
@@ -222,7 +226,7 @@ var flows = {
   },
   "seam/foot-true-when-refused": async function () {
     var p = await boot(JS, { blocked: true }), x = open(p, "sum"); T.type(p, x.note, "a");
-    return [!/Saved as you type, on this device/.test(x.panel.textContent) && x.panel.textContent.indexOf("Kept only in this browser on this device. Find your notes in Flashcards, under Saved lessons. Anyone who uses Lantern in this browser can read them.") >= 0 /* by the ruling of 2026-12-26, round 2 */, x.panel.textContent.slice(-330)];
+    return [!/Saved as you type, on this device/.test(x.panel.textContent) && x.panel.textContent.indexOf("Kept only until Lantern is closed. Find your notes in Flashcards, under Saved lessons. Anyone who uses Lantern in this browser can read them.") >= 0 /* by the ruling of 2026-12-26, round 3 */, x.panel.textContent.slice(-330)];
   },
   "seam/erase-all": async function () {
     var p = await boot(JS), x = open(p, "sum"); T.type(p, x.note, "a"); T.type(p, x.note, "");

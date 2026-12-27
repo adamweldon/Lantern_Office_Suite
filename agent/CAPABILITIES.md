@@ -19,6 +19,12 @@ chat "send me the capability list").
 One line each: the date, the version, the tile, what a person can do now, and
 how the AI reaches it ("by hand only" when it cannot yet).
 
+- 2026-12-26, every lesson: press Notes to write your own note and a practice question with its answer, kept as you type and carried by a backup; by hand only, the AI owes its door (1.24.68)
+- 2026-12-26, every lesson: see what sources it lists, or read plainly that it has no list Lantern can show and that this does not mean it is wrong; by hand only (1.24.68)
+- 2026-12-26, Flashcards: Saved lessons lists the lessons you wrote about or kept, to find, open, or turn into a deck made from your own practice questions, and Flashcards says when the next card is due; by hand only (1.24.68)
+- 2026-12-26, Flashcards (Saved lessons): save chosen lessons as one page that opens in any browser without Lantern, to give away, with none of your notes in it; by hand only (1.24.68)
+- 2026-12-26, PDF, Text Reader, Writer and Chat: a PDF page with letters Lantern cannot read says, above its words, that a word or a number may be missing, and the AI is told the same when it reads that page (1.24.68)
+- 2026-12-26, Voice and Chat: Lantern's own voice refuses the whole of a text that counts in pictures (two pills, a half circle) or holds a hidden character, and Talk stops when you type; by hand only (1.24.68)
 - 2026-12-24, 1.24.67, Voice (new tile): type words and hear them or save a WAV; subtitles to one voice track; a script to a cast of voices; a word's sound corrected; an ear that writes down what is said. English, offline. Lantern's own voice reads no text that holds a figure. The AI: `Lantern.voice` for a module; no line of its own (owes its door).
 - 2026-12-24, 1.24.67, Chat: Talk. Speak a question; the words heard go in the box to check and are never sent by themselves (Back and forth, off by default, does). The AI: gets the question as typed text.
 - 2026-12-24, 1.24.67, Chat: Read aloud under every reply. It says what the page shows, in order, and tells what it leaves out; where Lantern's own voice reads, a reply with a figure is left to the screen. The AI: by hand only.
