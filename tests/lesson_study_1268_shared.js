@@ -101,8 +101,10 @@ exports.type = function (p, el, value) {
 
 // --- what must NOT move (agent/orders/2026-12-26-study/study-checks.md) -------------------------------------------
 // Recorded on 1.24.67. A later change to a lesson or a tile changes these by a decision, with the version.
+// 1.24.70: the Tile Maker (madetiles) joins the tiles at the end of 1.24.69's order (TILES made again) and adds three index entries
+// (tile/madetiles, guide/madetiles, command/MAKE TILE): 640 for 637. The lessons did not move.
 var LESSONS = "040128c127defd84f624c64f8b4aeb3b95a7363d07b6ad87f04b9e74421346a5";
-var TILES = "6b7442425516e94a1bf7271e34a2aa045444af94bee6166f3ce57fe4d4d2a3a4";
+var TILES = "85be1a568ccc01d02bad5345d08882603ee6f8da06ae58761da8b0e0be8d819f";
 function sha(v) { return crypto.createHash("sha256").update(JSON.stringify(v)).digest("hex"); }
 exports.notMoved = async function () {
   var whole, without, a, b;
@@ -112,12 +114,12 @@ exports.notMoved = async function () {
     var L = whole.L, ML = L.mathLessons;
     a = L.suite.entries(); b = without.L.suite.entries();
     var ids = function (l) { return l.map(function (e) { return e.kind + "/" + e.id; }); };
-    exports.ok("hold: the search index has 637 entries", a.length === 637, a.length);
+    exports.ok("hold: the search index has 640 entries", a.length === 640, a.length);
     exports.ok("hold: ...the same, in the same order and word for word, with the three new modules cut out", JSON.stringify(a) === JSON.stringify(b),
       [ids(a).filter(function (x) { return ids(b).indexOf(x) < 0; }), ids(b).filter(function (x) { return ids(a).indexOf(x) < 0; })]);
     var texts = ML.list().map(function (l) { var g = ML.get(l.key); return [l.key, g.title, g.html, g.about, g.sources]; });
     exports.ok("hold: 311 lessons, each with its title, text, words and sources byte for byte as on 1.24.67", texts.length === 311 && sha(texts) === LESSONS, [texts.length, sha(texts).slice(0, 12)]);
-    exports.ok("hold: the tiles and their order are as on 1.24.67", sha([L.order, Object.keys(L.apps).sort()]) === TILES, [L.order.length, Object.keys(L.apps).length]);
+    exports.ok("hold: the tiles and their order are as on 1.24.67 with the Tile Maker at the end (1.24.70)", sha([L.order, Object.keys(L.apps).sort()]) === TILES, [L.order.length, Object.keys(L.apps).length]);
   });
   exports.closeAll();
 };

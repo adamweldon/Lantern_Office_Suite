@@ -37,7 +37,10 @@ var MODS = ["PLANET_DATA", "AI_RECIPES", "AI_ENGINE", "AI_GUARD", "AI_CHECKS", "
   "AI_SCENE",
   // 1.24.36: the givens and the code checks
   "GIVENS", "GIVENS_CONTROL", "CODE_CHECKS", "CODE_CHECKS_CONTROL",
-  "AI_CONTROL_WORDS", "AI_CONTROL_READ", "AI_CONTROL_PARSE", "AI_CONTROL_STEPS", "AI_CONTROL_VERIFY", "AI_CONTROL_PROMPT", "AI_CONTROL_HOOK"];
+  "AI_CONTROL_WORDS", "AI_CONTROL_READ", "AI_CONTROL_PARSE", "AI_CONTROL_STEPS", "AI_CONTROL_VERIFY", "AI_CONTROL_PROMPT", "AI_CONTROL_HOOK",
+  // 1.24.70: the Tile Maker, and the AI's reading of made tiles and Forge
+  "MADE_TILE_READ", "MADE_TILE_PAGE", "MADE_TILE_GUARD", "MADE_TILE_FRAME", "MADE_TILE_KEEP", "AI_MADE_TILE", "MADE_TILE_CHAT",
+  "MADE_TILE_ASK", "MADE_TILE_APP", "GUIDE_MADE_TILE", "MADE_TILE_NAMED", "MADE_TILE_LOOK", "MADE_TILE_MENDS", "FORGE_LOOK", "FORGE_STAGE_ASK"];
 function without(src, name) {
   var a = src.indexOf("// MODULE: " + name + " - START"), b = src.indexOf("// MODULE: " + name + " - END");
   if (a < 0 || b < 0) throw new Error("missing " + name);

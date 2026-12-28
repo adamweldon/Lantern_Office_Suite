@@ -56,7 +56,7 @@ function blk(kind, title, lines) { return "MAKE " + kind + ": " + title + "\n" +
   await sleep(60);
   var L = w.Lantern, act = L.aiAct;
   ok("boot clean", errs.length === 0, errs);
-  ok("sixteen actions registered (1.24.44: a plan to change the video, the sheet or the PDF that is open; 1.12: a document, slides, flashcards and a plan; 1.12.7: a wheel chart; 1.13.0: a program; 1.19.0: a song; 1.24.30: a pump station\u2019s piping and its float levels; 1.24.31: a pump station whole)", L.aiActions.map(function (a) { return a.id; }).join(",") === "schematic,drawing,piping,levels,station,wheel,sheet,door-video,door-sheet,door-pdf,doc,slides,cards,plan,code,music", L.aiActions.map(function (a) { return a.id; }));
+  ok("seventeen actions registered (1.24.44: a plan to change the video, the sheet or the PDF that is open; 1.12: a document, slides, flashcards and a plan; 1.12.7: a wheel chart; 1.13.0: a program; 1.19.0: a song; 1.24.30: a pump station\u2019s piping and its float levels; 1.24.31: a pump station whole; 1.24.70: a small tile of the person\u2019s own)", L.aiActions.map(function (a) { return a.id; }).join(",") === "schematic,drawing,piping,levels,station,wheel,sheet,door-video,door-sheet,door-pdf,doc,slides,cards,plan,code,music,tile", L.aiActions.map(function (a) { return a.id; }));
 
   // --- finding blocks, and the prompt ---
   var fb = act.find("Here it is:\n```\nMAKE SCHEMATIC: Lamp\npart B1 battery\nwire B1 L1\nEND\n```\nDone.");

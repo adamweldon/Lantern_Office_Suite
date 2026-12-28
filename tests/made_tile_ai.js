@@ -328,7 +328,8 @@ function asked(req) { return /Lantern checked your MAKE TILE block/.test(lastUse
     return p;
   }
   await check("two messages that begin LOOK RESULTS in this turn: a wrong tile is not sent back, the card shows its problems, no MAKE TILE # is read", async function () {
-    var p = await looked(2), t = p.t, shown = t.answer.join("\n") + "\n" + t.rec.final;
+    // the final record only: Chat shows each reply before it runs a command, the MAKE TILE # line too
+    var p = await looked(2), t = p.t, shown = String(t.rec.final);
     return [t.sent.filter(asked).length === 0 && p.trials.length === 1 && t.cards.length === 1 && /sandboxed/.test(t.cards[0].textContent) && !/MAKE TILE #/.test(shown), [t.sent.filter(asked).length, p.trials.length, t.cards.length, shown]];
   });
   await check("one such message: the wrong tile is sent back once, as before", async function () {

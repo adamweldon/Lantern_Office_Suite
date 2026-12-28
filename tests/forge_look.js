@@ -88,7 +88,8 @@ function fixtureQuestions() {
   (function dir(d) {
     fs.readdirSync(d, { withFileTypes: true }).forEach(function (f) {
       var full = path.join(d, f.name);
-      if (f.isDirectory()) dir(full);
+      // the review of these very lines: its rows say for themselves which questions are Forge's (tests/review_lines_1270.js)
+      if (f.isDirectory()) { if (f.name !== "review_1270_lines") dir(full); }
       else if (/\.json$/.test(f.name)) { try { walk(JSON.parse(fs.readFileSync(full, "utf8")), ""); } catch (e) { /* not json */ } }
     });
   })(path.join(__dirname, "fixtures"));
@@ -198,7 +199,7 @@ function fixtureQuestions() {
   });
 
   // --- 36: a change, whole turn; nothing of Forge is written by FORGE_LOOK -------------------------------------------
-  await check("\"Change the module MY_CELLS so that ...\": its text goes with the question; the proposal is staged, not active; activate never called", async function () {
+  await check("\"Change the module MY_CELLS so that ...\": its text goes with the question; the proposal waits on a card, and the tap stages it, not active; activate never called", async function () {
     var p = await start({ overlays: four() }), activated = 0, act = p.L.forge.activate;
     p.L.forge.activate = function () { activated++; return act.apply(this, arguments); };
     var neu = mod("MY_CELLS", ["(function () { window.RAN_NEW = 1; })();"]), q = "Change the module MY_CELLS so that it doubles";
@@ -209,9 +210,12 @@ function fixtureQuestions() {
     await p.L.CHAT.turn([], q, { note: function () {}, answer: function () {}, reply: function () {}, tool: function () {}, status: function () {},
       node: function (fn) { var n = fn(); if (n) shown.push(n); },
       proposal: function (pr) { view.proposal(pr, p.L.forge.stage(pr.name, pr.text, "proposed in chat")); } }, {});
+    // round 3 (the lead's ruling): once a module's text was shown, only the person's tap on the card stages
+    var before = p.L.forge.overlays().MY_CELLS.status, go = shown.map(function (n) { return n.querySelector && n.querySelector(".stage-ask button"); }).filter(Boolean)[0];
+    if (go) go.click();
     var req = p.calls.filter(Boolean)[0], sys = req ? req.messages.map(function (m) { return String(m.content); }).join("\n") : "", o = p.L.forge.overlays().MY_CELLS;
     var f2 = !/If you activate it/.test(T.code(T.JS, "ASSIST_CHAT_VIEW")) || p.d.body.textContent.indexOf(T.PROPOSED) >= 0;
-    return [sys.indexOf(CELLS) >= 0 && o.status === "staged" && o.text.replace(/\n+$/, "") === neu && !activated && !p.w.RAN_NEW && f2, [o.status, activated, f2, sys.indexOf(CELLS)]];
+    return [sys.indexOf(CELLS) >= 0 && before === "active" && o.status === "staged" && o.text.replace(/\n+$/, "") === neu && !activated && !p.w.RAN_NEW && f2, [o.status, activated, f2, sys.indexOf(CELLS)]];
   });
   await check("no function of Lantern.forge that writes is called by asks, lines or LOOK, and nothing of the store moves", async function () {
     var p = await start({ overlays: four() }), called = [], was = p.w.localStorage.getItem("lantern.forge.overlays");

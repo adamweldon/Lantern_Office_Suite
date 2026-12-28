@@ -3,10 +3,12 @@
 // 1.24.67 adds two entries to the index: the Voice tile (tile/voice, by VOICE_TILE) and its help page (guide/voice, by
 // GUIDE_VOICE). Their words change how rare a word is, so every question's scores move a little. Those tests ask what
 // one CARD did to the index, so they compare a page with these two modules, and no others, cut out. Each also checks,
-// with only() below, that the whole page holds these two entries more and nothing else: any other new entry, or any
+// with only() below, that the whole page holds these entries more and nothing else: any other new entry, or any
 // other move of a score, still fails.
 "use strict";
-var MODS = ["VOICE_TILE", "GUIDE_VOICE"], ENTRIES = ["tile/voice", "guide/voice"];
+// 1.24.70 adds three more the same way: the Tile Maker tile (tile/madetiles, by MADE_TILE_APP), its help page (guide/madetiles,
+// by GUIDE_MADE_TILE) and the AI’s command (command/MAKE TILE, by AI_MADE_TILE).
+var MODS = ["VOICE_TILE", "GUIDE_VOICE", "MADE_TILE_APP", "GUIDE_MADE_TILE", "AI_MADE_TILE"], ENTRIES = ["tile/voice", "guide/voice", "tile/madetiles", "guide/madetiles", "command/MAKE TILE"];
 exports.said = MODS.join(" and ") + " cut out (nothing else), and the whole page holds exactly " + ENTRIES.join(" and ") + " more, no other entry";
 // the page with the two modules cut out; a marker missing or there twice is an error, not a page left whole
 exports.cut = function (src) {
@@ -18,7 +20,7 @@ exports.cut = function (src) {
   return src;
 };
 exports.ents = function (S) { return S.entries().map(function (e) { return e.kind + "/" + e.id; }); };
-// the whole page's entries are the cut page's, in their order, and the two named, once each
+// the whole page's entries are the cut page's, in their order, and the ones named, once each
 exports.only = function (whole, cut) {
   return whole.length === cut.length + ENTRIES.length && ENTRIES.every(function (x) { return whole.indexOf(x) >= 0 && cut.indexOf(x) < 0; }) &&
     JSON.stringify(whole.filter(function (x) { return ENTRIES.indexOf(x) < 0; })) === JSON.stringify(cut);

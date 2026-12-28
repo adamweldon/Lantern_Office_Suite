@@ -283,7 +283,8 @@ function openInList(p, title) {
     p.d.querySelector(".helpbtn").click();
     var g = p.d.querySelector(".guide-overlay"), t = g ? g.textContent : "";
     var want = [T.WARN, T.RULED, T.FRAME, T.OFFLINE].filter(function (s) { return t.indexOf(s) < 0; });
-    var bad = T.NOSEND.exec(t + " " + screen);
+    // W4 says, truly, what a made tile "cannot fetch or open ... on the network": that sentence alone is taken out
+    var bad = T.NOSEND.exec((t + " " + screen).split(T.FRAME).join(""));
     return [!want.length && !bad && t.indexOf("Do not type a password into it") >= 0, [want, bad && bad[0]]];
   });
   var SEEN = { state: "ran", ok: true, problems: [], tests: [], more: false };

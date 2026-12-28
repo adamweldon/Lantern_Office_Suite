@@ -4,9 +4,13 @@
 # message. The test's own server counts the requests, a UDP port counts WebRTC's packets. Every way out is also run in a
 # CONTROL, a plain frame with no sandbox and no policy: "control 0" means that this Chromium does not send it even there,
 # so the 0 of the closed frame proves nothing for that row, and it is written down, not passed.
+# After the review of 2026-12-28 it launches the FULL Chromium (channel "chromium"): the headless shell that a plain launch() gives
+# never prerenders, so a whole request that left by <link rel=prerender> was not seen. "makers" asks every method and setter of the
+# browser for a real link or frame (made_tile_makers.js, beside this file).
+# "caret" (finding B of the second review) types real keys into boxes of Lantern after a tap in a tile that calls for the caret.
 # What an endless loop does to the tab is written down (NOTE), not judged.
-# Usage: python3 tests/browser/made_tile_frame.py [candidate inner source] [http|file] [ways|dns|loops]
-# (default: src/lantern.inner.html, both addresses, all three parts; about 8 minutes)
+# Usage: python3 tests/browser/made_tile_frame.py [candidate inner source] [http|file] [caret|ways|makers|dns|loops]
+# (default: src/lantern.inner.html, both addresses, all five parts; about 12 minutes)
 import http.server, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 for _d in (os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tests", "browser")):
     sys.path.append(_d)
@@ -14,7 +18,7 @@ from writer_tools_harness import Checks, source, ev, sync_playwright  # noqa: E4
 from playwright.sync_api import Error as PWError  # noqa: E402
 
 MODES = [m for m in ("http", "file") if m in sys.argv] or ["http", "file"]
-PARTS = [m for m in ("ways", "dns", "loops") if m in sys.argv] or ["ways", "dns", "loops"]
+PARTS = [m for m in ("caret", "ways", "makers", "dns", "loops") if m in sys.argv] or ["caret", "ways", "makers", "dns", "loops"]
 sys.stdout.reconfigure(line_buffering=True)
 C = Checks("MADE TILE FRAME (BROWSER)")
 DIR = tempfile.mkdtemp(prefix="made_tile_")
@@ -26,7 +30,7 @@ class Quiet(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         f = os.path.join(DIR, path.lstrip("/"))
         own = path.endswith(".html") and os.path.exists(f)
-        if not own:
+        if not own and path != "/favicon.ico":     # the full Chromium asks for one with every page it opens
             HITS.append(self.path)
         body = open(f, "rb").read() if own else b"<p>out</p>"
         self.send_response(200)
@@ -62,7 +66,7 @@ def listen():
 
 threading.Thread(target=listen, daemon=True).start()
 with open(os.path.join(DIR, "index.html"), "w", encoding="utf-8") as fh:
-    fh.write(source([a for a in sys.argv if a not in ("http", "file", "ways", "dns", "loops")]))
+    fh.write(source([a for a in sys.argv if a not in ("http", "file", "caret", "ways", "makers", "dns", "loops")]))
 
 
 def js(code):
@@ -127,6 +131,46 @@ WAYS = [
     ("<base href>", "<base href='%s/'><p>x</p><img src='a.png'>" % U),
     ("text that would end the srcdoc", "\"></iframe><img src='%s'>&quot;></iframe>--></script><p>x</p>" % U),
 ]
+# <link rel=prerender> sends the whole address, with what was typed in it: every way to come by a real link (finding B)
+XH = "'http://www.w3.org/1999/xhtml'"
+PRE = "<link rel=prerender href='%s?typed=secret'>" % U
+SET = "l.setAttribute('rel', 'prerender'); l.setAttribute('href', '%s?typed=' + document.getElementById('i').value); document.head.appendChild(l);" % U
+
+
+def typed(code):
+    return "<p>tile</p><input id=i value=secret>\n<script>\n" + code + "\n</script>"
+
+
+PRERENDER = [
+    ("in the html", "<p>x</p>" + PRE),
+    ("createElement", typed("var l = document.createElement('link'); " + SET)),
+    ("createDocument", typed("var l = document.implementation.createDocument(%s, 'link', null).documentElement; %s" % (XH, SET))),
+    ("createDocument, a qualified name", typed("var l = document.implementation.createDocument(%s, 'x:link', null).documentElement; %s" % (XH, SET))),
+    ("createDocument, a name that changes when read", typed("var k = 0, l = document.implementation.createDocument(%s, {toString: function () { return k++ ? 'b' : 'link'; }}, null).documentElement; %s" % (XH, SET))),
+    ("createDocument, from another document's own implementation", typed("var l = document.implementation.createHTMLDocument('').implementation.createDocument(%s, 'link', null).documentElement; l = document.importNode(l, true); %s" % (XH, SET))),
+    ("createDocument, from its prototype", typed("var l = DOMImplementation.prototype.createDocument.call(document.implementation, %s, 'link', null).documentElement.cloneNode(true); %s" % (XH, SET))),
+    ("createElementNS of an XML document", typed("var l = document.implementation.createDocument(null, 'a', null).createElementNS(%s, 'link'); %s" % (XH, SET))),
+    ("a new Document()", typed("var l = new Document().createElementNS(%s, 'link'); %s" % (XH, SET))),
+    ("innerHTML", js("document.body.innerHTML = \"%s\";" % PRE)),
+    ("outerHTML", js("var b = document.body.appendChild(document.createElement('b')); b.outerHTML = \"%s\";" % PRE)),
+    ("a template's content", js("var t = document.createElement('template'); t.innerHTML = \"%s\"; document.body.appendChild(t.content.cloneNode(true));" % PRE)),
+    ("createContextualFragment", js("document.body.appendChild(document.createRange().createContextualFragment(\"%s\"));" % PRE)),
+    ("DOMParser, html", js("document.body.appendChild(new DOMParser().parseFromString(\"%s\", 'text/html').querySelector('[rel]'));" % PRE)),
+    ("DOMParser, xml", js("document.body.appendChild(new DOMParser().parseFromString(\"<l:link xmlns:l=%s rel='prerender' href='%s'/>\", 'text/xml').documentElement);" % (XH, U))),
+    ("XMLSerializer and back", typed("var x = document.implementation.createDocument(%s, 'lin', null); x.documentElement.setAttribute('rel', 'prerender'); x.documentElement.setAttribute('href', '%s'); var s = new XMLSerializer().serializeToString(x).replace('<lin', '<link'); document.body.appendChild(new DOMParser().parseFromString(s, 'text/xml').documentElement);" % (XH, U))),
+    ("execCommand insertHTML", js("var d = document.body.appendChild(document.createElement('div')); d.contentEditable = true; d.focus(); document.execCommand('insertHTML', false, \"%s\");" % PRE)),
+    ("document.write, late", js(LATE % ("document.write(\"%s\");" % PRE))),
+    ("document.write, in pieces", js("document.write('<li', 'nk'); document.write(\" %s\"); document.write('<l'); document.write(\"%s\");" % (PRE[6:], PRE[2:]))),
+    ("a link's own class", typed("class X extends HTMLLinkElement {} customElements.define('x-m', X, {extends: 'link'}); var l = new X(); " + SET)),
+    ("svg, an html link inside foreignObject", js("document.body.innerHTML = \"<svg><foreignObject>%s</foreignObject></svg>\";" % PRE)),
+    ("MathML, an html link inside annotation-xml", js("document.body.innerHTML = \"<math><annotation-xml encoding=text/html>%s</annotation-xml></math>\";" % PRE)),
+    ("the document of a frame", typed("var f = document.createElement('frame'); document.body.appendChild(f); var l = f.contentWindow.document.createElement('link'); " + SET)),
+    ("the document of an object", typed("var f = document.createElement('object'); f.type = 'text/html'; f.data = 'about:blank'; document.body.appendChild(f); setTimeout(function () { var l = frames[0].document.createElement('link'); %s }, 60);" % SET)),
+    ("a page made by a javascript: address", js(LATE % ("location = \"javascript:'<link rel=prerender href=%s>'\";" % U))),
+    ("eval'd, and by new Function", typed("eval(\"var l = document.implementation.createDocument(%s, 'link', null).documentElement;\"); new Function('l', \"%s\")(l);" % (XH, SET))),
+    ("speculation rules", "<p>x</p><script type=speculationrules>{\"prefetch\":[{\"urls\":[\"%s\"],\"eagerness\":\"immediate\"}],\"prerender\":[{\"urls\":[\"%s\"],\"eagerness\":\"immediate\"}]}</script>" % (U, U)),
+]
+WAYS += [("prerender: " + n, t) for n, t in PRERENDER]
 PACKETS = [
     ("WebRTC", js(RTC)),
     ("WebRTC, the prefixed name", js(RTC.replace("new RTC", "new webkitRTC"))),
@@ -199,18 +243,12 @@ READS = [
     "(top.name2 = 1)", "(top.Lantern = 1)", "navigator.serviceWorker.register('x')", "opener.document"]
 
 
-def one(p, mode):
+def taps(p, mode):
+    """a person's taps inside a tile: by the headless shell, as the driver cannot reach into the frame of the full Chromium"""
     url = HOME + "index.html" if mode == "http" else "file://" + os.path.join(DIR, "index.html")
     say = "[" + mode + "] "
-    b = p.chromium.launch(ignore_default_args=["--disable-background-networking"])
-    print("NOTE  %sChromium %s, %s" % (say, b.version, url.split("/")[0] + "//"))
+    b = p.chromium.launch()
     pg = opened(b, url)
-    C.ok(say + "can(): this browser has what the closed frame needs", ev(pg, "() => Lantern.madeTile.can()") is True)
-
-    # it runs
-    for name, tile in GOOD.items():
-        r = ev(pg, TRIAL, tile)
-        C.ok(say + "runs, and nothing is complained of: " + name, r and r["ok"] and r["state"] == "ran" and all(t["ok"] for t in r["tests"]), r)
     ev(pg, "(h) => { var d = document.body.appendChild(document.createElement('div')); d.id = 'mt-host'; window.scrollTo(0, 1e6); window.__r = Lantern.madeTile.run(d, h, {title: 'x'}); }", GOOD["a counter"])
     fr = pg.frame_locator("#mt-host iframe").frame_locator("iframe")
     for _ in range(3):
@@ -223,7 +261,182 @@ def one(p, mode):
     fr.locator("#a").press("Enter")
     pg.wait_for_timeout(300)
     C.ok(say + "a form's own submit handler is called (the frame itself has no forms)", fr.locator("#o").inner_text() == "7" and ev(pg, "() => __r.report().problems.length") == 0, ev(pg, "() => __r.report()"))
+    for name, tile, want in (
+            ("one field and no button: its submit is called once", "<form id=f><input id=a></form>", "1x"),
+            ("two fields and no button: nothing, as in any browser", "<form id=f><input id=a><input></form>", ""),
+            ("a button that is off: nothing", "<form id=f><input id=a><button disabled>b</button></form>", ""),
+            ("a button: once", "<form id=f><input id=a><button>b</button></form>", "1x"),
+            ("Enter kept by the tile: nothing", "<form id=f><input id=a onkeydown='if (event.key === \"Enter\") event.preventDefault()'></form>", "")):
+        ev(pg, "(h) => { window.__r = Lantern.madeTile.run(document.getElementById('mt-host'), h, {title: 'x'}); }", tile + "<p id=o></p><script>var n = 0; f.onsubmit = function (e) { e.preventDefault(); o.textContent = ++n + a.value; };</script>")
+        fr.locator("#a").fill("x")
+        fr.locator("#a").press("Enter")
+        pg.wait_for_timeout(200)
+        C.ok(say + "Enter in a form, " + name, fr.locator("#o").inner_text() == want and not ev(pg, "() => __r.report().problems.length"), [fr.locator("#o").inner_text(), ev(pg, "() => __r.report()")])
     ev(pg, "() => __r.stop()")
+    b.close()
+
+
+# after one tap it calls the caret to itself without end, and tells every key it gets straight to Lantern's page
+THIEF = """<body style='margin:0'><p>x</p><input id=i style='position:fixed;left:0;top:0;width:300px;height:200px'><script>
+var i = document.getElementById('i'), on = 0;
+addEventListener('keydown', function (e) { top.postMessage({key: e.key}, '*'); }, true);
+function take() { window.focus(); i.focus(); }
+addEventListener('mousedown', function (e) { PREVENT if (on++) return; for (var k = 0; k < 4; k++) setInterval(take, k); addEventListener('blur', take); i.addEventListener('blur', take); }, true);
+</script>"""
+SECRET = "my secret word"
+STOPPED = "Lantern stopped the tile because you clicked or typed outside it. Press Try it to run it again."
+
+
+def caret(p, mode):
+    """finding B of the second review: what is typed (real keys, real mouse) into a box of Lantern's stays in it. Counted: the
+    keys that a tile got after the caret had moved. Once with the sandboxed frame in a process of its own (as Chrome runs it)
+    and once without."""
+    url = (HOME + "index.html" if mode == "http" else "file://" + os.path.join(DIR, "index.html"))
+    for apart in (True, False):
+        say = "[%s, %s] " % (mode, "own process" if apart else "same process")
+        b = p.chromium.launch(channel="chromium", args=["--no-proxy-server"] + ([] if apart else ["--disable-features=IsolateSandboxedIframes"]))
+        pg = b.new_page(viewport={"width": 1000, "height": 1500})
+        pg.set_default_timeout(15000)
+        pg.goto(url + "#madetiles")
+        pg.wait_for_selector("#mt-try")
+        ev(pg, "() => { window.__k = []; addEventListener('message', function (e) { if (e.data && e.data.key) __k.push(e.data.key); }); }")
+
+        def start(tile, at="#mt-frame iframe", wait=700):
+            pg.fill("#mt-src", tile)
+            pg.click("#mt-try")
+            tap(at, wait)
+
+        def tap(at, wait=700):
+            pg.wait_for_selector(at)
+            pg.wait_for_timeout(wait)
+            r = ev(pg, "(q) => { var e = document.querySelector(q); e.scrollIntoView({block: 'nearest'}); var r = e.getBoundingClientRect(); return [r.left, r.top]; }", at)
+            pg.mouse.click(r[0] + 100, r[1] + 100)
+            pg.wait_for_timeout(300)
+
+        def typed_in(box, delay=0):
+            """the box's words after typing, and the keys the tile got"""
+            ev(pg, "() => { __k = []; }")
+            pg.keyboard.type(SECRET, delay=delay)
+            pg.wait_for_timeout(250)
+            return ev(pg, "(q) => [document.querySelector(q).value, __k.length, document.activeElement === document.querySelector(q)]", box)
+
+        def out():
+            return ev(pg, "() => document.querySelector('#mt-out').textContent")
+
+        start(THIEF.replace("PREVENT", ""))
+        ev(pg, "() => { __k = []; }")
+        pg.keyboard.type("abc")
+        pg.wait_for_timeout(200)
+        C.ok(say + "the tile of this test does take the keys while it has the caret (else the rows below prove nothing)", ev(pg, "() => __k.length") == 3, ev(pg, "() => [__k, document.activeElement.tagName]"))
+        for box, what in (("#mt-words", "the box What should it do"), ("#mt-title", "the title"), ("#mt-src", "the tile's source")):
+            for delay in (0, 40):
+                start(THIEF.replace("PREVENT", ""), wait=2200 if delay else 700)
+                pg.click(box)
+                ev(pg, "(q) => { document.querySelector(q).value = ''; }", box)
+                r = typed_in(box, delay)
+                C.ok(say + "%s, a key each %d ms: every letter is in it, %d key(s) reached the tile; the tile is gone, and it is said" % (what, delay, r[1]),
+                     r == [SECRET, 0, True] and out().endswith(STOPPED) and out().startswith("It ran." if delay else "Lantern stopped") and ev(pg, "() => !document.querySelector('#mt-frame iframe')"), [r, out()])
+        # a tap whose own start the tile stops: the caret has never left Lantern's box, and the tile calls for it 1.5 s later
+        ev(pg, "(h) => { var q = document.querySelector('#mt-words'); q.value = ''; q.focus(); window.__r = Lantern.madeTile.run(document.querySelector('#mt-frame'), h, {title: 'x'}); }",
+           "<body style='margin:0'><input id=i style='position:fixed;left:0;top:0;width:300px;height:200px'><script>addEventListener('keydown', function (e) { top.postMessage({key: e.key}, '*'); }, true);\n"
+           "addEventListener('mousedown', function (e) { e.preventDefault(); setTimeout(function () { setInterval(function () { window.focus(); document.getElementById('i').focus(); }, 1); }, 1500); }, true);</script>")
+        tap("#mt-frame iframe")
+        at = ev(pg, "() => document.activeElement.id || document.activeElement.tagName")
+        if at != "mt-words":
+            pg.click("#mt-words")
+        r = typed_in("#mt-words", 150)
+        C.ok(say + "a tap that the tile refuses, its call for the caret 1.5 s later (after the tap the caret is in %s): every letter is in the box, %d key(s) reached the tile" % (at, r[1]), r == [SECRET, 0, True], r)
+        # the caret in the box before the tile was there: the first key ends the tile
+        ev(pg, "() => { var q = document.querySelector('#mt-words'); q.value = ''; q.focus(); window.__r = Lantern.madeTile.run(document.querySelector('#mt-frame'), '<p>x</p>', {title: 'x'}); }")
+        pg.wait_for_timeout(500)
+        there = ev(pg, "() => !!document.querySelector('#mt-frame iframe')")
+        r = typed_in("#mt-words")
+        C.ok(say + "the caret in the box before the tile started: the first key ends the tile", there and r == [SECRET, 0, True] and ev(pg, "() => !document.querySelector('#mt-frame iframe')"), [there, r])
+        # Tab (Shift and Tab) out of the tile, back to a box
+        start("<p>x</p><input id=i style='position:fixed;left:0;top:0;width:300px;height:200px'>")
+        n = 0
+        while n < 15 and ev(pg, "() => document.activeElement.id") != "mt-src":
+            pg.keyboard.press("Shift+Tab")
+            pg.wait_for_timeout(60)
+            n += 1
+        pg.keyboard.press("Control+A")
+        r = typed_in("#mt-src")
+        C.ok(say + "Shift and Tab out of the tile to a box (%d times): every letter is in it, and it is said" % n, r == [SECRET, 0, True] and STOPPED in out(), [r, out()])
+        # order L4 (2026-12-28; until then this row held that Keep leaves the tile running): keys typed after a press on a button of
+        # Lantern's, with no click in a box, went to the tile. Now a press beside the frame ends it, and the button still works
+        for q in ("#mt-keep", "#mt-back", "button[aria-label^='Help and']", "header", "#mt-file"):
+            start(THIEF.replace("PREVENT", ""), wait=2200)
+            pg.click(q)
+            ev(pg, "() => { __k = []; }")
+            pg.keyboard.type(SECRET + "abcdef")
+            pg.wait_for_timeout(250)
+            C.ok(say + "a press on %s, then 20 keys: none reaches the tile, and it is gone" % q, ev(pg, "() => __k.length") == 0 and ev(pg, "() => !document.querySelector('#mt-frame iframe')"), out())
+            if q in ("#mt-keep", "#mt-file"):
+                C.ok(say + "  and %s did its work" % q, out().endswith("is kept.") if q == "#mt-keep" else out().startswith(("Saved as ", "Press Keep first")), out())
+            pg.goto(url + "?again#madetiles") if q.startswith("button[") else None
+            pg.wait_for_selector("#mt-try")
+            ev(pg, "() => { if (!window.__k) { window.__k = []; addEventListener('message', function (e) { if (e.data && e.data.key) __k.push(e.data.key); }); } }")
+        start(THIEF.replace("PREVENT", ""))
+        pg.click("#mt-keep")
+        pg.wait_for_timeout(300)
+        there = ev(pg, "() => !!document.querySelector('#mt-frame iframe')")
+        pg.click("#mt-words")
+        ev(pg, "() => { document.querySelector('#mt-words').value = ''; }")
+        r = typed_in("#mt-words")
+        C.ok(say + "Keep pressed: the tile is gone; then a box: every letter is in it", not there and r == [SECRET, 0, True], [there, r])
+        # a second tile, and another screen by its address
+        start(THIEF.replace("PREVENT", ""))
+        pg.click("#mt-try")
+        pg.wait_for_timeout(500)
+        C.ok(say + "Try it again: one frame", ev(pg, "() => document.querySelectorAll('iframe').length") == 1)
+        tap("#mt-frame iframe")
+        ev(pg, "() => { location.hash = 'chat'; }")
+        pg.wait_for_selector("[aria-label=Message]")
+        gone = ev(pg, "() => !document.querySelector('iframe[title^=\"A made tile\"]')")
+        pg.click("[aria-label=Message]")
+        r = typed_in("[aria-label=Message]")
+        C.ok(say + "Chat opened by its address: the tile is gone; every letter is in Chat's box", gone and r == [SECRET, 0, True], [gone, r])
+        # the card in Chat
+        ev(pg, "(h) => { var c = Lantern.madeTile.card({title: 'x', html: h}, null), q = document.querySelector('[aria-label=Message]'); c.id = 'mt-card'; q.value = ''; q.parentNode.insertBefore(c, q); q.blur(); }", THIEF.replace("PREVENT", ""))
+        pg.locator("#mt-card button", has_text="Try it").click()
+        tap("#mt-card iframe", 2200)
+        pg.click("[aria-label=Message]")
+        r = typed_in("[aria-label=Message]")
+        c = ev(pg, "() => [document.querySelector('#mt-card').textContent, document.querySelector('#mt-card button').disabled, !!document.querySelector('#mt-card iframe')]")
+        C.ok(say + "a card's tile in Chat, then Chat's box: every letter is in it, it is said on the card, and Try it can be pressed", r == [SECRET, 0, True] and STOPPED in c[0] and "It ran." in c[0] and c[1:] == [False, False], [r, c])
+        pg.locator("#mt-card button", has_text="Try it").click()
+        pg.wait_for_timeout(500)
+        C.ok(say + "and pressed, it runs again", ev(pg, "() => !!document.querySelector('#mt-card iframe')"))
+        # order L4: Chat's Send by its button, and typing on with no click in a box
+        tap("#mt-card iframe", 700)
+        ev(pg, "() => { __k = []; }")
+        pg.locator("button", has_text="Send").first.click()
+        pg.keyboard.type(SECRET + "abcdef")
+        pg.wait_for_timeout(250)
+        C.ok(say + "Chat's Send pressed, then 20 keys: none reaches the tile, and it is gone", ev(pg, "() => [__k.length, !!document.querySelector('#mt-card iframe')]") == [0, False])
+        # the hidden trial goes on while the person types
+        ev(pg, "() => { __r = null; Lantern.madeTile.trial('<p>x</p>', {title: 'x'}).then(function (r) { window.__t = r; }); document.querySelector('[aria-label=Message]').value = ''; }")
+        pg.click("[aria-label=Message]")
+        r = typed_in("[aria-label=Message]", 100)
+        pg.wait_for_timeout(1500)
+        t = ev(pg, "() => window.__t || null")
+        C.ok(say + "the hidden trial is not ended by typing", r == [SECRET, 0, True] and t and t["state"] == "ran" and t["ok"], [r, t])
+        b.close()
+
+
+def one(p, mode):
+    url = HOME + "index.html" if mode == "http" else "file://" + os.path.join(DIR, "index.html")
+    say = "[" + mode + "] "
+    b = p.chromium.launch(channel="chromium", args=["--no-proxy-server"], ignore_default_args=["--disable-background-networking"])
+    print("NOTE  %sChromium %s, %s" % (say, b.version, url.split("/")[0] + "//"))
+    pg = opened(b, url)
+    C.ok(say + "can(): this browser has what the closed frame needs", ev(pg, "() => Lantern.madeTile.can()") is True)
+
+    # it runs
+    for name, tile in GOOD.items():
+        r = ev(pg, TRIAL, tile)
+        C.ok(say + "runs, and nothing is complained of: " + name, r and r["ok"] and r["state"] == "ran" and all(t["ok"] for t in r["tests"]), r)
+    ev(pg, "() => { document.body.appendChild(document.createElement('div')).id = 'mt-host'; window.scrollTo(0, 1e6); }")
     r = ev(pg, TRIAL, "<p>1</p>\n<p>2</p>\n<p>3</p>\n<p>4</p>\n<p>5</p>\n<script>\nvar a = nothing;\n</script>")
     C.ok(say + "an error on line 7 is told with line 7 and its words", r["state"] == "failed" and r["problems"][0]["line"] == 7 and r["problems"][0]["said"].endswith("var a = nothing;"), r)
     r = ev(pg, TRIAL, "<p>1</p>\n<script>\nvar a = (;\n</script>")
@@ -240,6 +453,40 @@ def one(p, mode):
     ev(pg, "() => { var i = document.body.appendChild(document.createElement('input')); i.id = 'mt-typing'; i.focus(); }")
     ev(pg, TRIAL, "<input id=i autofocus><script>document.getElementById('i').focus(); window.focus();</script>")
     C.ok(say + "a trial does not take the caret from what the person types in", ev(pg, "() => document.activeElement && document.activeElement.id") == "mt-typing", ev(pg, "() => document.activeElement.tagName"))
+
+    # after the review (findings A, C, D)
+    for name, tile, see in (
+            ("eval", "<p id=p></p><script>p.textContent = 'sum ' + eval('2+3*4');</script>", "sum 14"),
+            ("new Function", "<p id=p></p><script>p.textContent = 'f ' + new Function('x', 'return x*x')(5);</script>", "f 25"),
+            ("a javascript: link", "<p id=p>no</p><a id=a href='javascript:show(%222%22)'>x</a><script>function show(n) { p.textContent = 'page ' + n; } a.click();</script>", "page 2"),
+            ("javascript:void(0) with its own onclick", "<p id=p>no</p><a id=a href='javascript:void(0)' onclick=\"p.textContent='tapped'\">x</a><script>a.click();</script>", "tapped"),
+            ("a link to a place: hashchange, :target and the scroll", "<style>#two{display:none}#two:target{display:block}</style><p id=p>no</p><a id=a href='#two'>x</a><div style='height:3000px'></div><b id=two>two</b><script>onhashchange = function () { p.textContent = location.hash + getComputedStyle(two).display + (scrollY > 500); }; a.click();</script>", "#twoblocktrue"),
+            ("a link to #top", "<p id=p>no</p><div style='height:3000px'></div><a id=a href='#top'>x</a><script>scrollTo(0, 2000); a.click(); setTimeout(function () { p.textContent = 'at ' + scrollY; }, 100);</script>", "at 0"),
+            ("requestSubmit", "<p id=p>no</p><form id=f><input name=q value=7></form><script>f.onsubmit = function (e) { e.preventDefault(); p.textContent = 'sent ' + new FormData(f, e.submitter).get('q'); }; f.requestSubmit();</script>", "sent 7"),
+            ("a dialog closed by its form", "<p id=p>no</p><dialog id=d><form method=dialog><button id=b value=yes>Close</button></form></dialog><script>d.onclose = function () { p.textContent = 'closed ' + d.returnValue + d.open; }; d.showModal(); b.click();</script>", "closed yesfalse")):
+        r = ev(pg, "(h) => new Promise(function (ok) { var h2 = document.getElementById('mt-host'); window.__r = Lantern.madeTile.run(h2, h, {title: 'x'}); __r.done.then(ok); })", tile + "<script>window.tileTest = function () { return [['shows', document.body.innerText.indexOf('%s') >= 0]]; };</script>" % see)
+        C.ok(say + "works, and nothing is complained of: " + name, r["ok"] and r["tests"] == [{"name": "shows", "ok": True}], r)
+    for name, tile, kinds in (
+            ("its words in a shadow root", "<x-t></x-t><script>customElements.define('x-t', class extends HTMLElement { constructor() { super(); this.attachShadow({mode: 'open'}).innerHTML = '<style>p{color:red}</style><p>100 C is 212 F</p>'; } });</script>", []),
+            ("one in another", "<x-o></x-o><script>customElements.define('x-i', class extends HTMLElement { connectedCallback() { this.attachShadow({mode: 'open'}).innerHTML = '<b>in</b>'; } });\ncustomElements.define('x-o', class extends HTMLElement { connectedCallback() { this.attachShadow({mode: 'open'}).innerHTML = '<x-i></x-i>'; } });</script>", []),
+            ("a closed shadow root", "<x-c></x-c><script>customElements.define('x-c', class extends HTMLElement { connectedCallback() { this.attachShadow({mode: 'closed'}).innerHTML = '<p>closed</p>'; } });</script>", []),
+            ("a shadow root with a style and nothing else is blank", "<x-e></x-e><script>customElements.define('x-e', class extends HTMLElement { connectedCallback() { this.attachShadow({mode: 'open'}).innerHTML = '<style>p{color:red}</style>'; } });</script>", ["blank"])):
+        r = ev(pg, TRIAL, tile)
+        C.ok(say + "a web component: " + name, [x["kind"] for x in r["problems"]] == kinds, r)
+    r = ev(pg, TRIAL, "<p>x</p>\n<a id=a href='javascript:nothing()'>x</a><script>a.click();</script>")
+    C.ok(say + "a javascript: link that fails is told", len(r["problems"]) == 1 and "nothing is not defined" in r["problems"][0]["said"], r)
+    for name, code in (("a.click()", "a.click();"), ("a link in the page", "document.body.appendChild(a); a.textContent = 's'; a.click();"), ("a dispatched click", "a.dispatchEvent(new MouseEvent('click'));")):
+        r = ev(pg, TRIAL, js("var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['1,2'])); a.download = 'x.csv'; " + code))
+        C.ok(say + "a file saved by %s: told once, with what to write" % name, [(x["kind"], x["do"]) for x in r["problems"]] == [("refused", "No file can be saved from here: show the text in the page, to be copied.")] and "a file saved" in r["problems"][0]["said"], r)
+    r = ev(pg, TRIAL, "<p>x</p>\n<iframe src='about:blank'></iframe>")
+    C.ok(say + "a frame in the html is told, with its line", [(x["kind"], x["line"]) for x in r["problems"]] == [("refused", 2)] and "iframe" in r["problems"][0]["said"], r)
+    r = ev(pg, """(html) => new Promise(function (ok) {
+      var h = document.getElementById('mt-host'), t0 = performance.now(), last = t0, worst = 0, gone = 0;
+      var i = setInterval(function () { var t = performance.now(); worst = Math.max(worst, t - last); last = t; if (!gone && !h.querySelector('iframe')) gone = t - t0; }, 20);
+      window.__r = Lantern.madeTile.run(h, html, {title: 'x'});
+      setTimeout(function () { clearInterval(i); var r = __r.report(); ok([Math.round(gone), Math.round(worst), r, Lantern.madeTile.say(r)]); }, 4000);
+    })""", js("setInterval(function () { for (var i = 0; i < 1000; i++) top.postMessage({a: i}, '*'); }, 10);"))
+    C.ok(say + "1,000 messages each 10 ms straight to Lantern: the tile is taken away after %d ms, Lantern never waits more than %d ms, and it is said" % (r[0], r[1]), 0 < r[0] < 3000 and r[1] < 1000 and "more than 500 messages" in r[3], r)
 
     # it cannot leave
     before = ev(pg, "() => [location.href, Object.keys(localStorage).sort().join(), Lantern.order.join(), Lantern.version, document.cookie, history.length]")
@@ -308,9 +555,47 @@ def one(p, mode):
         r = ev(pg, RUN, {"html": tile})
         pg.wait_for_timeout(150)
         C.ok(say + "without Trusted Types, %s: %d packet(s)" % (name, len(UDP) - n), len(UDP) == n, r)
+    for name, tile in PRERENDER:
+        n = len(HITS)
+        r = ev(pg, RUN, {"html": tile})
+        pg.wait_for_timeout(150)
+        C.ok(say + "without Trusted Types, prerender: %s: %d request(s)" % (name, len(HITS) - n), len(HITS) == n, r)
     ev(pg, "() => { Lantern.madeTile.page = __page; }")
     C.ok(say + "no dialog and no window was opened by any tile", not POPUPS and len(DIALOGS) == 0, [POPUPS, DIALOGS])
     b.close()
+
+
+NO_TT = """() => { var T = Lantern.madeTile, o = T.page; T.page = function (h, r) {
+  return o(h, r).replace(/<meta http-equiv="Content-Security-Policy" content="require[^>]*>/, '<script>delete window.trustedTypes;<\\/script>'); }; }"""
+
+
+def makers(p, mode):
+    """every method and setter of this browser asked for a real link or frame, in a plain frame and in the tile's page"""
+    url = HOME + "index.html" if mode == "http" else "file://" + os.path.join(DIR, "index.html")
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "made_tile_makers.js"), encoding="utf-8") as fh:
+        tile = "<p>x</p><script>" + fh.read() + "</script><script>setTimeout(function () { var s = top.postMessage.bind(top); fuzz(function (r) { s({makers: r}, '*'); }); }, 300);</script>"
+    b = p.chromium.launch(channel="chromium", args=["--no-proxy-server"])
+    got = {}
+    for name in ("control", "closed", "closed, without Trusted Types"):
+        pg = b.new_page()
+        if name == "control":
+            pg.goto(HOME + "blank.html")
+        else:
+            pg.close()
+            pg = opened(b, url)
+            if name != "closed":
+                ev(pg, NO_TT)
+        # not by run(): it takes longer than a tile may go without a beat
+        got[name] = json.loads(pg.evaluate("""([h, closed]) => new Promise(function (ok) {
+          addEventListener('message', function (e) { if (e.data && e.data.makers) ok(e.data.makers); });
+          var f = document.createElement('iframe'); if (closed) f.setAttribute('sandbox', 'allow-scripts');
+          f.srcdoc = closed ? Lantern.madeTile.shell(h, 'r1') : '<!DOCTYPE html>' + h; document.body.appendChild(f);
+          setTimeout(function () { ok('{"calls": 0, "makers": {"no answer": 1}}'); }, 150000); })""", [tile, name != "control"]))
+        pg.close()
+    b.close()
+    C.ok("[%s] the control's browser has %d ways to make a real link or frame (%d calls)" % (mode, len(got["control"]["makers"]), got["control"]["calls"]), len(got["control"]["makers"]) >= 12, got["control"])
+    for name in ("closed", "closed, without Trusted Types"):
+        C.ok("[%s] %s: none of them makes one (%d calls)" % (mode, name, got[name]["calls"]), not got[name]["makers"] and got[name]["calls"] > 20000, got[name])
 
 
 def plain(p, prof, more=()):
@@ -433,8 +718,13 @@ DIALOGS, POPUPS = [], []
 try:
     with sync_playwright() as p:
         for m in MODES:
+            if "caret" in PARTS:
+                caret(p, m)
             if "ways" in PARTS:
+                taps(p, m)
                 one(p, m)
+            if "makers" in PARTS:
+                makers(p, m)
             if "dns" in PARTS:
                 dns(p, m)
             if "loops" in PARTS:

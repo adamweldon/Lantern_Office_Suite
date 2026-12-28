@@ -3,6 +3,8 @@
 // What Forge and Chat's card did in 1.24.69 is kept in tests/fixtures/forge_warn_1269.json, made from that page with
 //   RECORD=1 node tests/forge_warn.js
 // Never record it again from a page that holds the new words: it is the "before".
+// The record was made on 1.24.69; by the lead's ruling of 2026-12-28 the status string of two of its taps,
+// "Deactivate" and "Remove overlay", was then corrected by hand (the old words were false).
 // Usage: node tests/forge_warn.js [candidate inner source]
 "use strict";
 var fs = require("fs"), path = require("path");

@@ -183,9 +183,10 @@ setTimeout(function () {
   var sBad = [], pBad = [], bench = T.questions(L).map(function (it) { return it.q; }).concat(FAIR.map(function (f) { return f[0]; }));
   bench.forEach(function (q) {
     if (J(top(SV, q)) !== J(top(SB, q))) sBad.push(q.slice(0, 80));
-    if (J(sure(S, q)) !== J(sure(SB, q))) pBad.push(q.slice(0, 80));
+    if (J(sure(SV, q)) !== J(sure(SB, q))) pBad.push(q.slice(0, 80));
   });
   ok("C2 the search scores of " + bench.length + " questions (top ten, to the ninth decimal) are 1.24.60\u2019s", !sBad.length, sBad.slice(0, 5));
+  // (1.24.70) the Tile Maker's three entries move one question's passage order by a hair: asked of the page with them cut out too (SV)
   ok("C3 the sure passages of the same questions are 1.24.60\u2019s", !pBad.length, pBad.slice(0, 5));
 
   // ---- D. the grammar

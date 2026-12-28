@@ -117,9 +117,12 @@ function pairBack(s) {
 // (1.24.67) The Voice tile and its help page joined the page's lists: the full prompt's line of tiles ends on Voice and counts one
 // help guide more, and LANTERN CATALOG counts 49 tiles and 44 help guides (48 and 43) and lists Voice. A message that differs from
 // 1.24.55's ONLY by those words is kept: they are taken back, and it must then be 1.24.55's byte for byte.
+// (1.24.70) The Tile Maker the same: it ends the line of tiles, counts one tile and one help guide more (356, 50, 45), and adds its
+// line, its MAKE TILE line and one chat command (32 for 31) to the catalog. Both are taken back here.
 function voiceBack(s) {
-  return String(s).split(", Text Reader, Voice.").join(", Text Reader.").split("355 lessons and help guides").join("354 lessons and help guides")
-    .split("49 tiles, 311 lessons, 44 help guides").join("48 tiles, 311 lessons, 43 help guides")
+  return String(s).split(", Text Reader, Voice, Tile Maker.").join(", Text Reader.").split("356 lessons and help guides").join("354 lessons and help guides")
+    .split("50 tiles, 311 lessons, 45 help guides").join("48 tiles, 311 lessons, 43 help guides")
+    .split("\n- Tile Maker -- Make a small tile of your own and try it in a closed frame").join("").split("\n- MAKE TILE: <title> ... END -- make a small tile of the person's own (opens in Tile Maker)").join("").split(", 32 chat commands)").join(", 31 chat commands)")
     .split("\n- Voice -- Speech for videos, games and reading aloud, and an ear that listens offline").join("");
 }
 var LONG = 600;
@@ -269,7 +272,7 @@ async function main(file) {
     console.log(V1[f] + ": " + V.cases.length + " replayed (" + nh + " with a handed line built again), " + (fails - bad1) + " failed");
   }
   if (notReplayed.length) { console.log(notReplayed.length + " cases kept but not replayed:"); notReplayed.forEach(function (x) { console.log("  " + x); }); }
-  console.log(keptPair + " cases differ from 1.24.55's only by the NEED pair's place (1.24.57, p1) or the Voice tile's words (1.24.67), kept");
+  console.log(keptPair + " cases differ from 1.24.55's only by the NEED pair's place (1.24.57, p1) or the Voice (1.24.67) and Tile Maker (1.24.70) tiles' words, kept");
   if (!keptPair && /^1\.24\.(5[7-9]|[6-9]\d)$/.test(String(X.L.version))) { fails++; console.log("FAIL the allowance for the NEED pair's place kept nothing: take it out"); }
   console.log("time " + Math.round((Date.now() - t0) / 1000) + " s");
   console.log(fails ? "REVIEW 1.24.56 CHECKS FAILED" : "ALL REVIEW 1.24.56 CHECKS PASS");

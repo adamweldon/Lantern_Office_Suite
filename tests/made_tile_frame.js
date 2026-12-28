@@ -6,7 +6,7 @@
 var T = require("./made_tile_shared.js");
 var ok = T.ok, check = T.check;
 var LABEL = "MADE TILE FRAME";
-T.need(LABEL, ["MADE_TILE_PAGE", "MADE_TILE_FRAME"]);
+T.need(LABEL, ["MADE_TILE_PAGE", "MADE_TILE_GUARD", "MADE_TILE_FRAME"]);
 var JS = T.withStands(T.JS, ["MADE_TILE_READ"]);
 var JSDOM = require("jsdom").JSDOM;
 
@@ -63,7 +63,10 @@ function settled(promise) { return Promise.race([promise.then(function () { retu
 function kinds(rep) { return rep.problems.map(function (x) { return x.kind; }).join(); }
 
 (async function () {
-  await check("CSP is the spec's policy, word for word", async function () { var p = await start(); return [p.M.CSP === T.CSP, p.M.CSP]; });
+  // t2b, 2026-12-28, after the review (finding A): a calculator that uses eval, a plotter that uses new Function. Any script a
+  // tile writes runs already under this policy, so 'unsafe-eval' lets out nothing new; the ways out stay in the browser test
+  var POLICY = T.CSP.replace("script-src 'unsafe-inline';", "script-src 'unsafe-inline' 'unsafe-eval';");
+  await check("CSP is the spec's policy with 'unsafe-eval' beside 'unsafe-inline', and not a word more", async function () { var p = await start(); return [p.M.CSP === POLICY && POLICY !== T.CSP, p.M.CSP]; });
   await check("page(): after the doctype the first tag is the policy meta, equal to CSP; nothing of the tile before it", async function () {
     var p = await start(), pg = p.M.page(TILE, "r1"), first = pg.replace(/^<!DOCTYPE html>/i, "").match(/^\s*<[^>]*?(?:content="[^"]*")?[^>]*>/);
     var d = new JSDOM(pg).window.document, meta = d.querySelector("meta[http-equiv='Content-Security-Policy' i]");
@@ -205,7 +208,8 @@ function kinds(rep) { return rep.problems.map(function (x) { return x.kind; }).j
     ["a picture not in the page", "refused", "img-src https://example.com/a.png", "There is no internet here: put it in the page."],
     ["alert", "refused", "alert", "Write it into the page."],
     ["confirm", "refused", "confirm", "Write it into the page."],
-    ["prompt", "refused", "prompt", "Write it into the page."]];
+    ["prompt", "refused", "prompt", "Write it into the page."],
+    ["a file saved", "refused", "a file saved", "No file can be saved from here: show the text in the page, to be copied."]];
   var i;
   for (i = 0; i < DOS.length; i++) {
     await check("do for " + DOS[i][0] + ", word for word", async function () {
@@ -266,8 +270,66 @@ function kinds(rep) { return rep.problems.map(function (x) { return x.kind; }).j
     var r = M.run(h, TILE, { title: "t" }), a = r.report(), b = await Promise.race([M.trial(TILE, { title: "t" }), T.sleep(500).then(function () { return null; })]);
     return [M.can() === false && !!a && a.ok === false && !!b && b.ok === false && T.frames(p) === 0 && (await settled(r.done)) === true && M.say(b).indexOf("It ran.") !== 0, [M.can(), a, b, T.frames(p)]];
   });
-  T.noNames(["MADE_TILE_PAGE", "MADE_TILE_FRAME"]);
-  ok("no closing script tag is written whole in the modules' strings", !/<\/script/i.test(T.code(T.JS, "MADE_TILE_PAGE") + T.code(T.JS, "MADE_TILE_FRAME")));
-  await T.cutEach(["MADE_TILE_PAGE", "MADE_TILE_FRAME"], JS);
+  await check("with MADE_TILE_GUARD dropped no tile runs at all: can() false, the page empty, run() makes no frame and says so", async function () {
+    var p = await T.boot(T.cut(JS, ["MADE_TILE_GUARD"])), M = p.L.madeTile, h = host(p), r = M.run(h, TILE, { title: "t" }), a = r.report();
+    return [M.can() === false && M.page(TILE, "r1") === "" && a.ok === false && kinds(a) === "silent" && T.frames(p) === 0 && !p.errs.length, [M.can(), a, T.frames(p)]];
+  });
+  await check("the guard stands in the page, after the run id, before anything of the tile, with no comment in it", async function () {
+    var p = await start(), line = p.M.page(TILE, "r1").split("\n")[0], at = line.indexOf(")(\"r1\",function (W,");
+    return [at > 0 && at < line.indexOf("<p id=\"a\">one</p>") && !/ \/\/ |\/\*/.test(line), at];
+  });
+  // finding C: messages the tile sends past its shell, straight to Lantern's page
+  await check("500 messages from the tile itself change nothing; the next ends it, and it is said", async function () {
+    var p = await start(), a = running(p), inner = {}, i;
+    a.say("beat");
+    Object.defineProperty(a.f.contentWindow, "0", { configurable: true, value: inner });
+    for (i = 0; i < 500; i++) msg(p, inner, { a: i });
+    var was = [T.frames(p), a.r.report().problems.length];
+    msg(p, inner, { a: 500 });
+    var rep = a.r.report();
+    for (i = 0; i < 5; i++) msg(p, inner, { a: i });
+    return [was.join() === "1,0" && T.frames(p) === 0 && rep.state === "silent" && !rep.ok && /more than 500 messages/.test(p.M.say(rep)) && !p.errs.length, [was, rep, p.errs]];
+  });
+  // finding B of the second review: a tile tapped before could take the caret, and what is typed, from a box of Lantern's
+  await check("the caret in a box of Lantern's, or a key there, ends the tile and it is said; a caret on a button, or a trial, does not end it", async function () {
+    var p = await start(), a = running(p), bx = p.d.body.appendChild(p.d.createElement("textarea")), bt = p.d.body.appendChild(p.d.createElement("button"));
+    function on(x, k) { x.dispatchEvent(new p.w.Event(k, { bubbles: true })); }
+    on(bt, "focusin"); on(bt, "keydown");
+    var stays = T.frames(p); on(bx, "focusin");
+    var said = p.M.say(a.r.report()), b = running(p), one = T.frames(p); on(bx, "keydown");
+    var none = T.frames(p), late = p.M.say(b.r.report());
+    p.M.trial(TILE, { title: "t" }); on(bx, "focusin"); on(bx, "keydown");
+    return [stays === 1 && one === 1 && none === 0 && T.frames(p) === 1 && a.r.report().state === "stopped" && said === late &&
+      said === "Lantern stopped the tile because you clicked or typed outside it. Press Try it to run it again.", [stays, one, none, T.frames(p), said]];
+  });
+  // order L4 (2026-12-28): after a press on a BUTTON of Lantern's the tile took what was typed next, so any press beside the frame
+  // ends it. The frame goes at the press; a box of its place stays until the click, so that a button below it is not moved away
+  await check("a press beside the frame ends the tile at once; it is told with the click, before the button's own work; a trial goes on", async function () {
+    var out = [], kinds = ["pointerdown", "mousedown", "touchstart"], i, p, a, bt, order;
+    function on(p, x, k) { x.dispatchEvent(new p.w.Event(k, { bubbles: true })); }
+    for (i = 0; i < 3; i++) {
+      p = await start(); order = [];
+      var host = p.d.body.appendChild(p.d.createElement("div"));
+      bt = p.d.body.appendChild(p.d.createElement("button")); bt.onclick = function () { order.push("button"); };
+      a = p.M.run(host, TILE, { title: "t", onChange: function (r) { order.push(r.state); } });
+      on(p, bt, kinds[i]); out.push(T.frames(p), host.children.length, order.length);
+      on(p, bt, "click"); out.push(order.join("+"), host.children.length, a.report().state, /clicked or typed outside it/.test(p.M.say(a.report())));
+      p.M.trial(TILE, { title: "t" }); on(p, bt, kinds[i]); out.push(T.frames(p));
+    }
+    var want = [0, 1, 0, "stopped+button", 0, "stopped", true, 1];
+    return [JSON.stringify(out) === JSON.stringify(want.concat(want, want)), out];
+  });
+  await check("a press that is no click: told soon after it; and another tile started during a press: the first is told, one frame", async function () {
+    var p = await start(), host = p.d.body.appendChild(p.d.createElement("div")), told = [];
+    function on(k) { p.d.body.dispatchEvent(new p.w.Event(k, { bubbles: true })); }
+    function go(n) { return p.M.run(host, TILE, { title: "t", onChange: function (r) { told.push(n + r.state); } }); }
+    go("a"); on("pointerdown"); on("pointercancel"); await T.sleep(800);
+    var one = told.join() + host.children.length;
+    go("b"); on("pointerdown"); go("c"); var two = told.join() + host.children.length + T.frames(p); on("click");
+    return [one === "astopped0" && two === "astopped,bstopped11" && T.frames(p) === 1, [one, two]];
+  });
+  T.noNames(["MADE_TILE_PAGE", "MADE_TILE_GUARD", "MADE_TILE_FRAME"]);
+  ok("no closing script tag is written whole in the modules' strings", !/<\/script/i.test(T.code(T.JS, "MADE_TILE_PAGE") + T.code(T.JS, "MADE_TILE_GUARD") + T.code(T.JS, "MADE_TILE_FRAME")));
+  await T.cutEach(["MADE_TILE_PAGE", "MADE_TILE_GUARD", "MADE_TILE_FRAME"], JS);
   T.done(LABEL);
 })().catch(function (e) { T.crashed(LABEL, e); });

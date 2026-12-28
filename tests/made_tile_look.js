@@ -98,7 +98,7 @@ var NO = [
   // every question of made_tile_ai.js's NO list
   "how do I lay floor tiles?", "make a list of floor tiles I need", "Make a tile roof for the shed", "how many roof tiles for 20 square metres",
   "make a ceramic tile from clay", "how to make clay roof tiles", "design a bathroom tile pattern", "write a plan to tile my kitchen floor",
-  "how do I make a tile", "make a table of tile sizes", "what tiles do you have?", "open the Draw tile", "which tile writes letters?",
+  "how do I make a tile", "how do I clean bathroom tiles?", "make a table of tile sizes", "what tiles do you have?", "open the Draw tile", "which tile writes letters?",
   "write an app store listing", "make an Android app", "a business plan for an app", "write a business plan to sell tiles",
   "build an iPhone app that tracks sleep", "create an iOS app for my shop", "how do I publish an app on the Play Store",
   "make grout for tiles", "what mortar should I use to make a tile stick", "create a mosaic tile design for a patio", "make tile adhesive",
@@ -330,9 +330,10 @@ var OTHER = ["What is 12 times 8?", "How do I treat a small burn?", "Draw a circ
     return [t.sent.length === 1 && all(t.sent[0]).indexOf(TALK) >= 0 && !(t.rec.commands || []).length && !p.trials.length && overlays(p) === "" && !t.cards.length && raw(p) === was,
       [t.sent.length, t.rec.commands, p.trials.length, overlays(p)]];
   });
+  // round 3: the note no longer says "that nobody asked for" (it was false of honest changes)
   await check("the model copies the PROPOSE block out of the tile: nothing staged, and the note says why", async function () {
     var p = await talker(), t = await turn(p, "What does my Talker tile do?", ["It says this:\n" + PROP, "It shows hello."]);
-    return [overlays(p) === "" && t.notes.join(" ").indexOf("a module proposal that nobody asked for, and left it out") >= 0, [overlays(p), t.notes]];
+    return [overlays(p) === "" && t.notes.join(" ").indexOf("a module proposal (TALK_CELLS), and did not stage it by itself") >= 0, [overlays(p), t.notes]];
   });
   await check("the same reply to \"Propose a module that counts words\": staged as today", async function () {
     var p = await talker(), t = await turn(p, "Propose a module that counts words", [PROP]);
