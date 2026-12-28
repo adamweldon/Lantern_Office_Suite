@@ -19,6 +19,11 @@ chat "send me the capability list").
 One line each: the date, the version, the tile, what a person can do now, and
 how the AI reaches it ("by hand only" when it cannot yet).
 
+- 2026-12-27, PDF: Read aloud with a device's voice says first, once, that a page has letters Lantern cannot read, and then the page's words; by hand only (1.24.69)
+- 2026-12-27, Text Reader and Chat: a page is called exact only when it is, not when it has letters Lantern cannot read and not when you corrected it, and Chat's card says how many pages have such letters; by hand only (1.24.69)
+- 2026-12-27, Chat with a PDF: Lantern's own line about unread letters no longer crowds out the right page when the AI is given passages, and letters from the private planes are counted as letters Lantern cannot read; the AI gets the better passages by itself (1.24.69)
+- 2026-12-27, Chat and Assist (the small models): for a question one of Lantern's four grammars reads whole (a trip, how long a store lasts, what dozens cost, what electricity costs) the recipe card shows its own finished ANSWER line to copy; the AI reaches it by itself (1.24.69; no model has run on it yet)
+- NOT a capability: built and held back, not in Lantern: the Tile Maker (`agent/drafts/tile-maker/`; `agent/QUESTIONS.md`, 0u)
 - 2026-12-26, every lesson: press Notes to write your own note and a practice question with its answer, kept as you type and carried by a backup; by hand only, the AI owes its door (1.24.68)
 - 2026-12-26, every lesson: see what sources it lists, or read plainly that it has no list Lantern can show and that this does not mean it is wrong; by hand only (1.24.68)
 - 2026-12-26, Flashcards: Saved lessons lists the lessons you wrote about or kept, to find, open, or turn into a deck made from your own practice questions, and Flashcards says when the next card is due; by hand only (1.24.68)

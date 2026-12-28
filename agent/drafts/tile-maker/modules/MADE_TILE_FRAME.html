@@ -1,0 +1,195 @@
+/**
+ * @module MADE_TILE_FRAME
+ * @source Lantern_Office_Suite_base
+ * @tokens ~115
+ * @scope leaf
+ * @parent none
+ * @children none
+ * @depends CORE, STORAGE, MADE_TILE_READ, MADE_TILE_PAGE
+ * @hooks none
+ * @exports NONE
+ * @extracted 2026-12-28
+ */
+
+// MODULE: MADE_TILE_FRAME - START
+// Depends: CORE, STORAGE, MADE_TILE_READ, MADE_TILE_PAGE
+// Exports: NONE
+// Boundary: Lantern.madeTile.can(), run(host, html, opts), trial(html, opts), say(report), left(clear): one made tile at a time in the closed frame, what it reports as text, and its end; trusts no message.
+(function () {
+  "use strict";
+  var L = window.Lantern, M;
+  if (!L) return;
+  M = L.madeTile = L.madeTile || {};
+  var KEY = "madetiles.trying", cur = null, found = null, count = 0;
+  var NET = "There is no internet here: put it in the page.";
+  var CANNOT = "This browser cannot run a tile in a closed frame, so nothing was run.";
+
+  M.can = function () {
+    var f = document.createElement("iframe");
+    return typeof M.shell === "function" && "sandbox" in f && "srcdoc" in f;
+  };
+
+  // what to write, for what is known; "" for anything else
+  function remedy(t, s) {
+    if (t === "refused") {
+      if (/^(alert|confirm|prompt)$/.test(s)) return "Write it into the page.";
+      return /^(link|[a-z-]+-src(-elem|-attr)?) ((https?|wss?|ftp):|\W\W\w)/i.test(s) ? NET : "";
+    }
+    if (/localStorage|sessionStorage|indexedDB|IDBFactory|cookie/i.test(s) && /SecurityError|sandboxed|denied|insecure/i.test(s)) return "There is no storage here: keep it in a variable.";
+    return /Failed to fetch|NetworkError|Failed to load 'http/i.test(s) ? NET : "";
+  }
+  function lineOf(html, n) {
+    if (!(n > 0)) return "";
+    return M.line ? M.line(html, n) : String(html.split("\n")[n - 1] || "").trim().slice(0, 160);
+  }
+  // the first line that holds an address, or the frame, that was refused without its line
+  function lineWith(html, s) {
+    var m = /(?:https?|wss?|ftp):\S+/i.exec(s), i = m ? html.indexOf(m[0].replace(/\W$/, "")) : /^iframe/.test(s) ? html.search(/<iframe/i) : -1;
+    return i < 0 ? 0 : html.slice(0, i).split("\n").length;
+  }
+
+  function blank(state) { return { state: state, ok: false, problems: [], tests: [], more: false }; }
+  function copy(r) { return JSON.parse(JSON.stringify(r)); }
+  function add(r, kind, line, said, todo) {
+    var same = r.problems.some(function (x) { return x.kind === kind && x.line === line && x.said === said; });
+    if (same) return;
+    if (r.problems.length >= 8) { r.more = true; return; }
+    r.problems.push({ kind: kind, line: line, said: said, "do": todo });
+  }
+
+  // the marker: the tile that runs, until it is stopped. One found from before is kept in hand, and put back after.
+  function whole(r) { return r && typeof r === "object" && typeof r.html === "string" ? r : null; }
+  function mark(title, html) {
+    if (!L.store) return;
+    if (!found) found = whole(L.store.get(KEY, null));
+    L.store.set(KEY, { title: title, html: html, at: Date.now() });
+  }
+  function unmark() {
+    if (!L.store) return;
+    if (found) L.store.set(KEY, found); else L.store.remove(KEY);
+  }
+  M.left = function (clear) {
+    var r = found || (cur || !L.store ? null : whole(L.store.get(KEY, null)));
+    if (clear) { found = null; if (!cur && L.store) L.store.remove(KEY); }
+    return r;
+  };
+
+  M.run = function (host, html, opts) {
+    var o = opts || {}, rep = blank("silent"), f, run, tick, me, settle, settled = false, drawnAt = 0;
+    var start = Date.now(), last = start, woke = start, heard = false;
+    var done = new Promise(function (ok) { settle = ok; });
+    html = String(html);
+    if (cur) cur.end("stopped");
+
+    function judge() {
+      rep.state = rep.problems.length ? "failed" : drawnAt ? "ran" : "silent";
+      rep.ok = rep.state === "ran";
+    }
+    function changed() { if (typeof o.onChange === "function") try { o.onChange(copy(rep)); } catch (e) { /* its own fault */ } }
+    function finish() { if (!settled) { settled = true; settle(copy(rep)); } }
+    // the frame goes. What had been told by then stands, but for a tile stopped before it was judged
+    function end(state) {
+      if (cur !== me) return;
+      cur = null;
+      clearInterval(tick);
+      window.removeEventListener("message", hear);
+      window.removeEventListener("pagehide", stop);
+      if (f.parentNode) f.parentNode.removeChild(f);
+      unmark();
+      if (state === "silent" || (state === "stopped" && !settled)) { rep.state = state; rep.ok = false; }
+      finish(); changed();
+    }
+    function stop() { end("stopped"); }
+    function silent(said) { add(rep, "silent", 0, said, ""); end("silent"); }
+
+    // everything in a message is the tile's word: it is shortened, counted and shown as text
+    function hear(e) {
+      var d, t, text, line, n, at;
+      if (cur !== me || !e.source || e.source !== f.contentWindow) return;
+      try { d = e.data; if (!d || d.lantern !== "made-tile" || d.run !== run) return; t = d.t; text = d.text; line = d.line; n = d.n; } catch (x) { return; }
+      if (typeof t !== "string" || !/^(error|refused|say|drawn|test|beat|left|more)$/.test(t)) return;
+      last = Date.now(); heard = true;
+      if (t === "beat" || t === "say") return;
+      text = typeof text === "string" ? text.replace(/\s+/g, " ").slice(0, 300) : "";
+      line = typeof line === "number" && line > 0 && line < 1e6 ? Math.floor(line) : 0;
+      if (t === "error" || t === "refused") {
+        line = line || lineWith(html, text);
+        at = lineOf(html, line);
+        add(rep, t, line, (t === "refused" ? "The closed frame refused this: " : "") + text + (at ? " -- in this line: " + at : ""), remedy(t, text));
+      } else if (t === "drawn") {
+        if (drawnAt) return;
+        drawnAt = last;
+        if (n !== 1) add(rep, "blank", 0, "Nothing can be seen in it.", "Put something that can be seen in the body.");
+      } else if (t === "test") {
+        if (rep.tests.length >= 20) return;
+        rep.tests.push({ name: text, ok: n === 1 });
+        if (n !== 1) add(rep, "test", 0, "Its own test failed: " + text, "");
+      } else if (t === "more") rep.more = true;
+      else add(rep, "left", 0, "It opened another page in place of itself, and was taken away.", "");
+      judge();
+      if (t === "left") end("left"); else changed();
+    }
+
+    if (!M.can() || !host) {
+      add(rep, "silent", 0, CANNOT, "");
+      finish();
+      return { stop: function () {}, report: function () { return copy(rep); }, done: done };
+    }
+    run = "t" + (++count) + "-" + Math.random().toString(36).slice(2, 10);
+    me = cur = { end: end };
+    f = document.createElement("iframe");
+    f.setAttribute("sandbox", "allow-scripts");
+    f.setAttribute("allow", "");
+    f.setAttribute("referrerpolicy", "no-referrer");
+    f.setAttribute("title", "A made tile, in a closed frame");
+    f.style.cssText = "display:block;width:100%;height:" + (o.height > 0 ? +o.height : 480) + "px;border:0;background:#fff";
+    f.setAttribute("srcdoc", M.shell(html, run));
+    window.addEventListener("message", hear);
+    window.addEventListener("pagehide", stop);
+    mark(String(o.title || "Untitled tile").slice(0, 60), html);
+    host.appendChild(f);
+    tick = setInterval(function () {
+      var now = Date.now();
+      // a hidden page, or one that was asleep, hears no beats: that is not the tile's doing
+      if (document.hidden || now - woke > 3000) last = Math.max(last, now - 1000);
+      woke = now;
+      if (!settled && drawnAt && now - drawnAt >= 1500) finish();
+      if (heard && now - last > 5000) silent("It stopped answering and was taken away. A loop that never ends does this; so does a page that sends itself elsewhere.");
+      else if (!drawnAt && now - start >= 8000) silent("It had not started after 8 seconds and was taken away.");
+    }, 100);
+    return { stop: stop, report: function () { return copy(rep); }, done: done };
+  };
+
+  M.trial = function (html, opts) {
+    var host = document.createElement("div"), o = opts || {}, r;
+    // nothing in it can be seen, tapped or take the caret from what the person types. One clear column of it stays on the
+    // screen: a frame wholly off it gets no requestAnimationFrame (Chromium), and a moving picture would stand still
+    host.style.cssText = "position:fixed;left:-359px;top:0;width:360px;height:640px;overflow:hidden;opacity:0;pointer-events:none";
+    host.setAttribute("aria-hidden", "true");
+    host.setAttribute("inert", "");
+    document.body.appendChild(host);
+    r = M.run(host, html, { title: o.title, onChange: o.onChange, height: 640 });
+    return r.done.then(function (rep) {
+      r.stop();
+      if (host.parentNode) host.parentNode.removeChild(host);
+      return rep;
+    });
+  };
+
+  // plain sentences. What the tile told stands in quotes: it is the tile's word
+  M.say = function (rep) {
+    var r = rep || blank("silent"), out = [], good = 0;
+    (r.tests || []).forEach(function (t) { if (t.ok) good++; });
+    if (r.ok) out.push("It ran.", "Lantern has not checked whether what it says is right.");
+    else out.push("It did not run as it should.");
+    if (r.state === "stopped") out.push("It was stopped before it had told how it ran.");
+    (r.problems || []).forEach(function (p) {
+      var told = p.kind === "error" || p.kind === "refused" || p.kind === "test";
+      out.push((p.line ? "Line " + p.line + ": " : "") + (told ? "\u201c" + p.said + "\u201d" : p.said) + (p["do"] ? " " + p["do"] : ""));
+    });
+    if (r.more) out.push("There was more than is told here.");
+    if (r.tests && r.tests.length) out.push("Its own tests: " + good + " of " + r.tests.length + " passed.");
+    return out.join(" ");
+  };
+})();
+// MODULE: MADE_TILE_FRAME - END

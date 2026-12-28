@@ -1,0 +1,128 @@
+/**
+ * @module MADE_TILE_KEEP
+ * @source Lantern_Office_Suite_base
+ * @tokens ~121
+ * @scope leaf
+ * @parent none
+ * @children none
+ * @depends CORE, STORAGE, RESTORE_GROUPS, MADE_TILE_READ
+ * @hooks none
+ * @exports NONE
+ * @extracted 2026-12-28
+ */
+
+// MODULE: MADE_TILE_KEEP - START
+// Depends: CORE, STORAGE, RESTORE_GROUPS, MADE_TILE_READ
+// Exports: NONE
+// Boundary: Lantern.madeTile.keep = {list(), get(id), put(change), back(id), remove(id), file(id), save(id), readable()}: made tiles kept in the group madetiles.docs and saved as text; never runs one, never puts one into Lantern.
+// ===========================================================================
+// A record: {id, title, html, prev: {title, html} or null, asked: [...],
+// from: "ai" or "hand", made, updated, ran: {ok, at, said} or null}.
+// A group that is not a map is not read and never written over. A record that
+// is not whole is passed over, and left where it is.
+(function () {
+  var L = window.Lantern, S = L && L.store;
+  if (!S) return;
+  var M = L.madeTile = L.madeTile || {}, K = "madetiles.docs", BAD = {}, has = Object.prototype.hasOwnProperty;
+  var G = L.backupGroups;
+  if (G && G.words) G.words(K + "=Made tiles|madetiles.trying=The made tile that was running");
+
+  function isMap(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
+  function text(v) { return typeof v === "string"; }
+  function page(v) { return isMap(v) && text(v.title) && text(v.html); }
+  // the group: {} when there is none, null when what is there is not a map
+  function all() {
+    var v = S.get(K, BAD);
+    if (v === BAD) return S.keys().indexOf(K) < 0 ? {} : null;
+    return isMap(v) ? v : null;
+  }
+  function whole(r, id) {
+    return page(r) && r.id === id && (r.prev === null || page(r.prev)) && Array.isArray(r.asked) && r.asked.every(text) &&
+      (r.from === "ai" || r.from === "hand") && typeof r.made === "number" && typeof r.updated === "number" &&
+      (r.ran === null || isMap(r.ran));
+  }
+  function find(map, id) { return map && has.call(map, id) && whole(map[id], String(id)) ? map[id] : null; }
+  function get(id) { return find(all(), id); }
+  function list() {
+    var map = all() || {};
+    return Object.keys(map).map(function (id) { return find(map, id); })
+      .filter(function (r) { return r; })
+      .sort(function (a, b) { return b.updated - a.updated; });
+  }
+  function name(title) {
+    return String(title || "").replace(/\s+/g, " ").trim().slice(0, 60) || "Untitled tile";
+  }
+  function seen(report) {
+    var said = M.say ? M.say(report) : report.ok ? "It ran." : "It did not run as it should.";
+    return { ok: !!report.ok, at: Date.now(), said: [].concat(said).join(" ").slice(0, 600) };
+  }
+  // put(change) -> {rec, saved}: saved is what the store said
+  function put(change) {
+    var c = change || {}, map = all(), old = find(map, c.id), r, id, html;
+    html = text(c.html) ? c.html : old && old.html;
+    if (!map || !text(html) || (text(c.html) && c.html.length > (M.MAX || 60000))) return { rec: old, saved: false };
+    if (old) r = old;
+    else {
+      do id = L.uid(); while (has.call(map, id));
+      r = { id: id, title: name(c.title), html: html, prev: null, asked: [], from: "hand", made: Date.now(), updated: 0, ran: null };
+    }
+    if (r.html !== html) {
+      r.prev = { title: r.title, html: r.html };
+      r.html = html;
+      r.ran = null; // what was seen was of the other page
+    }
+    if (text(c.title)) r.title = name(c.title);
+    if (c.from === "ai" || c.from === "hand") r.from = c.from;
+    if (c.asked) r.asked = r.asked.concat(c.asked).map(function (q) { return String(q).slice(0, 300); }).slice(-20);
+    if (c.report) r.ran = seen(c.report);
+    return write(map, r);
+  }
+  function write(map, r) {
+    r.updated = Date.now();
+    map[r.id] = r;
+    return { rec: r, saved: S.set(K, map) };
+  }
+  // back(id): the page and the one before it change places
+  function back(id) {
+    var map = all(), r = find(map, id), p = r && r.prev;
+    if (!p) return null;
+    r.prev = { title: r.title, html: r.html };
+    r.title = p.title;
+    r.html = p.html;
+    r.ran = null;
+    return write(map, r).rec;
+  }
+  function remove(id) {
+    if (!get(id)) return false;
+    S.collection(K).del(id);
+    return !S.pending || S.pending().indexOf(K) < 0;
+  }
+  // a text file, never a page: opened by itself it runs nothing
+  function file(id) {
+    var r = get(id);
+    if (!r || !M.write) return null;
+    var d = new Date(r.updated), day = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
+    var slug = r.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    var tried = !r.ran ? "Not tried." : r.ran.ok ? "It ran." : "It did not run as it should.";
+    return { name: (slug || "made-tile") + ".made-tile.txt", text: [
+      "A TILE MADE IN LANTERN. IT IS NOT PART OF LANTERN.",
+      "Written by " + (r.from === "ai" ? "the AI" : "a person") + " in Lantern " + L.version + ", " + day + ". In the closed frame: " + tried,
+      "A made tile is not part of Lantern. Only the people who publish Lantern can put a tile into it; save it as a file to send to them.",
+      "Nothing in this file runs when it is opened: it is text. The Tile Maker opens it again.",
+      "What was typed to the AI is not in this file.",
+      "",
+      M.write(r.title, r.html)
+    ].join("\n") };
+  }
+  function save(id) {
+    var f = file(id);
+    if (!f || !L.download) return false;
+    L.download(f.name, f.text);
+    return true;
+  }
+
+  M.keep = { list: list, get: get, put: put, back: back, remove: remove, file: file, save: save,
+    readable: function () { return !!all(); } };
+})();
+// ===========================================================================
+// MODULE: MADE_TILE_KEEP - END

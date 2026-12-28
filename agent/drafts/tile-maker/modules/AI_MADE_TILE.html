@@ -1,0 +1,160 @@
+/**
+ * @module AI_MADE_TILE
+ * @source Lantern_Office_Suite_base
+ * @tokens ~109
+ * @scope leaf
+ * @parent none
+ * @children none
+ * @depends AI_ACTIONS, AI_ENGINE, AI_PARTS, MADE_TILE_READ
+ * @hooks none
+ * @exports NONE
+ * @extracted 2026-12-28
+ */
+
+// MODULE: AI_MADE_TILE - START
+// Depends: AI_ACTIONS, AI_ENGINE, AI_PARTS, MADE_TILE_READ
+// Exports: NONE
+// Boundary: Lantern.madeTile.asks(q), PROMPT, held: when the AI is offered MAKE TILE, the action (Lantern.aiActions) and the reader that sets the block aside (Lantern.aiReplyReaders).
+// Also whole(tile, finish). The page is taken out of the reply before another reader sees its "=" and "ANSWER:" lines;
+// one line stands in its place for MADE_TILE_CHAT's command. Nothing is run here.
+(function () {
+  var L = window.Lantern;
+  if (!L) return;
+  var M = L.madeTile = L.madeTile || {};
+  M.PROMPT = [
+    "MAKE TILE: <a short title>",
+    "<the whole page: html with its style and script inside>",
+    "END",
+    "Lantern runs it in a closed frame, tells you what went wrong, and shows it to the person.",
+    "One page of at most 90 lines. No internet, no storage, no alert or prompt: keep what it needs in variables and write",
+    "results into the page. Load nothing from an address. Give every input a label. When a number is missing or makes no",
+    "sense, say so in the page. If it works numbers out, a function window.tileTest may return a list of",
+    "[what was tried, true or false]. A made tile is not part of Lantern: never PROPOSE MODULE for one."];
+  M.held = M.held || {};
+  var last = 0;
+
+  // A making verb with ONE tile or small app straight after it ("write a letter about an app that ..." makes a letter).
+  // A tile is also a thing of floors, roofs and games, an app one for a phone or in a language: any word of those, and
+  // no. A miss costs a tap on the Tile Maker; a wrong yes, the answer.
+  var MAKE = "\\b(?:make|build|create|write|design|generate|produce|give|code|program)\\s+(?:(?:me|us|them|him|her)\\s+)?";
+  var ONE = "(?:a|an|another|one|my|our)\\s+";
+  var WORDS = "(?:(?!(?:a|an|the|of|for|to|in|on|with|and|or|about|from|that|which|by|as|into)\\b)[a-z-]+\\s+){0,3}?";
+  var THEN = "\\s+(?:that|which|to|for|called|named|where|when|with|so|in\\s+lantern)\\b";
+  var STOP = "(?=\\s*(?:$|[.,:;!?\\n\\x28])|" + THEN + ")";
+  var THING = [
+    MAKE + ONE + WORDS + "tile" + THEN,
+    MAKE + "(?:" + ONE + ")?" + WORDS + "(?:lantern|new|small|little|simple|tiny|mini|custom|made|own)\\s+tile" + STOP,
+    MAKE + "(?:" + ONE + ")?" + WORDS + "mini[- ]?app" + STOP,
+    MAKE + ONE + "(?:(?:small|little|simple|tiny|new|quick|basic)\\s+)*(?:web\\s*)?app" + THEN
+  ].map(function (s) { return new RegExp(s, "i"); });
+  var NOT = new RegExp("\\b(?:(?:floor|wall|roof|ceiling|ceramic|porcelain|clay|slate|marble|stone|quarry|grout|mortar|cement|adhesive|" +
+    "bathroom|shower|kitchen|backsplash|patio|hearth|kiln|mosaic|carpet|vinyl|drain|domino|coaster|trivet)(?:s|es|d|ed|ing|age)?|" +
+    "glaz(?:e|es|ed|ing)|til(?:er|ers|ing)|mah-?\\s?jongg?|scrabble|android|i-?phones?|ipads?|ios|play\\s+store|app\\s+store|business\\s+plans?|" +
+    "python|java|javascript|typescript|swift|kotlin|flutter|react|arduino|esp32|raspberry\\s+pi|plc|" +
+    "(?:wood|wooden|glass|metal|cork|rubber|plastic|foam|painted|acoustic|decorative)\\s+tiles?)\\b|\\bc(?:\\+\\+|#)", "i");
+  // "how do I make", "a plan to build": in the clause before the verb
+  var UNASKED = /\b(?:how|why|what|which|who|should|is|are|does|did|never|without|not|don.?t|plan|guide|steps|letter|story|list|(?:can|could|may)\s+(?:i|we))\b/i;
+  function fresh(q) {
+    var i, m;
+    if (NOT.test(q)) return false;
+    for (i = 0; i < THING.length; i++) {
+      m = THING[i].exec(q);
+      if (m && !UNASKED.test(q.slice(0, m.index).split(/[.?!;:,\n]/).pop())) return true;
+    }
+    return false;
+  }
+  // a change to the tile made last (over 6,000 characters it cannot be written again in one reply of Chat)
+  var THIS = /\b(?:the|that|this|my)\s+(?:(?:new|made|last|small|little)\s+)?tile\b/i;
+  var CHANGE = /\b(?:change|make|add|remove|take|put|fix|correct|repair|move|turn|rename|let|use|set|replace|swap|delete|edit|update|improve|colou?r|write|give)\b/i;
+  function changes(q) {
+    return !!(M.last && M.last.html && M.last.html.length <= 6000) && THIS.test(q) && CHANGE.test(q) && !NOT.test(q) &&
+      !/^\W*(?:how|why|what|which|who|where|when|is|are|does|did|do\s+not|don.?t)\b/i.test(q);
+  }
+  M.asks = function (q) { q = String(q || ""); return fresh(q) || changes(q); };
+
+  // A tile and other things in one question ("... and a table of the tips") are made one at a time (AI_PARTS), so the
+  // tile does not take it whole. split() asks match() again, of the question, its pieces and pieces joined: yes only to
+  // a piece. The answers are kept for the next split().
+  function parts(q) {
+    var P = L.aiParts;
+    try { return P && P.split ? P.split(q) : null; } catch (e) { return null; }
+  }
+  var asking = false, told = {};
+  function match(q) {
+    q = String(q || "");
+    if (!M.asks(q)) return false;
+    if (!fresh(q)) return true;
+    if (typeof told[q] === "boolean") return told[q];
+    if (asking) return (told[q] = !Object.keys(told).some(function (t) { return told[t] && q.indexOf(t) >= 0; }));
+    asking = true; told = {}; told[q] = false;
+    var several = parts(q);
+    asking = false;
+    return (told[q] = !several);
+  }
+  function prompt(q) {
+    q = String(q || "");
+    if (fresh(q) || !changes(q) || !M.write) return M.PROMPT;
+    return M.PROMPT.concat(["", "The tile as it is now. Write all of it again with the change made:", M.write(M.last.title, M.last.html)]);
+  }
+  function linesOf(html) { var n = String(html).split("\n").length; return n + (n === 1 ? " line" : " lines"); }
+  // whole: closed, or ended by the model itself ("stop") with every script and style shut
+  M.whole = function (t, finish) {
+    var n = 0;
+    if (t.closed || finish !== "stop") return !!t.closed;
+    String(t.html).replace(/<(\/?)(?:script|style)\b/gi, function (all, shut) { n += shut ? -1 : 1; return all; });
+    return n === 0 && />\s*$/.test(t.html);
+  };
+  function finish() { return L.ai ? L.ai.lastFinish : null; }
+  var ACTS = L.aiActions = L.aiActions || [];
+  ACTS.push({ id: "tile", kind: "TILE", kinds: ["TILE", "LANTERN TILE", "MINI APP", "APP"], title: "a small tile of the person\x27s own",
+    opens: "Tile Maker", whole: true, unlisted: true, collapse: true, match: match, prompt: M.PROMPT, promptFor: prompt,
+    // where the reader left the block: tried with a tap
+    build: function (block, ctx) {
+      var text = String((ctx && ctx.text) || "").replace(/\r/g, "").split("\n").slice(block.from || 0).join("\n"), t = M.read ? M.read(text) : null;
+      if (!t) return { problems: ["there is no page in it: write MAKE TILE: <a short title>, then the whole page, then END"], plan: null };
+      var found = M.check ? M.check(t.html, { closed: M.whole(t, finish()) }) : [];
+      return { plan: { title: t.title, html: t.html }, summary: linesOf(t.html), problems: found.map(function (p) { return p.said + (p["do"] ? ": " + p["do"].replace(/\.$/, "") : ""); }),
+        preview: function () { M.last = { title: t.title, html: t.html }; return M.card ? M.card(t, null) : null; } };
+    } });
+
+  function textOf(c) { return typeof c === "string" ? c : (c || []).map(function (x) { return (x && x.text) || ""; }).join("\n"); }
+  var HEAD = /^[ \t*#=]*MAKE\s+(?:LANTERN\s+)?(?:TILE|APP|MINI[ -]?APP)\s*:/im;
+  function before(text) {
+    var m = HEAD.exec(text);
+    return m ? text.slice(0, m.index).replace(/\s+$/, "").replace(/(?:^|\n)[ \t]*\x60{3}[\w-]*$/, "").replace(/\s+$/, "") : "";
+  }
+  function reader(text, messages) {
+    var list = messages || [], sys = "", said = null, i, t, words, n, tile, title;
+    list.forEach(function (m) { if (m && m.role === "system") sys += textOf(m.content) + "\n"; });
+    if (sys.indexOf(M.PROMPT[0]) < 0 || !M.read) return null;
+    // MADE_TILE_ASK's request: the reply as it came
+    if (sys.indexOf("LANTERN TILE MAKER") === 0) { M.raw = text; return null; }
+    for (i = list.length - 1; i >= 0 && said === null; i--) if (list[i] && list[i].role === "user") said = textOf(list[i].content);
+    tile = M.read(text);
+    // the tile was shown already: only the words are wanted
+    if (/^Lantern (?:ran|checked) your tile/.test(said || "")) {
+      words = (tile ? before(text) : text).replace(/^[ \t*]*MAKE TILE #\d+.*$/gim, "").replace(/^\s+|\s+$/g, "");
+      if (!tile && words === text.replace(/^\s+|\s+$/g, "")) return null;
+      return { text: words || "The tile is shown above.", said: "a tile written again after it was tried, and left it out" };
+    }
+    if (!tile) return null;
+    // a question of several things: the action's
+    for (i = list.length - 1; i >= 0 && i >= list.length - 8; i--) {
+      if (!list[i] || list[i].role !== "user") continue;
+      t = textOf(list[i].content).split("\n\n")[0];
+      if (/^Lantern /.test(t)) continue;
+      if (parts(t)) return null;
+      if (M.asks(t)) break;
+    }
+    words = before(text);
+    // another block before it: the actions'
+    if (words && L.aiAct && L.aiAct.find && L.aiAct.find(words).some(function (b) { return b.action; })) return null;
+    n = ++last;
+    title = tile.title.replace(/[:\s]+/g, " ").replace(/^ | $/g, "");
+    M.held[n] = { title: tile.title, html: tile.html, closed: M.whole(tile, finish()), fresh: true };
+    delete M.held[n - 5];
+    return { text: (words ? words + "\n\n" : "") + "MAKE TILE #" + n + " -- " + title, said: "a tile of " + linesOf(tile.html) + ", to be tried in a closed frame" };
+  }
+  (L.aiReplyReaders = L.aiReplyReaders || []).unshift(reader);
+})();
+// MODULE: AI_MADE_TILE - END

@@ -16,7 +16,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.68 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.69 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -220,7 +220,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.68",
+  version: "1.24.69",
   apps: {},
   order: []
 };
@@ -63176,7 +63176,7 @@ Lantern.RFB = (function () {
         var m = mul(tm, ctm), size = fs * Math.hypot(m[2], m[3]), x0 = m[4] + rise * m[2], y0 = m[5] + rise * m[3], txt = "", adv = 0, cx = [], ad = [];
         F.codes(s).forEach(function (c) {
           var u = F.uni(c);
-          if (u ? /[\x00-\x08\x0e-\x1f\x7f-\x9f\ufffd\uffff]|^[\ud800-\udfff]$|[\ue000-\uefff\uf100-\uf8ff]/.test(u) || (/^[\ufeff\u200b]+$/.test(u) && F.width(c) > 0) : !F.blank(c)) nameless++;
+          if (u ? /[\x00-\x08\x0e-\x1f\x7f-\x9f\ufffd\uffff]|^[\ud800-\udfff]$|[\ue000-\uefff\uf100-\uf8ff\udb80-\udbff]/.test(u) || (/^[\ufeff\u200b]+$/.test(u) && F.width(c) > 0) : !F.blank(c)) nameless++;
           txt += u;
           for (var q0 = 0; q0 < u.length; q0++) ad.push(adv);
           for (var q = 0; q < u.length; q++) cx.push(m[0] * adv + m[4]);   // (1.24.40) where each letter starts, for marking words exactly
@@ -63402,6 +63402,24 @@ Lantern.RFB = (function () {
 })();
 // ===========================================================================
 // MODULE: PDF_TEXT - END
+
+// MODULE: PDF_TOLD - START
+// Depends: PDF_PARSE
+// Exports: NONE
+// Boundary: Lantern.pdf.told = {line(k, n) -> the sentence said of page k of n when it has letters Lantern cannot read, on(text) -> true when a text begins with it}: the words only, for whoever tells of such a page.
+// The one place for the sentence (1.24.69): a letter with no name in its font
+// is left out of a page's words, and it may be a figure of a dose.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.pdf) return;
+  var END = " has letters Lantern cannot read: the text below may lack a word or a number.";
+  var BEGINS = /^Page \d+ of \d+ has letters Lantern cannot read: the text below may lack a word or a number\.(\s|$)/;
+  L.pdf.told = {
+    line: function (k, n) { return "Page " + k + " of " + n + END; },
+    on: function (text) { return typeof text === "string" && BEGINS.test(text); }
+  };
+})();
+// MODULE: PDF_TOLD - END
 // ===========================================================================
 // ===========================================================================
 // MODULE: PDF_DRAW - START
@@ -64761,7 +64779,7 @@ Lantern.RFB = (function () {
 // MODULE: PDF_VIEW - START
 // Depends: CORE, SHELL (Lantern.register, Lantern.el, Lantern.download);
 //          PDF_PAGES, PDF_DRAW, PDF_TEXT (Lantern.pdf.open, pageDraw,
-//          pageText); PDF_NAV (links) -- feature-detected
+//          pageText); PDF_NAV (links); PDF_TOLD (speak) -- feature-detected
 // Exports: Lantern.pdfView = {api}; hooks: Lantern.pdfTools = [{label,
 //          title, run(api)}] (tools on the PDF tile's toolbar), Lantern.
 //          pdfPanels = [{id, label, paint(api, box)}] (side panels),
@@ -65018,12 +65036,15 @@ Lantern.RFB = (function () {
   async function speak() {
     if (!window.speechSynthesis) { status("This browser cannot read aloud."); return; }
     if (speaking) { window.speechSynthesis.cancel(); speaking = false; if (S.root.say) S.root.say.textContent = "Read aloud"; return; }
-    var t = (await textOf(S.cur)).text.replace(/\s+/g, " ").trim();
+    var i = S.cur, count = S.pdf.count; // kept: the person can scroll during the wait
+    var page = await textOf(i), t = page.text.replace(/\s+/g, " ").trim();
     if (!t) { status("This page has no words to read (a picture of a page: Text Reader can read it first)."); return; }
     // the voice that would read comes first in the list; one of Lantern's own (VOICE_STANDIN) carries .lantern
     var v = window.speechSynthesis.getVoices ? (window.speechSynthesis.getVoices() || [])[0] : null;
     if (v && v.lantern !== undefined) { status("Lantern's own voice does not read PDF pages: a PDF's text can lack what the page shows. Read it on the screen."); return; }
-    var u = new window.SpeechSynthesisUtterance(t);
+    // letters with no name are missing from the words: that is said first, in the same utterance
+    var lost = typeof page.nameless === "number" && page.nameless > 0 && P.told && P.told.line && t.indexOf(P.told.line(i + 1, count)) !== 0;
+    var u = new window.SpeechSynthesisUtterance(lost ? P.told.line(i + 1, count) + " " + t : t);
     u.onend = function () { speaking = false; if (S.root.say) S.root.say.textContent = "Read aloud"; };
     speaking = true; if (S.root.say) S.root.say.textContent = "Stop reading";
     window.speechSynthesis.speak(u);
@@ -90083,10 +90104,12 @@ Lantern.RFB = (function () {
       var ks = keys(q), seen = {};
       ks.forEach(function (k) { seen[k] = 1; });
       cs.forEach(function (c, i) {
-        var ck = keys(c.text), hit = {}, sc = 0;
+        // scored without the telling line (PDF_TOLD): its words are not of the page
+        var said = L.pdf && L.pdf.told && L.pdf.told.line ? L.pdf.told.line(c.page, doc.pages.length) : "", own = said && c.text.indexOf(said) === 0 ? c.text.slice(said.length) : c.text;
+        var ck = keys(own), hit = {}, sc = 0;
         ck.forEach(function (k) { if (seen[k] && !hit[k]) { hit[k] = 1; sc += 1; } });
         // numbers and codes asked about count more (E-11, 500 hours)
-        (q.match(/\b[A-Z]{0,3}-?\d[\d.,]*\b/g) || []).forEach(function (t) { if (c.text.indexOf(t) >= 0) sc += 2; });
+        (q.match(/\b[A-Z]{0,3}-?\d[\d.,]*\b/g) || []).forEach(function (t) { if (own.indexOf(t) >= 0) sc += 2; });
         c.score = sc + (sc ? 0.001 * (cs.length - i) : 0);
       });
       pick = cs.filter(function (c) { return c.score > 0; }).sort(function (a, b) { return b.score - a.score; }).slice(0, max);
@@ -90140,7 +90163,8 @@ Lantern.RFB = (function () {
 // ===========================================================================
 // MODULE: TEXT_READER_VIEW - START
 // Depends: CORE, TEXT_READER, TEXT_READER_DOCS (Lantern.textReader) --
-//          feature-detected; Lantern.ai, Lantern.aiRoute (second reader)
+//          feature-detected; Lantern.ai, Lantern.aiRoute (second reader);
+//          PDF_TOLD (Lantern.pdf.told), feature-detected
 // Exports: Lantern.textReader.view = {page(doc, i, opts) -> element,
 //          overlay(canvas, read, width) -> canvas, compare(a, b) -> diff,
 //          secondReader(canvas) -> Promise<string>}
@@ -90151,7 +90175,7 @@ Lantern.RFB = (function () {
 // When the AI in use can see pictures, a second reader is offered: the AI
 // reads the same picture on its own, and Lantern lines the two readings up
 // word by word, so every place where they disagree is shown for the person
-// to settle (two readers that agree are rarely both wrong).
+// to settle.
 (function () {
   var L = window.Lantern;
   if (!L || !L.el || !L.textReader) return;
@@ -90169,7 +90193,6 @@ Lantern.RFB = (function () {
   ].join("");
   document.head.appendChild(css);
   function color(c) { return c >= 0.8 ? "rgba(22,128,60,.9)" : c >= 0.5 ? "rgba(217,119,6,.95)" : "rgba(220,38,38,.95)"; }
-  // overlay(canvas, read, width) -> a small copy of the picture with boxes
   function overlay(cv, rd, width) {
     var sc = Math.min(1, (width || 720) / cv.width), c = document.createElement("canvas");
     c.width = Math.max(1, Math.round(cv.width * sc)); c.height = Math.max(1, Math.round(cv.height * sc));
@@ -90221,9 +90244,10 @@ Lantern.RFB = (function () {
   function page(doc, i, opts) {
     opts = opts || {};
     var p = doc.pages[i], box = el("div", { "class": "tr-page" });
-    var how = p.error ? "could not be read: " + p.error : p.empty ? "no picture or words on this page" : p.own ? "its own words (exact)" :
+    var how = p.error ? "could not be read: " + p.error : p.empty ? "no picture or words on this page" : p.own ? "its own words" + (p.corrected || (L.pdf && L.pdf.told && L.pdf.told.on(p.text)) ? "" : " (exact)") :
       Math.round(p.conf * 100) + "% sure" + (p.read && p.read.turned ? " \u00b7 turned " + p.read.turned + "\u00b0" : "") + (p.read && p.read.slant ? " \u00b7 italic" : "");
-    box.appendChild(el("h3", { text: (doc.pages.length > 1 ? "Page " + p.n + " \u00b7 " : "") + how }));
+    var h3 = el("h3", { text: (doc.pages.length > 1 ? "Page " + p.n + " \u00b7 " : "") + how });
+    box.appendChild(h3);
     if (p.unsure) box.appendChild(el("p", { "class": "danger", text: "Many words here are guesses. If this is handwriting: " + ((L.handwritingReader && L.handwritingReader.TODO) || "Lantern reads printed text only.") }));
     if (p.read && p.read.canvas) {
       box.appendChild(overlay(p.read.canvas, p.read, 720));
@@ -90243,6 +90267,7 @@ Lantern.RFB = (function () {
     var row = el("div", { "class": "row", style: "flex-wrap:wrap;margin-top:6px" }, [
       el("button", { text: "Keep my corrections", onclick: function () {
         var learnt = TR.docs.correct(doc, i, ta.value);
+        if (p.own) h3.textContent = h3.textContent.replace(" (exact)", "");
         msg.textContent = learnt.length ? "Kept. Lantern learnt " + learnt.length + " word" + (learnt.length === 1 ? "" : "s") + " for next time." : "Kept.";
         if (opts.onChange) opts.onChange();
       } })]);
@@ -90582,7 +90607,7 @@ Lantern.RFB = (function () {
 // Depends: TEXT_READER, TEXT_READER_DOCS, TEXT_READER_VIEW,
 //          TEXT_READER_PROMPT (Lantern.textReader); Chat's hooks
 //          Lantern.chatTools, Lantern.chatContext -- feature-detected;
-//          Lantern.sheetMusic when present
+//          Lantern.sheetMusic when present; PDF_TOLD (Lantern.pdf.told)
 // Exports: (adds a "Read a page" button to Chat and a document provider),
 //          Lantern.textReader.chatAttach(api, files)
 // ===========================================================================
@@ -90602,10 +90627,13 @@ Lantern.RFB = (function () {
   var CTX = window.Lantern.chatContext = window.Lantern.chatContext || [];
   function pages(list) { return list.length === 1 ? "page " + list[0] : "pages " + list.join(", "); }
   function summary(doc) {
-    var done = doc.pages.filter(function (p) { return p.done && !p.error; }), own = done.filter(function (p) { return p.own; }).length;
+    var done = doc.pages.filter(function (p) { return p.done && !p.error; }), mine = done.filter(function (p) { return p.own; }), own = mine.length;
+    // "exact" is not said of a page with letters Lantern cannot read, or one the person corrected
+    var told = mine.filter(function (p) { return L.pdf && L.pdf.told && L.pdf.told.on(p.text); }).length;
+    var how = told ? "; " + told + (told === 1 ? " of them has" : " of them have") + " letters Lantern cannot read" : mine.some(function (p) { return p.corrected; }) ? "" : ", exact";
     var conf = done.filter(function (p) { return !p.own && p.conf; }), avg = conf.length ? conf.reduce(function (a, p) { return a + p.conf; }, 0) / conf.length : 1;
     return "Lantern read " + done.length + " of " + doc.pages.length + " page" + (doc.pages.length === 1 ? "" : "s") + " of \u201c" + doc.title + "\u201d" +
-      (own ? " (" + own + " with their own words, exact)" : "") + (conf.length ? "; it is " + Math.round(avg * 100) + "% sure of the words it read from pictures" : "") + ".";
+      (own ? " (" + own + " with their own words" + how + ")" : "") + (conf.length ? "; it is " + Math.round(avg * 100) + "% sure of the words it read from pictures" : "") + ".";
   }
   // sheet music: a picture with music staves becomes a page of notes
   async function musicDoc(file) {
@@ -104606,6 +104634,51 @@ Lantern.RFB = (function () {
   };
 })();
 // MODULE: AI_CARD_LINE - END
+
+// MODULE: AI_ANSWER_SHOWN - START
+// Depends: AI_PROMPT, AI_TRAVEL_CHECK, AI_SUPPLY_DAYS, AI_DOZENS, AI_ENERGY_COST
+// Exports: NONE
+// Boundary: Lantern.aiAnswerShown = {plain: the Lantern.aiPrompt.assist it wrapped}: in the short and library prompts a recipe card whose closed grammar read the whole question shows its own ANSWER line under its = line. No other card gets a line and no other prompt moves.
+// (order a1) A small model copies what stands last. (order a1b) A first draft judged by counting numbers and by word lists
+// whether any card fits: a review of 551 questions found 74 false lines ("amps" where milliamps were asked, a fuse given
+// the load's amps). So nothing is judged here: only the parse of the card's own module says that every word was read.
+(function () {
+  "use strict";
+  var L = window.Lantern, P = L && L.aiPrompt;
+  if (!P || !P.assist || L.aiAnswerShown) return;
+  var plain = P.assist, R = "{result}";
+  var WORKS = " it in place of {result}: never type a result yourself.";
+  var OLD = "- Finish with one line: ANSWER: <sentence with {result} where the number goes>. Lantern works the\n  number out and puts" + WORKS;
+  var NEW = "- Lantern works the number out and puts" + WORKS + "\n- Leave {result} as it is, and finish with that recipe's ANSWER line.";
+  var LINE = { "the cost, in the currency of the price": "The cost is " + R + ".", "the days it lasts": R + " days" };
+  // the line of a card whose grammar read all of q as that card's question, or ""
+  function line(card, q) {
+    var G = { "energy-cost": L.aiEnergyCost, "energy-cost-two": L.aiEnergyCost, "supply-days": L.aiSupplyDays, "dozen-cost": L.aiDozens };
+    var g = /^travel-time-/.test(card.id) ? L.aiTravel : G[card.id], p = g && g.parse ? g.parse(q) : null;
+    if (!p || (p.card || p.id || card.id) !== card.id) return "";
+    // a trip: the unit the grammar read is the one the card gives
+    if (p.time) return p.time === card.out ? R + " " + p.time : "";
+    return LINE[card.out] || "";
+  }
+  function show(text, q, cards) {
+    var end = text.indexOf("\n\nQUESTION: "), at = text.indexOf("\nRECIPE"), top = text.slice(0, at), part = text.slice(at, end) + "\n", was = part;
+    // NEED offered, or a health recipe beside it: left as it is
+    if (at < 0 || end < at || top.split(OLD).length !== 2 || top.indexOf("reply NEED:") >= 0 || /bleach|rehydrat|\bORS\b/i.test(part)) return text;
+    cards.forEach(function (c) {
+      var say = line(c, q), a = part.indexOf("\n- " + c.ask), g = "\n  gives: " + c.out + "\n  " + c.compose, b = part.indexOf(g + "\n", a);
+      if (!say || a < 0 || b < 0 || part.slice(a + 1, b).indexOf("\n- ") >= 0) return;
+      b += g.length;
+      part = part.slice(0, b) + "\n  ANSWER: " + say + part.slice(b);
+    });
+    return part === was ? text : top.split(OLD).join(NEW) + part.slice(0, -1) + text.slice(end);
+  }
+  P.assist = function (question, cards) {
+    var text = plain.apply(this, arguments);
+    try { return show(text, question, cards); } catch (e) { return text; }
+  };
+  window.Lantern.aiAnswerShown = { plain: plain };
+})();
+// MODULE: AI_ANSWER_SHOWN - END
 
 
 // ===========================================================================

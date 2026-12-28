@@ -216,6 +216,9 @@ setTimeout(async function () {
   ok("D2 the search scores of " + bench.length + " questions (top ten, to the ninth decimal) are those of the same source with AI_SUPPLY_DAYS cut out", !!MOD && !sBad.length, [!!MOD, sBad.slice(0, 5)]);
   ok("D3 the sure passages of the same questions are 1.24.61's", !pBad.length, pBad.slice(0, 5));
 
+    // (1.24.69) the card's own ANSWER line (AI_ANSWER_SHOWN) is meant, and held by tests/answer_shown.js: compared here without it
+      if (L.aiAnswerShown) L.aiPrompt.assist = L.aiAnswerShown.plain;
+      if (LD.aiAnswerShown) LD.aiPrompt.assist = LD.aiAnswerShown.plain;
   // ---- E. the prompts
   function prompt(Lx, q, mode) { try { Lx.aiPrompt.setMode(mode); var c = Lx.assist.match(q); return Lx.assist.buildPrompt(q, c); } catch (e) { return "THROW " + e.message; } }
   function h(s) { return crypto.createHash("md5").update(s).digest("hex"); }

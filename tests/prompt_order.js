@@ -25,6 +25,8 @@ w.HTMLElement.prototype.scrollIntoView = function () {}; w.scrollTo = function (
 w.eval(js);
 setTimeout(function () {
   var L = w.Lantern, A = L.assist;
+    // (1.24.69) the card's own ANSWER line (AI_ANSWER_SHOWN) is meant, and held by tests/answer_shown.js: compared here without it
+    if (L.aiAnswerShown) L.aiPrompt.assist = L.aiAnswerShown.plain;
   function items(set) { return L.aiBench.questions(set).filter(function (it) { return !/^(make|chat|reason|alone)$/.test(it.cat); }); }
   function fnEnd(p) { var f = p.indexOf("\nFUNCTIONS\n"); return f < 0 ? -1 : p.indexOf("\n\n", f + 1); }
   function tail(p) { return p.slice(p.indexOf("\nQUESTION: ")); }

@@ -1,0 +1,179 @@
+/**
+ * @module MADE_TILE_READ
+ * @source Lantern_Office_Suite_base
+ * @tokens ~113
+ * @scope leaf
+ * @parent none
+ * @children none
+ * @depends CORE
+ * @hooks none
+ * @exports NONE
+ * @extracted 2026-12-28
+ */
+
+// MODULE: MADE_TILE_READ - START
+// Depends: CORE
+// Exports: NONE
+// Boundary: Lantern.madeTile.read(text, opts), write(title, html), check(html, opts), line(html, n), MAX: a made tile read out of a text as written, and what is surely wrong with it before it runs; mends nothing, runs nothing, no screen.
+(function () {
+var M = Lantern.madeTile = Lantern.madeTile || {};
+M.MAX = 60000;
+var HEAD = /^[ \t*#=]*MAKE[ \t]+(?:(?:LANTERN|MINI)[ \t-]+)?(?:TILE|APP)[ \t*]*:(.*)$/im;
+var NEXT = /^[ \t*#=]*MAKE[ \t]+[A-Z][A-Z \t-]{0,30}(?:\([^\x29]*\))?[ \t*]*:/;
+var HOLDER = "<the whole page: html with its style and script inside>";
+var OUT = /^\s*(?:https?:|ftp:|wss?:|\/\/)/i, STR = /\x22[^\x22\\\n]*(?:\\[^][^\x22\\\n]*)*\x22|\x27[^\x27\\\n]*(?:\\[^][^\x27\\\n]*)*\x27/.source;
+var LOADS = { src: "img source script iframe frame embed audio video track input", srcset: "img source", poster: "video", data: "object", href: "link image use" };
+
+// a MAKE line in a pre, a script ... closed further on is the page's own
+function within(before, after) {
+  return ["pre", "script", "style", "textarea"].some(function (n) {
+    return before.lastIndexOf("<" + n) > before.lastIndexOf("</" + n) && after.indexOf("</" + n) >= 0;
+  });
+}
+function clean(s) { return s.replace(/<\/?[a-z][^>]*>/gi, "").replace(/\*/g, "").replace(/\s+/g, " ").trim().slice(0, 60).trim(); }
+M.read = function (text, opts) {
+  var t = String(text || "").replace(/\r\n/g, "\n"), m = HEAD.exec(t), title = "", body = t, closed = false, end = -1, fenced, lines, i, k;
+  if (!m && !(opts && opts.bare && /^\s*</.test(t))) return null;
+  if (m) {
+    title = m[1];
+    body = t.slice(m.index + m[0].length + 1);
+    i = title.search(/<(?:!doctype|html)\b/i);   // the page begins on the header's own line
+    if (i >= 0) { body = title.slice(i) + "\n" + body; title = title.slice(0, i); }
+    fenced = (t.slice(0, m.index).match(/^[ \t]*\x60{3}/gm) || []).length % 2;
+    lines = body.split("\n");
+    for (i = 0; i < lines.length; i++) {
+      if (/^[ \t*]*END[.* \t]*$/.test(lines[i])) end = i;
+      else if ((NEXT.test(lines[i]) || HEAD.test(lines[i])) && !within(lines.slice(0, i).join("\n"), lines.slice(i).join("\n"))) lines = lines.slice(0, i);
+    }
+    if (end >= 0) { closed = true; lines = lines.slice(0, end); }
+    for (i = 0; i < lines.length && !lines[i].trim(); i++);
+    if (/^[ \t]*\x60{3}[\w-]*[ \t]*$/.test(lines[i] || "")) { lines = lines.slice(i + 1); fenced = 1; }
+    if (fenced) {   // it closes at the first fence with no closing tag after it
+      for (k = lines.length - 1, i = -1; k >= 0 && !/<\/[a-z]/i.test(lines[k]); k--) if (/^[ \t]*\x60{3}[ \t]*$/.test(lines[k])) i = k;
+      if (i >= 0) { closed = true; lines = lines.slice(0, i); }
+    }
+    body = lines.filter(function (s) { return s.trim() !== HOLDER; }).join("\n");
+    if (!closed) {
+      i = body.toLowerCase().lastIndexOf("</html>");
+      body = i >= 0 ? body.slice(0, i + 7) : body.replace(/\s+$/, "");
+    }
+  }
+  title = clean(title) || clean((/<title[^>]*>([^<]*)/i.exec(body) || ["", ""])[1]) || "Untitled tile";
+  return { title: title, html: body, closed: closed || /<\/html>\s*$/i.test(body) };
+};
+M.write = function (title, html) { return "MAKE TILE: " + clean(String(title || "")) + "\n" + html + "\nEND"; };
+M.line = function (html, n) { return (String(html).split("\n")[n - 1] || "").trim().slice(0, 160); };
+
+function blank(s) { return s.replace(/[^\n]/g, " "); }
+// a script with comments, strings, templates and regex literals blanked, same length; null when lost
+function bare(s) {
+  var TOK = new RegExp("//[^\\n]*|/\\*[^]*?\\*/|" + STR + "|[\\w$\\u0080-\\uffff]+|\\s+|\\+\\+|--|[^]", "g");
+  var RE = /^\/(?:[^\\\/\[\n]|\\[^\n]|\[(?:[^\]\\\n]|\\[^\n])*\])+\/\w*/;
+  var WORDS = /^(?:if|return|typeof|case|in|of|delete|void|throw|new|else|do|instanceof|yield|await)$/;
+  var out = "", last = "", parens = [], tpl = [], depth = 0, m, t, c, V = /[\w$\x29\x5d\u0080-\uffff]$|^(?:\+\+|--)$/;
+  function template(i) {   // to its end, or to a ${ whose code is read as code
+    for (var j = i; j < s.length; j++) {
+      c = s.charAt(j);
+      if (c === "\\") j++;
+      else if (c === "`" || (c === "$" && s[j + 1] === "{")) {
+        if (c === "$") { tpl.push(depth); j++; }
+        last = c === "$" ? "" : "x";
+        out += blank(s.slice(i, j + 1));
+        return (TOK.lastIndex = j + 1);
+      }
+    }
+  }
+  if (s.indexOf("<!" + "--") >= 0) return null;
+  while ((m = TOK.exec(s))) {
+    t = m[0]; c = t.charAt(0);
+    if (/^(?:\s|\/[*\/])/.test(t)) { out += blank(t); continue; }
+    if (/[\x22\x27]/.test(c)) {
+      if (!t[1]) return null;
+      out += c + blank(t.slice(1)); last = "x"; continue;
+    }
+    if (c === "`" || (c === "}" && tpl[tpl.length - 1] === depth)) {
+      if (c === "}") { tpl.pop(); c = " "; }
+      out += c;
+      if (!template(m.index + 1)) return null;
+      continue;
+    }
+    if (c === "/") {
+      if (last === "}" || s[m.index + 1] === "*") return null;
+      if (WORDS.test(last) || !V.test(last)) {
+        t = (RE.exec(s.substr(m.index, 2000)) || [""])[0];
+        if (!t) return null;
+        out += blank(t); TOK.lastIndex = m.index + t.length; last = "x"; continue;
+      }
+    }
+    if (c === "{") depth++;
+    if (c === "}" && --depth < 0) return null;
+    if (c === "(") parens.push(/^(?:if|while|for|with)$/.test(last));
+    out += t;
+    last = c === ")" && parens.pop() ? "if" : t;
+  }
+  return depth || tpl.length ? null : out;
+}
+
+M.check = function (html, opts) {
+  var h = String(html || ""), out = [], seen = {}, i = 0, m, tag, a, where, n, v, end;
+  var ATTR = /^[\s\/]*(?:>|([^\s\/>][^\s\/>=]*)(?:\s*=\s*(?:\x22([^\x22]*)\x22|\x27([^\x27]*)\x27|([^\s>\x22\x27][^\s>]*)))?)/;
+  function add(kind, line, said, todo) {
+    if (!seen[kind + line]) seen[kind + line] = out.push({ kind: kind, line: line, said: said, "do": todo });
+  }
+  function lineAt(pos) { return h.slice(0, pos).split("\n").length; }
+  function outside(pos) { add("outside", lineAt(pos), "This line loads from an address: there is no internet here.", "Take this line out and write what it brings into the page itself."); }
+  function style(s, from) {
+    var CSS = new RegExp("/\\*[^]*?(?:\\*/|$)|@namespace[^;]*|(?:url\\(\\s*|@import\\s+(?=[\\x22\\x27]))(" + STR + "|[^\\s\\x22\\x27)][^)]*)|" + STR, "gi"), m;
+    while ((m = CSS.exec(s))) if (OUT.test((m[1] || "").replace(/^[\x22\x27]/, ""))) outside(from + m.index);
+  }
+  function script(s, from) {
+    var code = bare(s), m, i, d;
+    var IMP = /(?:^|[^.\w$])(?:import(?:\s*\x28\s*|\s+[\w$*{},\s]{0,400}?\bfrom\s*|\s*)|importScripts\s*\x28\s*)[\x22\x27\x60]/g;
+    var LOOP = /(^|[^.\w$])(?:while\s*\(\s*(?:true|1)\s*\)|for\s*\(\s*;\s*;\s*\))\s*\x7b/g;
+    if (code === null) return;
+    while ((m = IMP.exec(code))) if (OUT.test(s.substr(IMP.lastIndex, 12))) outside(from + IMP.lastIndex);
+    while ((m = LOOP.exec(code))) {
+      for (i = LOOP.lastIndex, d = 1; d; i++) d += { "{": 1, "}": -1 }[code.charAt(i)] || 0;
+      // "continue name" is a way out too
+      if (!/\b(?:break|return|throw|await|yield)\b|\bcontinue[ \t]+[\w$]/.test(code.slice(LOOP.lastIndex, i)))
+        add("loop", lineAt(from + m.index + m[1].length), "This loop never ends.", "Use setInterval(function () { ... }, 50) in place of the loop.");
+    }
+  }
+  if (!h.trim()) add("empty", 0, "There is no page in it.", "Write the whole page between MAKE TILE: and END.");
+  if (opts && opts.closed === false) add("cut", lineAt(h.length), "The tile stops before its end.", "Write the whole tile again, shorter: at most 90 lines, and end with END.");
+  if (h.length > M.MAX) add("big", 0, "It is " + h.length + " characters long.", "Write it shorter: at most 60,000 characters. Leave pictures out.");
+  else while ((i = h.indexOf("<", i)) >= 0) {
+    if (/^<[!?\/]/.test(h.substr(i, 2))) {
+      i = h.substr(i, 4) === "<!" + "--" ? h.indexOf("--" + ">", i + 4) : h.indexOf(">", i);
+      if (i < 0) break; else continue;
+    }
+    i++;
+    m = /^[a-z][^\s\/>]*/i.exec(h.substr(i, 40));
+    if (!m) continue;
+    tag = m[0].toLowerCase(); a = {}; where = {}; i += m[0].length;
+    while ((m = ATTR.exec(h.slice(i))) && m[1]) {
+      n = m[1].toLowerCase(); end = i + m[0].indexOf(m[1]); i += m[0].length;
+      // = with no whole value after it: lost
+      if (m[0].slice(-m[1].length) === m[1] && /^\s*=/.test(h.substr(i, 40))) return out;
+      if (!(n in a)) { a[n] = m[2] || m[3] || m[4] || ""; where[n] = end; }
+    }
+    if (!m) return out;
+    i += m[0].length;
+    for (n in a) {
+      v = n.replace("xlink:", "");
+      if ((" " + LOADS[v] + " ").indexOf(" " + tag + " ") >= 0 && (v === "srcset" ? a[n].split(/\s+/) : [a[n]]).some(function (u) { return OUT.test(u); }) &&
+        (tag !== "link" || /\b(?:stylesheet|(?:module)?preload|prefetch)\b/i.test(a.rel)) && (tag !== "input" || /^image$/i.test(a.type))) outside(where[n]);
+    }
+    if (a.style) style(a.style.replace(/&quot;|&#39;/g, " "), where.style);
+    if (!/^(?:script|style|textarea|title|noscript|iframe|template|xmp)$/.test(tag)) continue;
+    n = h.slice(i).search(new RegExp("</" + tag + "[\\s/>]", "i"));
+    if (n < 0) break;
+    v = h.substr(i, n);
+    if (tag === "style") style(v, i);
+    if (tag === "script" && !("src" in a) && /^\s*(?:|module|(?:text|application)\/(?:x-)?(?:java|ecma)script)\s*$/i.test(a.type || "")) script(v, i);
+    i += n;
+  }
+  return out;
+};
+})();
+// MODULE: MADE_TILE_READ - END

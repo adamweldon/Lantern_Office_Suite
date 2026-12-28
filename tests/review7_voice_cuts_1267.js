@@ -36,7 +36,7 @@ function engine(row) {
   return { handed: R.tape.join(" | "), told: told };
 }
 // ---- the modules of the voice, PDF and Video
-var MODS = K.res.concat(["PDF_PARSE", "PDF_PAGES", "PDF_TEXT", "PDF_VIEW", "TEXT_READER_DOCS", "VOICE", "VOICE_NOTE", "VOICE_STANDIN", "LITERACY_DATA", "COMPOSE_TEXT", "COMPOSE_DOM", "WRITER_SPEAK_TOLD", "WRITER_SPEAK", "VIDEO_TIME", "VIDEO_CAPTIONS", "VOICE_VIDEO"]);
+var MODS = K.res.concat(["PDF_PARSE", "PDF_PAGES", "PDF_TEXT", "PDF_TOLD", "PDF_VIEW", "TEXT_READER_DOCS", "VOICE", "VOICE_NOTE", "VOICE_STANDIN", "LITERACY_DATA", "COMPOSE_TEXT", "COMPOSE_DOM", "WRITER_SPEAK_TOLD", "WRITER_SPEAK", "VIDEO_TIME", "VIDEO_CAPTIONS", "VOICE_VIDEO"]);
 var THEN = "window.Lantern.textReader={image:{},read:function(){return Promise.resolve({text:'FROM THE PICTURE',conf:0.9,unsure:0});}};window.Lantern.apps={};window.Lantern.register=function(i,a){window.Lantern.apps[i]=a;};window.Lantern.pdf={pageDraw:function(){return Promise.resolve(document.createElement('canvas'));}};" +
   "Lantern.video={panels:{captions:function(){var d=document.createElement('div');d.appendChild(document.createElement('p'));return {el:d};}},cmd:{addMedia:function(){Lantern.video.added=1;}},app:{exec:function(){Lantern.video.added=1;},importFiles:function(){Lantern.video.added=1;return Promise.resolve();},status:function(m){this.msg=m;},seq:{a:[],v:[],cap:[]},p:{media:{}}}};";
 function open(o) {

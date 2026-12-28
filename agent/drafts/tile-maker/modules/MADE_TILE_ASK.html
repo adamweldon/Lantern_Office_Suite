@@ -1,0 +1,76 @@
+/**
+ * @module MADE_TILE_ASK
+ * @source Lantern_Office_Suite_base
+ * @tokens ~109
+ * @scope leaf
+ * @parent none
+ * @children none
+ * @depends AI_ENGINE, MADE_TILE_READ, MADE_TILE_FRAME, AI_MADE_TILE, MADE_TILE_CHAT
+ * @hooks none
+ * @exports NONE
+ * @extracted 2026-12-28
+ */
+
+// MODULE: MADE_TILE_ASK - START
+// Depends: AI_ENGINE, MADE_TILE_READ, MADE_TILE_FRAME, AI_MADE_TILE, MADE_TILE_CHAT
+// Exports: NONE
+// Boundary: Lantern.madeTile.ask({words, title, html}, opts): the Tile Maker's way to the AI: make or change a tile, one correction; never throws, no screen.
+// Adds to Lantern.madeTile: ask({words, title, html}, {signal, status(text)}) -> a promise of
+// {ok, title, html, report, tries, why}. ok says that there is a tile; report says how it ran.
+(function () {
+  var L = window.Lantern;
+  if (!L) return;
+  var M = L.madeTile = L.madeTile || {};
+  function system(what) {
+    var out = ["LANTERN TILE MAKER", "You write one small page, a tile, for the person. Reply with ONLY this block:"].concat(M.PROMPT || []);
+    if (what.html && M.write) out.push("", "The tile as it is now. Write all of it again with the change made:", M.write(what.title || "Untitled tile", String(what.html)));
+    return out.join("\n");
+  }
+  M.ask = function (what, opts) {
+    var words, msgs, tries = 0, kept = null;
+    what = what || {}; opts = opts || {};
+    words = String(what.words || "").replace(/^\s+|\s+$/g, "");
+    function no(why) { return { ok: false, title: "", html: "", report: null, tries: tries, why: why }; }
+    function yes(t) { M.last = { title: t.title, html: t.html }; return { ok: true, title: t.title, html: t.html, report: t.report, tries: tries, why: "" }; }
+    function say(s) { if (typeof opts.status === "function") { try { opts.status(s); } catch (e) { /* only words */ } } }
+    function round() {
+      var o = { temperature: 0, max_tokens: 3000, question: words };
+      if (opts.signal) o.signal = opts.signal;
+      tries++; M.raw = null;
+      say(tries === 1 ? "The AI is writing the tile\u2026" : "The AI is correcting the tile\u2026");
+      return Promise.resolve(L.aiRoute(msgs, o)).then(function (reply) {
+        // the page as the model wrote it, before the readers of other replies touched its lines (AI_MADE_TILE keeps it)
+        var text = String(typeof M.raw === "string" ? M.raw : reply || ""), ai = L.ai || {}, t;
+        M.raw = null;
+        if (ai.lastGuard) return no(text);   // a safety rule answered in the model's place: its words, as they are
+        t = M.read(text);
+        if (!t) {
+          if (tries < 2) {
+            msgs.push({ role: "assistant", content: text.slice(0, 500) }, { role: "user", content: "Lantern found no MAKE TILE block in your reply, so nothing was made. Do not explain. Reply with ONLY the whole tile, written like this:\n" + M.PROMPT.slice(0, 3).join("\n") });
+            return round();
+          }
+          return kept ? yes(kept) : no("The AI wrote no tile. Say in other words what the tile should do, and ask again.");
+        }
+        t.closed = M.whole ? M.whole(t, ai.lastFinish) : t.closed;
+        say("Trying the tile in a closed frame\u2026");
+        return (M.tried ? M.tried(t) : Promise.resolve(null)).then(function (r) {
+          t.report = r;
+          if (!r || r.ok || r.cannot || r.state === "stopped" || tries > 1 || !M.fix) return yes(t);
+          kept = t;
+          msgs.push({ role: "assistant", content: text.slice(0, 500) }, { role: "user", content: M.fix(t.title, t.html, r.problems || []) });
+          return round();
+        });
+      });
+    }
+    if (!words) return Promise.resolve(no("Say first what the tile should do."));
+    if (!M.PROMPT || !M.read) return Promise.resolve(no("A part of the Tile Maker is missing from this copy of Lantern."));
+    if (typeof L.aiRoute !== "function") return Promise.resolve(no("There is no AI here. A tile can still be written by hand and tried."));
+    msgs = [{ role: "system", content: system(what) }, { role: "user", content: words }];
+    function failed(e) {
+      if (kept) return yes(kept);
+      return no("The AI did not answer: " + String((e && e.message) || e || "no reason given").slice(0, 200));
+    }
+    try { return round().then(null, failed); } catch (e) { return Promise.resolve(failed(e)); }
+  };
+})();
+// MODULE: MADE_TILE_ASK - END

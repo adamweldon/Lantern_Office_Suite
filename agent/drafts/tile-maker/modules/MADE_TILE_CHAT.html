@@ -1,0 +1,150 @@
+/**
+ * @module MADE_TILE_CHAT
+ * @source Lantern_Office_Suite_base
+ * @tokens ~107
+ * @scope leaf
+ * @parent none
+ * @children none
+ * @depends MADE_TILE_READ, MADE_TILE_FRAME, AI_MADE_TILE
+ * @hooks none
+ * @exports NONE
+ * @extracted 2026-12-28
+ */
+
+// MODULE: MADE_TILE_CHAT - START
+// Depends: MADE_TILE_READ, MADE_TILE_FRAME, AI_MADE_TILE
+// Exports: NONE
+// Boundary: Lantern.madeTile.fix(title, html, problems, again), card(tile, report): Chat tries the tile set aside (Lantern.chatCommands), sends it back once, shows the card.
+// Adds to Lantern.madeTile: fix(title, html, problems, again), tried(tile) -> a promise of the report, card(tile, report).
+// The one try after a reply runs off the screen; the card runs nothing until the person taps Try it.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.el) return;
+  var M = L.madeTile = L.madeTile || {}, el = L.el;
+  var LABEL = "A made tile, not part of Lantern. It runs in a closed frame. Do not type a password into it.";
+  var UNRUN = { empty: 1, big: 1, loop: 1 };   // never run, not on a tap either
+  function oneLine(s, n) { return String(s == null ? "" : s).replace(/\s+/g, " ").replace(/^ | $/g, "").slice(0, n || 300); }
+  function lineOf(html, n) { return n > 0 && M.line ? M.line(html, n) : ""; }
+
+  function problems(r) {
+    var ps = (r.problems || []).slice();
+    if (!ps.length && !r.ok) (r.tests || []).forEach(function (t) { if (!t.ok) ps.push({ kind: "test", said: "its own test failed: " + t.name }); });
+    if (!ps.length && !r.ok) ps.push({ kind: "silent", said: "it did not run as it should" });
+    return ps.slice(0, 8);
+  }
+  function saidOf(ps) { return ps.map(function (p) { return oneLine(p.said, 160); }).join("; "); }
+  // each problem: the line as written, what was seen (quoted: it may be the tile's own words), last what to write
+  function told(ps, html) {
+    var out = [];
+    ps.forEach(function (p, i) {
+      var whole = p.kind === "cut" || p.kind === "empty" || p.kind === "big", at = whole ? "" : lineOf(html, p.line), said = oneLine(p.said);
+      out.push((i + 1) + ". " + (at ? "Line " + p.line + " is: " + at : "Seen: \x22" + said + "\x22"));
+      if (at && said) out.push("   Seen: \x22" + said + "\x22");
+      if (p["do"]) out.push("   " + p["do"]);
+    });
+    return out;
+  }
+  // of a long tile, eight lines each side of every problem
+  function around(html, ps) {
+    var out = [];
+    html.split("\n").forEach(function (l, i) {
+      if (ps.some(function (p) { return p.line > 0 && Math.abs(p.line - i - 1) <= 8; })) out.push(l.slice(0, 600));
+      else if (out[out.length - 1] !== "...") out.push("...");
+    });
+    return (out.length > 1 ? out.join("\n") : html).slice(0, 6000);
+  }
+  // fix: what goes back, once, ending on the block's first line. again (wrong twice): only words are asked
+  M.fix = function (title, html, ps, again) {
+    ps = ps || []; html = String(html || "");
+    var long = html.length > 6000;
+    if (again) return ["Lantern checked your tile again and it still goes wrong:"].concat(told(ps, html),
+      ["The person sees the tile with this said under it. Reply with one or two plain sentences on what does not work. Write no block."]).join("\n");
+    return ["Lantern checked your MAKE TILE block and found " + (ps.length === 1 ? "one thing" : ps.length + " things") + " to fix:"].concat(told(ps, html),
+      [long ? "Your tile there:" : "Your tile as you wrote it:", long ? around(html, ps) : html,
+        "Reply with ONLY the whole tile again, corrected, then END. Its first line is:", "MAKE TILE: " + oneLine(title, 60)]).join("\n");
+  };
+
+  // tried(tile): checked, and run once off the screen when nothing is surely wrong; unrun: it was not
+  M.tried = function (t) {
+    var ps = [];
+    function bad(list, more) { var r = { state: "failed", ok: false, problems: list, tests: [], more: false }, k; for (k in more) r[k] = more[k]; return r; }
+    try {
+      ps = M.check ? M.check(t.html, { closed: t.closed }) : [];
+      if (ps.length) return Promise.resolve(bad(ps, { unrun: true }));
+      if (!M.trial || !M.can || !M.can()) return Promise.resolve(bad([], { state: "stopped", unrun: true, cannot: true }));
+      return Promise.resolve(M.trial(t.html, { title: t.title })).then(function (r) { return r || bad([]); }, function () { return bad([]); });
+    } catch (e) { return Promise.resolve(bad([])); }
+  };
+
+  function sayReport(r) {
+    var ps, s = "";
+    if (!r) return "It has not been run yet.";
+    if (r.cannot) return "It was not run: this browser has no closed frame for it.";
+    ps = problems(r);
+    if (!r.unrun) { try { s = M.say ? M.say(r) : ""; } catch (e) { s = ""; } }
+    return s || (r.unrun ? "Lantern did not run it. " : r.ok ? "It ran." : "It did not run as it should. ") + saidOf(r.ok ? [] : ps);
+  }
+  M.card = function (t, report) {
+    var going = null, host = el("div", { style: "margin:6px 0" }), out = el("p", { "class": report && !report.ok ? "danger" : "muted", "aria-live": "polite", text: sayReport(report) });
+    var can = false, ps = [], row = [], stop, go;
+    try { can = !!(M.run && M.can && M.can()); ps = M.check ? M.check(t.html, {}) : []; } catch (e) { can = false; }
+    if (ps.some(function (p) { return UNRUN[p.kind]; })) can = false;
+    function show(r) { out.textContent = sayReport(r); out.className = r && !r.ok ? "danger" : "muted"; }
+    function halt() {
+      var g = going;
+      going = null; stop.disabled = true; go.disabled = false;
+      if (g && g.stop) { try { g.stop(); } catch (e) { /* already gone */ } }
+      host.textContent = "";
+    }
+    go = el("button", { "class": "primary", text: "Try it", onclick: function () {
+      if (going) halt();
+      go.disabled = true; stop.disabled = false; out.className = "muted"; out.textContent = "Running\u2026";
+      try { going = M.run(host, t.html, { title: t.title, onChange: function (r) { if (!r) return; show(r); if (r.state === "stopped" && going) halt(); } }); }
+      catch (e) { halt(); out.textContent = "It could not be started."; return; }
+      var mine = going;
+      if (mine && mine.done && mine.done.then) mine.done.then(function (r) { if (r && going === mine) show(r); }, function () { });
+    } });
+    stop = el("button", { text: "Stop", onclick: function () { halt(); out.className = "muted"; out.textContent = "Stopped."; } });
+    stop.disabled = true;
+    if (can) row = [go, stop];
+    if (M.open) row.push(el("button", { text: "Open in the Tile Maker", onclick: function () { halt(); M.open({ title: t.title, html: t.html }); } }));
+    return el("div", { "class": "mt-card", style: "margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff" },
+      [el("b", { text: t.title }), el("p", { "class": "muted", text: LABEL }), host, out, el("div", { "class": "row", style: "flex-wrap:wrap" }, row)]);
+  };
+
+  function seen(r) {
+    var ts = r.tests || [], n = ts.filter(function (t) { return t.ok; }).length;
+    return "it started and drew something" + (ts.length ? ", and " + n + " of " + ts.length + " of its own tests passed" : "");
+  }
+  // was this question's tile sent back already?
+  function sentBack(msgs) {
+    var from = msgs && typeof msgs.turnStart === "number" ? msgs.turnStart : 0;
+    return (msgs || []).slice(from).some(function (m) { return m && m.role === "user" && /^Lantern checked your MAKE TILE block/.test(typeof m.content === "string" ? m.content : ""); });
+  }
+  // the line AI_MADE_TILE put in the block's place
+  (L.chatCommands = L.chatCommands || []).push({ id: "maketile", verb: "MAKE TILE",
+    test: function (reply) { var m = /^[ \t*]*MAKE TILE #(\d+)\b/im.exec(String(reply || "")); return m ? m[1] : null; },
+    run: function (arg, q, ctx) {
+      var t = (M.held || {})[arg], again = sentBack(ctx && ctx.msgs);
+      // a number with no new block behind it
+      if (!t || !t.fresh) return Promise.resolve(M.asks && M.asks(q) ? {
+        note: "The AI wrote only a tile\u2019s number; Lantern asked for the tile\u2026",
+        prompt: ["Lantern found no MAKE TILE block in your reply, only a number, so nothing was made. Reply with ONLY the whole tile, written like this:"].concat((M.PROMPT || []).slice(0, 3)).join("\n") } : {
+        note: "The AI wrote a tile\u2019s number, and no tile was asked for\u2026", prompt: "No tile is asked for. Answer the QUESTION now.\n\nQUESTION: " + q });
+      t.fresh = false;
+      if (ctx && ctx.status) ctx.status("trying the tile in a closed frame\u2026");
+      return M.tried(t).then(function (r) {
+        var ps = problems(r), done = r.ok || r.cannot || r.state === "stopped";
+        if (!done && !again) return { prompt: M.fix(t.title, t.html, ps), note: (r.unrun ? "Lantern checked the tile: " : "Lantern tried the tile in a closed frame: ") +
+          saidOf(ps) + ". Asking the AI again\u2026" };
+        M.last = { title: t.title, html: t.html };
+        return { view: function () { return M.card(t, r); },
+          note: r.ok ? "Lantern ran the tile in a closed frame. It has not checked that what it says is right." : r.unrun ? "Lantern did not run the tile." : "The tile still does not run as it should.",
+          prompt: r.ok ? "Lantern ran your tile in a closed frame: " + seen(r) + ". Lantern has not checked whether what it says is right. The person sees it now. " +
+            "Reply with one or two plain sentences on what it does and how to use it. Write no block." :
+            done ? "Lantern checked your tile and could not run it to the end here. The person has it and can try it. Reply with one or two plain sentences on what it is meant to do. Write no block." :
+            M.fix(t.title, t.html, ps, true) };
+      });
+    } });
+})();
+// MODULE: MADE_TILE_CHAT - END

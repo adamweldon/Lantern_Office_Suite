@@ -1,0 +1,188 @@
+/**
+ * @module MADE_TILE_PAGE
+ * @source Lantern_Office_Suite_base
+ * @tokens ~101
+ * @scope leaf
+ * @parent none
+ * @children none
+ * @depends CORE
+ * @hooks none
+ * @exports NONE
+ * @extracted 2026-12-28
+ */
+
+// MODULE: MADE_TILE_PAGE - START
+// Depends: CORE
+// Exports: NONE
+// Boundary: Lantern.madeTile.page(html, run), shell(html, run), CSP: the text of the two pages of the closed frame and the reporter in the inner one; makes text only, puts nothing on the page.
+(function () {
+  "use strict";
+  var L = window.Lantern, M;
+  if (!L) return;
+  M = L.madeTile = L.madeTile || {};
+  M.CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
+  // For the tile's page only: html a script writes passes the reporter's rule (inert). No policy stops these: a frame in the
+  // tile has its own RTCPeerConnection; <link rel=preconnect> looks up any name. NOT HELD: so does location = (Chrome 159).
+  var TYPES = "require-trusted-types-for 'script'; trusted-types default";
+
+  // Runs in the tile's page, before the tile, on one line: no comments, every ; written. The frame has no forms: a form's
+  // own submit handler is called here (sent).
+  function reporter(run) {
+    var W = window, D = document, up = W.parent, send = up.postMessage.bind(up), later = W.setTimeout, told = 0;
+    var call = Function.prototype.call, exec = call.bind(RegExp.prototype.exec), cut = call.bind(String.prototype.slice);
+    var P = W.Document.prototype, R = W.CustomElementRegistry;
+    function same(s) { return s; }
+    function has(re, s) { return exec(re, s) !== null; }
+    function tell(t, text, line, n) {
+      if (t === "error" || t === "refused") { if (told > 30) return; if (++told > 30) t = "more"; }
+      send({ lantern: "made-tile", run: run, t: t, text: cut(String(text || ""), 0, 300), line: line || 0, n: n || 0 }, "*");
+    }
+    function at(e) {
+      var re = /srcdoc:(\d+):\d+/g, s = "" + (e || new Error()).stack, m;
+      while ((m = exec(re, s))) if (+m[1] > 1) return +m[1];
+      return 0;
+    }
+    function put(o, k, f) { Object.defineProperty(o, k, { configurable: true, writable: true, value: f }); }
+    function off(o, k) { delete o[k]; if (k in o) put(o, k, undefined); }
+    function no(k, back) { put(W, k, function () { tell("refused", k, at()); return back; }); }
+    function inert(s) {
+      var re = /<([^\s<>\/]*:|)(iframe|link)(?=[\s\/>])/i, m, i;
+      while ((m = exec(re, s))) { i = m.index + 1 + m[1].length; s = cut(s, 0, i) + "i-" + cut(s, i); }
+      return s;
+    }
+    function name(k) {
+      var m = exec(/(^|:)(iframe|link)$/i, k = "" + k);
+      if (m) tell("refused", m[2], at());
+      return m ? "i-" + m[2] : k;
+    }
+
+    Object.getOwnPropertyNames(W).forEach(function (k) {
+      var o;
+      if (/RTCPeerConnection$|^(WebTransport|XSLTProcessor)$/.test(k)) return off(W, k);
+      if (!/^[A-Z]/.test(k) || typeof (o = W[k]) !== "function") return;
+      [o, o.prototype].forEach(function (x) {
+        if (x) Object.getOwnPropertyNames(x).forEach(function (n) { if (/HTML/.test(n) && !/^(inner|outer|get|insertAdjacent)HTML$|^createHTMLD/.test(n)) off(x, n); });
+      });
+    });
+    (function (make, makeNS, define) {
+      put(P, "createElement", function (k) { return make(this, name(k)); });
+      put(P, "createElementNS", function (ns, k) { return makeNS(this, ns, name(k)); });
+      if (R) put(R.prototype, "define", function (k, f) { define(this, k, f); });
+    })(call.bind(P.createElement), call.bind(P.createElementNS), R && call.bind(R.prototype.define));
+    if (W.trustedTypes) W.trustedTypes.createPolicy("default", {
+      createHTML: function (s, type, sink) {
+        sink = "" + sink;
+        if (!has(/srcdoc/i, sink) && !has(/<!entity/i, s) && !(has(/write/, sink) && has(/<([a-z][^<>]*)?$/i, s))) return inert(s);
+        tell("refused", "html for " + sink, at());
+        return "";
+      },
+      createScript: same, createScriptURL: same
+    });
+    else {
+      off(W.Element.prototype, "attachShadow");
+      new MutationObserver(function () {
+        var l = D.getElementsByTagName("iframe");
+        while (l.length) l[0].parentNode.removeChild(l[0]);
+      }).observe(D, { childList: true, subtree: true });
+    }
+
+    W.addEventListener("error", function (e) {
+      var x = e.target;
+      if (!x || x === W || !x.tagName) tell("error", ("" + e.message).replace(/^Uncaught /, ""), e.lineno);
+      else if (has(/^(data|blob):/i, x = "" + x.getAttribute("src"))) tell("refused", "this cannot be read: " + x);
+    }, true);
+    W.addEventListener("unhandledrejection", function (e) { tell("error", e.reason, at(e.reason || 1)); });
+    D.addEventListener("securitypolicyviolation", function (e) {
+      if (!has(/trusted-types/, e.effectiveDirective)) tell("refused", e.effectiveDirective + " " + e.blockedURI, e.lineNumber);
+    }, true);
+    console.error = function () { tell("error", [].join.call(arguments, " "), at()); };
+    no("alert"); no("confirm", false); no("prompt", null); no("print"); no("open", null);
+
+    function sent(form, by) {
+      var e = new Event("submit", { bubbles: true, cancelable: true });
+      put(e, "submitter", by);
+      if ((form.noValidate || by.formNoValidate || form.reportValidity()) && form.dispatchEvent(e)) tell("refused", "a form sent");
+    }
+    put(W.HTMLFormElement.prototype, "submit", function () { tell("refused", "a form sent", at()); });
+    W.addEventListener("click", function (e) {
+      var x = !e.defaultPrevented && e.target.closest && e.target.closest("a[href],button,input"), to;
+      if (!x) return;
+      to = x.getAttribute("href");
+      if (x.form && x.type === "submit") sent(x.form, x); else if (to === null) return;
+      e.preventDefault();
+      if (!to) return;
+      if (has(/^#/, to)) { if ((to = D.getElementById(cut(to, 1)))) to.scrollIntoView(); } else tell("refused", "link " + to);
+    });
+
+    function seen() {
+      var l = D.body.getElementsByTagName("*"), i, r, c;
+      if (has(/\S/, "" + D.body.innerText)) return 1;
+      for (i = 0; i < l.length; i++) {
+        r = l[i].getBoundingClientRect(); c = W.getComputedStyle(l[i]);
+        if (r.width > 0 && r.height > 0 && (has(/^(img|canvas|svg|video|input|button|select|textarea|meter|progress)$/i, l[i].tagName) ||
+          c.backgroundImage !== "none" || !has(/^(transparent|rgba\(0, 0, 0, 0\))$/, c.backgroundColor))) return 1;
+      }
+      return 0;
+    }
+    function tests() {
+      var l, i;
+      try {
+        l = W.tileTest();
+        if (!l || typeof l.length !== "number") throw "tileTest must return a list of [name, true or false]";
+        for (i = 0; i < l.length && i < 20; i++) tell("test", l[i][0], 0, +!!l[i][1]);
+      } catch (e) { tell("error", e, at(e || 1)); }
+    }
+    W.addEventListener("load", function () {
+      later(function () {
+        var l = D.querySelectorAll("i-frame,i-link"), i, to;
+        for (i = 0; i < l.length; i++) {
+          to = l[i].localName === "i-frame" ? "iframe" : "link " + l[i].getAttribute("href");
+          if (has(/^iframe|^link (\w+:)?[\/]{2}/, to)) tell("refused", to);
+        }
+        tell("drawn", "", 0, seen());
+        if (typeof W.tileTest === "function") tests();
+      }, 400);
+    });
+    W.setInterval(function () { tell("beat"); }, 1000);
+    tell("beat");
+  }
+
+  // Runs in the shell: the one place a message passes. It copies text and numbers only.
+  function pass(run) {
+    var f = document.querySelector("iframe"), n = 0, beat = 0, loads = 0;
+    function send(t, text, line, k) { window.parent.postMessage({ lantern: "made-tile", run: run, t: t, text: text, line: line, n: k }, "*"); }
+    window.addEventListener("message", function (e) {
+      var d = e.data, now = Date.now();
+      if (!f || e.source !== f.contentWindow || !d || d.lantern !== "made-tile" || d.run !== run || typeof d.t !== "string") return;
+      if (d.t === "beat" && now - beat > 500) { beat = now; send("beat", "", 0, 0); }
+      if (n > 60 || !/^(error|refused|say|drawn|test|more)$/.test(d.t)) return;
+      if (++n > 60) send("more", "", 0, 0);
+      else send(d.t, typeof d.text === "string" ? d.text.slice(0, 300) : "", +d.line || 0, +d.n || 0);
+    });
+    f.onload = function () {
+      if (++loads < 2) return;
+      f.parentNode.removeChild(f); f = null;
+      send("left", "", 0, 0);
+    };
+  }
+
+  function script(f, run) {
+    return "<" + "script>(" + f.toString().replace(/\s*\n\s*/g, " ") + ")(\"" + String(run).replace(/[^\w-]/g, "") + "\");<\u002Fscript>";
+  }
+  function top(more) {
+    return '<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="' + M.CSP + '">' + more +
+      '<meta http-equiv="x-dns-prefetch-control" content="off"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
+  }
+
+  M.page = function (html, run) {
+    // a frame or a link in the tile's html is made an element that does nothing
+    return top('<meta http-equiv="Content-Security-Policy" content="' + TYPES + '">') + script(reporter, run) +
+      String(html).replace(/<(iframe|link)(?=[\s\/>])/gi, "<i-$1");
+  };
+  M.shell = function (html, run) {
+    return top("") + "<style>html,body{margin:0;height:100%;overflow:hidden}iframe{border:0;display:block;width:100%;height:100%}</style>" +
+      '<iframe title="The made tile" sandbox="allow-scripts" allow="" referrerpolicy="no-referrer" srcdoc="' +
+      M.page(html, run).replace(/&/g, "&amp;").replace(/\x22/g, "&quot;") + '"></iframe>' + script(pass, run);
+  };
+})();
+// MODULE: MADE_TILE_PAGE - END
