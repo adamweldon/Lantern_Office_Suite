@@ -1,3 +1,5 @@
+**Brought into Lantern in 1.24.70 on 2026-12-28, changed by four rounds of orders: the modules here are last night's and are kept for the record only.**
+
 # The Tile Maker: built on 2026-12-27, held back
 
 This folder is DATA for a later job. **Nothing of it is in Lantern.** It was not put into the page, no reviewer tried it, and it

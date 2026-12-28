@@ -177,7 +177,8 @@ guide does. Make: the block kinds that open in it.
 | Typing | | G | | | | look: progress (a teacher's question) |
 | Math Drill | | G | | | | look: progress |
 | Backup | | G | | | | an action only a person starts |
-| Forge | | G | | | | (module proposals go through its gate already) |
+| Forge | | G | | `LOOK: forge`, `LOOK: forge <MODULE>` (what is kept there; a module's text, as data) | a whole `PROPOSE MODULE` block, through its gate; once the AI has been shown a text, staged only by a tap | (1.24.70; a chat command, not `aiDoors.add`) |
+| Tile Maker | | G | TILE | `LOOK: made tiles`, `LOOK: made tile <name>`; `TRY TILE: <name>` runs a kept one in the closed frame when the person asks for a test | (a whole new TILE block) | a real model's rows read; a line that changes a part and not the whole (1.24.70; chat commands, not `aiDoors.add`) |
 | AI | | G | | | | |
 | About | | G | | | | |
 

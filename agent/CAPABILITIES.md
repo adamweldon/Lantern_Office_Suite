@@ -19,11 +19,15 @@ chat "send me the capability list").
 One line each: the date, the version, the tile, what a person can do now, and
 how the AI reaches it ("by hand only" when it cannot yet).
 
+- 2026-12-28, 1.24.70, Tile Maker (new tile): make a small tile of your own, by asking the AI or by writing it; try it in a closed frame, with a warning; keep it by name with one version back; save it as a text file to send. The AI: MAKE TILE in Chat; `Lantern.madeTile` for a module. No real model has written one yet.
+- 2026-12-28, 1.24.70, Chat: the AI can see the tiles you have kept, explain one, change one, and run one again when you ask for a test. The AI: `LOOK: made tiles`, `LOOK: made tile <name>`, `TRY TILE: <name>`; a change is a MAKE TILE block.
+- 2026-12-28, 1.24.70, Chat and Forge: the AI can see what is kept in Forge and read a module of Lantern, and propose a change. Once it has been shown a text, its proposal is staged only by your tap, on a card that shows it. The AI: `LOOK: forge`, `LOOK: forge <MODULE>`; a change is a PROPOSE MODULE block.
+- 2026-12-28, 1.24.70, Forge: a warning, where you activate a module and on Chat's card, of what an active module can reach; and after Deactivate and Remove overlay the status line is true. The AI: by hand only.
+- 2026-12-28, 1.24.70, every made tile: it is stopped, and says so, when you click or type in Lantern outside it, so that it does not take your keys. The AI: by hand only.
 - 2026-12-27, PDF: Read aloud with a device's voice says first, once, that a page has letters Lantern cannot read, and then the page's words; by hand only (1.24.69)
 - 2026-12-27, Text Reader and Chat: a page is called exact only when it is, not when it has letters Lantern cannot read and not when you corrected it, and Chat's card says how many pages have such letters; by hand only (1.24.69)
 - 2026-12-27, Chat with a PDF: Lantern's own line about unread letters no longer crowds out the right page when the AI is given passages, and letters from the private planes are counted as letters Lantern cannot read; the AI gets the better passages by itself (1.24.69)
 - 2026-12-27, Chat and Assist (the small models): for a question one of Lantern's four grammars reads whole (a trip, how long a store lasts, what dozens cost, what electricity costs) the recipe card shows its own finished ANSWER line to copy; the AI reaches it by itself (1.24.69; no model has run on it yet)
-- NOT a capability: built and held back, not in Lantern: the Tile Maker (`agent/drafts/tile-maker/`; `agent/QUESTIONS.md`, 0u)
 - 2026-12-26, every lesson: press Notes to write your own note and a practice question with its answer, kept as you type and carried by a backup; by hand only, the AI owes its door (1.24.68)
 - 2026-12-26, every lesson: see what sources it lists, or read plainly that it has no list Lantern can show and that this does not mean it is wrong; by hand only (1.24.68)
 - 2026-12-26, Flashcards: Saved lessons lists the lessons you wrote about or kept, to find, open, or turn into a deck made from your own practice questions, and Flashcards says when the next card is due; by hand only (1.24.68)
@@ -153,6 +157,7 @@ against, and says so in the tile's sheet.
 | Backup, About, Charter, Deckplate, RF Bench | a backup tool; a drawing register; a Smith chart and RF calculator | never | |
 | Learn to Read, Learn Math, Physics, Chemistry, Biology, Sky, Earth, Weather, Clear Thinking, Connections | a school course of the same subject, by what it teaches at each level | never | |
 | Health, Food, Farming, Animals, Repair, Engineering, Community | the handbooks of the field (the coverage list of 2026-11-30) | Repair and Farming audited in 1.24.45 and 1.24.46 | the queue, "Tiles" |
+| Tile Maker | nothing commercial directly; the nearest are a browser's own "save as page" and small app makers (from memory, not read) | never (new in 1.24.70) | `agent/tiles/tile-maker.md` (what it does; no product read) |
 | Voice | a text-to-speech program; dictation | never (new in 1.24.67) | `agent/tiles/voice.md` (what it does; no product read) |
 
 ## Not feasible in a page
