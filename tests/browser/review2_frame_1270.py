@@ -14,7 +14,7 @@ from playwright.sync_api import Error as PWError  # noqa: E402
 WORDS = ("file", "ways", "good", "floods", "caret", "built", "control")
 ALL = [w for w in WORDS[1:6] if w in sys.argv] or list(WORDS[1:6])
 TEXT = source([a for a in sys.argv if a not in WORDS])
-_f = [p for p in (os.path.join(HERE, "review2_frame_1270_tiles.json"), os.path.join(HERE, "..", "fixtures", "review2_frame_1270_tiles.json")) if os.path.exists(p)][0]
+_f = [p for p in (os.path.join(HERE, "review2_frame_1270_tiles.json"), os.path.join(HERE, "..", "fixtures", "review2_1270_frame", "review2_frame_1270_tiles.json")) if os.path.exists(p)][0]
 T = json.load(open(_f, encoding="utf-8"))
 C, DIR, KNOWN, MENDED = Checks("REVIEW2 FRAME 1270"), tempfile.mkdtemp(prefix="review2_frame_"), [], []
 WRONG = {"hash_pages": "C", "css_target_tabs": "C", "form_enter_no_button": "D", "form_request_submit": "D", "web_component": "E", "html_lesson": "F", "stop_propagation_button": "G"}

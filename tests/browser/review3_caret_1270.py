@@ -9,7 +9,7 @@
 import http.server, json, os, sys, threading
 from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
-PAGE = next((a for a in sys.argv[1:] + [os.path.join(HERE, "..", "u3", "Lantern_candidate.html"), os.path.join(HERE, "..", "..", "src", "lantern.inner.html"), os.path.join(HERE, "..", "src", "lantern.inner.html")] if os.path.exists(a)))
+PAGE = next((a for a in sys.argv[1:] + [os.path.join(HERE, "..", "..", "src", "lantern.inner.html")] if os.path.exists(a)))
 LOG = "function k(e){top.postMessage({r3:e.type==='keydown'?e.key:e.type+':'+(e.data||(e.clipboardData&&e.clipboardData.getData('text'))||'')},'*');}['keydown','beforeinput','paste','compositionupdate'].forEach(function(n){addEventListener(n,k,true);});"
 IN = "<input id=i style='position:fixed;left:0;top:0;width:100%;height:100%;opacity:.01'>"
 F = "function f(){window.focus();document.getElementById('i').focus();}"
