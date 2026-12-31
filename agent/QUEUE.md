@@ -32,6 +32,7 @@ in it now means a kind of order.
 - **(5) Full: a split before any change:** ENGINEERING 9,951, MADE_TILE_GUARD 9,225; with the nine of 1.24.70's (2).
 - **(6) What 1.24.70 still owes, in its own block below.**
 - The Lantern Starter's logs of 1.24.68 to 1.24.70 are read: it failed on 1.24.68 (Windows, a connection closed by the other side) and on 1.24.69 (macOS, cancelled, no log to be had), and passed on 1.24.70.
+- **The whole test on the scheduled run's machine: five starts for one pass** (`agent/reports/2026-12-30-1.24.71.md`, "What was run"). Three checks that measure time failed once each with nothing wrong in the page (50 ms an input; the runner's default 300 s; a drawing time against 1.24.39's plus 20%); each now measures again or has its own time. More such checks are surely there: a check of time should measure twice before it fails. A whole run took 4 hours 37 minutes when the session was sixteen hours old and 3 hours 38 after its machine was restarted. Push the wip branch before every run: the restart came with no warning.
 - **The foreman** (five orders in one wave, all landed, none sent back by the foreman; one cycle, `init` twice). Learned:
   - After two failed reviews of a mend, cut back to what both reviews passed. The third mend was not tried.
   - A mend's cost is counted on right tiles against the last version's own score on the same tiles. The refused candidate and 1.24.70 differed by 4 of 69: without that count "43 of 69" says nothing.
