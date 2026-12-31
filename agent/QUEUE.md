@@ -10,14 +10,43 @@ publishes; Opus workers do the orders inside its session (`LANTERN_LEAD.md`,
 `tools/PLAYBOOK.md`). What is below is still the order of the work; a "lane"
 in it now means a kind of order.
 
+**Done in 1.24.71: FIND OFFLINE IS IN CHAT (with no AI a person's words bring Lantern's own lesson to open, and no figure that could be taken for a dose); a made tile has no voice, and the keyboard has a way out of it; Drill's tenth answer; the Ohm's law card solved again** (item (1) of 1.24.70, the security ones, and Adam's focus line of 2026-12-19/20; `agent/reports/2026-12-30-1.24.71.md`; the plan `agent/orders/2026-12-30-frame-find.json`; the rulings `agent/orders/2026-12-30-frame/RULING.md` and `2026-12-30-find/RULING.md`; the runs read `agent/orders/2026-12-30-helps/RUNS.md`). In the page: MADE_TILE_KEYS, FIND_OFFLINE, CHAT_FIND (new); MADE_TILE_GUARD, DRILL, ENGINEERING, LESSON_WORDS (changed). Owed, in order:
+- **(1) The closed frame** (findings in `tests/fixtures/review_1271_frame/` and `review2_1271_frame/`; the letters are theirs):
+  - **D FIRST: a right tile that rewrites its page and closes it (`document.open`, `write`, `close`) is taken away,** as in 1.24.70. 16 of the 26 right tiles of the second review that still fail. The mend for late writes that was taken out again spoilt other right tiles: read M, N, P, Q, T and W before a new one.
+  - then Y, the late-write hole: a page written late drops the Esc listener, and the reporter's listeners in MADE_TILE_PAGE (a tile that writes late and then throws is told "It ran."). For a right tile that does so the line on the screen is false. It needs MADE_TILE_PAGE, which is full (9,798): a split first. `tests/browser/late_write_1271.py` is the record, 18 of 22 rows known wrong;
+  - X (the caret thrown to the top window and back) and C (the caret in an object or embed) keep Esc unheard; O says why the words `<object` and `<embed` may not simply be rewritten in the whole text; V (a slow tile gets the keys typed straight after Esc twice);
+  - H: Lantern's page throws at `f.contentWindow[0]` in MADE_TILE_FRAME (full, 9,803), so "It opened another page" is never said;
+  - J (two code blocks one under the other become one) and K (words under a PROPOSE line taken for a module), both of 1.24.70's round 4, in MADE_TILE_MENDS (full, 9,796). J's cut is tried in `cuts.py`;
+  - the help page and the AI's prompt are to say that a made tile has no voice, and the help page that Esc twice leaves it (they move kept records);
+  - a third reviewer for the cut-back: the two reviewers' replays and the authors' tests are its only check.
+- **(2) Find offline** (`review_1271_find/`, `review2_1271_find/`):
+  - E and F: a sure but wrong Health lesson first, or a need with no lesson. It is HEALTH_CHAT's reader, which feeds Chat's AI too: an order of its own, and it moves the replay. In it: "hes not breathing", with no apostrophe, gets nothing; "burnt my arm with boiling water" gives Making water safe to drink; "How do I dig a well?" hands the AI Eating well and Pregnancy;
+  - more ways of saying that one wants to die (`i want to end my life` has the lesson second, after one on cells; of the worker's 30 wordings 15 had it first before "wants to die" was added);
+  - D, when Adam answers (0w, 4): the safety rule alone hides first aid;
+  - I: 41 of 92 medicine questions get "Lantern found nothing" and are not told that Lantern gives no dose;
+  - the 10 of 60 urgent amount questions with a wrong title first; T;
+  - a third reviewer for the last cuts, N, P and Q;
+  - then 1.25.0's next order, `discovery` (the Search tile can stand on `Lantern.findOffline`), then Home, Photo, PDF.
+- **(3) Adam's line of 2026-12-10,** each a reviewed order, from `agent/orders/2026-12-30-helps/RUNS.md`: under the cards that show an ANSWER line the 2B in the short prompt copies `{result}` in 7 of 8 replies, the 2B with the library types a number of its own (wrong in both miles-speed replies), and the 0.8B writes no ANSWER line in 16 of 16. So the card's line must hold no placeholder a model can copy, and the 0.8B needs another way. Its section 5 has three ideas, none built. The electricity family's line was not tried by these runs: power-bill gets none. No split between 1.24.68, 1.24.69 and 1.24.70 is a finding.
+- **(4) Music and Compose are weighed, as a first draft** (`agent/tiles/music.md`; most of the products from memory). Choose from its eight candidates and build. The next tile to weigh after it: Planner and Clock (`agent/CAPABILITIES.md`, the table).
+- **(5) Full: a split before any change:** ENGINEERING 9,951, MADE_TILE_GUARD 9,225; with the nine of 1.24.70's (2).
+- **(6) What 1.24.70 still owes, in its own block below.**
+- The Lantern Starter's logs of 1.24.68 to 1.24.70 are read: it failed on 1.24.68 (Windows, a connection closed by the other side) and on 1.24.69 (macOS, cancelled, no log to be had), and passed on 1.24.70.
+- **The foreman** (five orders in one wave, all landed, none sent back by the foreman; one cycle, `init` twice). Learned:
+  - After two failed reviews of a mend, cut back to what both reviews passed. The third mend was not tried.
+  - A mend's cost is counted on right tiles against the last version's own score on the same tiles. The refused candidate and 1.24.70 differed by 4 of 69: without that count "43 of 69" says nothing.
+  - A reviewer's replay test needs the candidate as its argument until the candidate is merged.
+  - Five orders in one cycle, with all mends done as scratch rounds before the one `integrate`, cost one foreman cycle and not five.
+  - Again: the probe's new keys go in before `init`, and `start` passes the ten-minute limit: in the background.
+
 **Done in 1.24.70: THE TILE MAKER IS IN, with its warning; Forge warns of what an active module can reach; the AI reads made tiles and Forge's modules in Chat; once it has been shown a text, a module it proposes is staged only by the person's tap** (item (1) of 1.24.69 and Adam's focus lines of 2026-12-26 and 2026-12-28; `agent/reports/2026-12-28-1.24.70.md`; the rulings and the plan `agent/orders/2026-12-28-tile-maker/`; the sheet `agent/tiles/tile-maker.md`). In the page: MADE_TILE_READ, _PAGE, _GUARD, _FRAME, _KEEP, _CHAT, _ASK, _APP, _NAMED, _LOOK, _MENDS, AI_MADE_TILE, GUIDE_MADE_TILE, FORGE_STAGE_ASK, FORGE_LOOK (fifteen, new); FORGE_APP, ASSIST_CHAT_VIEW (changed). The lead's reading of his answer: "existing ones" begins with made tiles and Forge's modules; Lantern's own tiles need Lantern, which the frame shuts out. Owed, in order:
 - **Published on 2026-12-30 by the scheduled lead of 2026-12-29, which took the job over** (the session that built it stopped during its second whole test run). It changed no module and took nothing else from this queue: everything owed below stands as written, and the next run starts at item (1) here, then Adam's open focus lines. Learned: a whole `npm test` on the scheduled run's machine (two cores, 7 GB) is 3 hours 26 minutes, not 100; a job that reaches its whole run late in a chat should push the wip branch first, as this one did, for that is what let the next lead finish it.
 - **(1) What is left of the closed frame, the security ones first** (the findings in `tests/fixtures/review_1270_*`, `review2_1270_*`, `review3_1270`):
-  - reaching one of Lantern's buttons by the keyboard alone does not stop a tile, and a hostile tile can hold Tab and Shift+Tab; the page's scrollbar and a touch-scroll beside the tile are not tried;
-  - `speechSynthesis` is open to a tile: a browser whose voices speak through a server would send the text out. Not shown, for this Chromium has no voices. Allow only local voices, or none (second frame review, "Seen");
+  - DONE in 1.24.71, but for tiles that keep Esc unheard (its block above, (1): Y, X, C): reaching one of Lantern's buttons by the keyboard alone does not stop a tile, and a hostile tile can hold Tab and Shift+Tab. Still owed: the page's scrollbar and a touch-scroll beside the tile are not tried;
+  - DONE in 1.24.71, with no voice at all: `speechSynthesis` is open to a tile: a browser whose voices speak through a server would send the text out. Not shown, for this Chromium has no voices. Allow only local voices, or none (second frame review, "Seen");
   - a real model's first tiles read, from Adam's laptop and from any bench question added for it; none has written one yet;
   - Firefox, Safari, a phone, a browser without Trusted Types;
-  - round 4 (L4) tried by a reviewer: the cut before the card, the caret's one line, and any press outside stops a tile. The order that next touches MADE_TILE_MENDS or MADE_TILE_FRAME gives it to its reviewer;
+  - DONE in 1.24.71 (may ship; its J and K are owed in the block above): round 4 (L4) tried by a reviewer: the cut before the card, the caret's one line, and any press outside stops a tile. The order that next touches MADE_TILE_MENDS or MADE_TILE_FRAME gives it to its reviewer;
   - the card is lost when the person leaves Chat and returns, and a carded block is not kept in the chat's history (third review, D);
   - small: F and G of the second frame review (`<link` in shown text altered; stopPropagation kills a submit button); E of the first (a tile running in one tab called frozen in a second); the lines' M (requests that bring no offer; 39 of the second review's 40 came), C 1, T 4, N 3, and of the first review G, H, J, K, L; for "Tidy X" FORGE_LOOK still tells the model to answer in words; Assist never offers MAKE TILE;
   - "What tiles have I made?" also brings Lantern's own catalog, whose words contradict the list: needs SUITE_CHAT.
@@ -1695,7 +1724,7 @@ with, and twenty questions tried in the search.
 | Calculator | Scientific calculator | yes, 1.16.0 | controls only |
 | Draw | Sketch, shapes, diagrams | yes, 1.16.0 | controls only; schematic symbols 1.15.0 |
 | Code Lab | Arduino, Python, JavaScript, PLC | yes, 1.16.0 | examples by the language asked for, and the Stop-in-a-branch check, 1.24.2 |
-| Music | Sound, notes, harmony, songs | no | deep work 1.19.0 to 1.24.2 (songs, instruments, orchestra, sheet reader, parts, songbook); the tile's own lessons not audited |
+| Music | Sound, notes, harmony, songs | no | deep work 1.19.0 to 1.24.2 (songs, instruments, orchestra, sheet reader, parts, songbook); weighed 2026-12-30 as a first draft (`agent/tiles/music.md`), nothing built from it; the tile's own lessons not audited |
 | Text Reader | Text from pictures, scans, PDFs | no | deep work 1.12.0 to 1.22.8 |
 | Chat | Talk to the AI | no | exercised by every bench run |
 | AI | Set up the offline AI and test it | no | the bench lives here |

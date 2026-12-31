@@ -246,7 +246,11 @@ var flows = {
 // the guide of Voice is another order of that night, and moved by it
 // (1.24.70) and the Tile Maker's three (its tile, its help page, the AI's MAKE TILE command)
 var LATER = ["guide/voice", "tile/madetiles", "guide/madetiles", "command/MAKE TILE"];
-function entryHash(p) { return sha(p.L.suite.entries().filter(function (e) { return LATER.indexOf(e.kind + "/" + e.id) < 0; })); }
+// (1.24.71) health_mind was given LESSON_WORDS, which the index shows as its description: taken back here, so the kept search hash holds
+function entryHash(p) {
+  return sha(p.L.suite.entries().filter(function (e) { return LATER.indexOf(e.kind + "/" + e.id) < 0; })
+    .map(function (e) { return e.kind === "lesson" && e.id === "health_mind" ? Object.assign({}, e, { desc: "" }) : e; }));
+}
 function lessonHash(p) { var M = p.L.mathLessons; return sha(M.list().map(function (l) { return M.get(l.key); })); }
 async function cardsHash() {
   var p = await cards({}), m = p.d.querySelector("main").cloneNode(true), b = m.querySelector("details.ln-saved");

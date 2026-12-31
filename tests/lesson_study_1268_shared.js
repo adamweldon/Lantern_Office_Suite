@@ -103,7 +103,9 @@ exports.type = function (p, el, value) {
 // Recorded on 1.24.67. A later change to a lesson or a tile changes these by a decision, with the version.
 // 1.24.70: the Tile Maker (madetiles) joins the tiles at the end of 1.24.69's order (TILES made again) and adds three index entries
 // (tile/madetiles, guide/madetiles, command/MAKE TILE): 640 for 637. The lessons did not move.
-var LESSONS = "040128c127defd84f624c64f8b4aeb3b95a7363d07b6ad87f04b9e74421346a5";
+// 1.24.71: LESSONS made again: health_mind was given its LESSON_WORDS (suicide, self-harm and the like); compared lesson by lesson with
+// 1.24.70, that one "about" line is all that differs.
+var LESSONS = "d3d355850cfb9e3ca87d29821530440cd08d70f74dd095e80b9a3f228d8ed3a2";
 var TILES = "85be1a568ccc01d02bad5345d08882603ee6f8da06ae58761da8b0e0be8d819f";
 function sha(v) { return crypto.createHash("sha256").update(JSON.stringify(v)).digest("hex"); }
 exports.notMoved = async function () {

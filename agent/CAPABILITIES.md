@@ -19,6 +19,14 @@ chat "send me the capability list").
 One line each: the date, the version, the tile, what a person can do now, and
 how the AI reaches it ("by hand only" when it cannot yet).
 
+- 2026-12-30, 1.24.71, Chat: Find offline, a button beside Send. With no AI, type a trouble or a topic in plain words and get Lantern's own lessons and help pages to open; the text is on the card only where Lantern is sure. The AI: by hand only (it is given the same lessons by itself).
+- 2026-12-30, 1.24.71, Chat: when you sent a question and no AI answered, the lesson Lantern is sure of is there to open, under the failure. The AI: by hand only.
+- 2026-12-30, 1.24.71, Chat, Find offline: a question that asks an amount gets lesson titles only, and is told that Lantern gives no dose of any medicine, so that no figure in a lesson is taken for a dose. Some forms of the question are not caught. The AI: by hand only.
+- 2026-12-30, 1.24.71, Chat and Health: a person who speaks of killing themselves is given the lesson Fear, grief and a troubled mind, where a lesson on water came before; not yet for every way of saying it. The AI: is handed the same lesson by itself.
+- 2026-12-30, 1.24.71, Tile Maker: leave a running made tile with the keyboard alone, by Esc twice or by going back to Lantern; that stops it, and it says so. A tile that rewrites its own page late, or a hostile one, can still keep Esc from being heard. The AI: by hand only.
+- 2026-12-30, 1.24.71, Tile Maker: a made tile has no voice and cannot listen, so that no words leave through a browser's speech server; a tile that read aloud no longer does. The AI: is told to write the words into the page, where the missing voice is surely the fault.
+- 2026-12-30, 1.24.71, Math Drill: the tenth answer is told right or wrong beside the score, and the round waits for Play again. The AI: by hand only.
+- 2026-12-30, 1.24.71, Engineering: the Ohm's law card can be solved again and again, keeps what you typed, has Clear and Enter, says when two values give no answer, and shows small results with three figures. The AI: by hand only.
 - 2026-12-28, 1.24.70, Tile Maker (new tile): make a small tile of your own, by asking the AI or by writing it; try it in a closed frame, with a warning; keep it by name with one version back; save it as a text file to send. The AI: MAKE TILE in Chat; `Lantern.madeTile` for a module. No real model has written one yet.
 - 2026-12-28, 1.24.70, Chat: the AI can see the tiles you have kept, explain one, change one, and run one again when you ask for a test. The AI: `LOOK: made tiles`, `LOOK: made tile <name>`, `TRY TILE: <name>`; a change is a MAKE TILE block.
 - 2026-12-28, 1.24.70, Chat and Forge: the AI can see what is kept in Forge and read a module of Lantern, and propose a change. Once it has been shown a text, its proposal is staged only by your tap, on a card that shows it. The AI: `LOOK: forge`, `LOOK: forge <MODULE>`; a change is a PROPOSE MODULE block.
@@ -147,7 +155,7 @@ against, and says so in the tile's sheet.
 | Photo | Photoshop, GIMP | 1.24.42 | the queue, the Photo track |
 | Video | Premiere, DaVinci Resolve | 1.24.43 | the queue, the Video track |
 | Code Lab, Turtle Code | the Arduino IDE, VS Code, Scratch | 1.24.66 (the products from memory, not read) | `agent/tiles/codelab.md` |
-| Music, Compose | a notation program and a simple multitrack recorder (MuseScore, GarageBand); a grammar and style checker | never | |
+| Music, Compose | a notation program and a simple multitrack recorder (MuseScore, GarageBand); a grammar and style checker | 2026-12-30, 1.24.71 (first draft, nothing built; two product pages read, the rest from memory) | `agent/tiles/music.md` |
 | Planner, Clock | a calendar with reminders (Outlook, Google Calendar); a task board | never | |
 | Ledger, Invoice | small-business bookkeeping (QuickBooks, Wave) | never | |
 | Flashcards, Typing, Math Drill | Anki; a typing tutor; a drill program | never | |

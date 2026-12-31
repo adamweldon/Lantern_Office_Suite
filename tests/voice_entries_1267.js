@@ -9,7 +9,8 @@
 // 1.24.70 adds three more the same way: the Tile Maker tile (tile/madetiles, by MADE_TILE_APP), its help page (guide/madetiles,
 // by GUIDE_MADE_TILE) and the AI’s command (command/MAKE TILE, by AI_MADE_TILE).
 var MODS = ["VOICE_TILE", "GUIDE_VOICE", "MADE_TILE_APP", "GUIDE_MADE_TILE", "AI_MADE_TILE"], ENTRIES = ["tile/voice", "guide/voice", "tile/madetiles", "guide/madetiles", "command/MAKE TILE"];
-exports.said = MODS.join(" and ") + " cut out (nothing else), and the whole page holds exactly " + ENTRIES.join(" and ") + " more, no other entry";
+var WORDS = /\n    health_mind: "suicide, [^"\n]*hopeless",\n/;
+exports.said = MODS.join(" and ") + " cut out, and health_mind\u2019s words (nothing else), and the whole page holds exactly " + ENTRIES.join(" and ") + " more, no other entry";
 // the page with the two modules cut out; a marker missing or there twice is an error, not a page left whole
 exports.cut = function (src) {
   MODS.forEach(function (name) {
@@ -17,7 +18,11 @@ exports.cut = function (src) {
     if (p.length !== 2 || q.length !== 2 || src.indexOf(a) > src.indexOf(b)) throw new Error("the markers of " + name + " are not there once each");
     src = p[0] + q[1];
   });
-  return src;
+  // 1.24.71 gave the lesson health_mind its words (LESSON_WORDS), which the index reads: they move how rare a word is in the
+  // same way, so that one line is taken out too. Not there exactly once is an error, as with a marker.
+  var w = src.split(WORDS);
+  if (w.length !== 2) throw new Error("the words of health_mind are not there once");
+  return w.join("\n");
 };
 exports.ents = function (S) { return S.entries().map(function (e) { return e.kind + "/" + e.id; }); };
 // the whole page's entries are the cut page's, in their order, and the ones named, once each

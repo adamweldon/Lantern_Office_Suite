@@ -151,6 +151,8 @@ Near the line: practising (play from a bar, loop, slow) and opening a MIDI file.
 
 ## What was chosen, and what was left
 
+Nothing was built on the night of 2026-12-30 (1.24.71). This sheet is a first draft: most of what it says of the products is from memory and not read, and how a song sounds is Adam's to judge. The eight candidates above stand, in their order, for the next job of the standing work.
+
 ## Not weighed / not read
 
 - The MuseScore handbook did not open (permission not answered). Audacity, Grammarly and Hemingway help pages were not tried. From GarageBand only the glossary page was read.

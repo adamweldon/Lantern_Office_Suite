@@ -29,3 +29,31 @@ No record moved: the Chat replay says IDENTICAL against `old_1.24.70.json`; no o
 ## Not run
 `npm test`; `foreman_probe.js`; the Kit and zip suites; other browser tests; node steps not picked. The final merged page (with the
 apostrophe change) was not yet there: after it is merged, run `find_offline_1271`, `review_find_1271`, `chat_find_1271` and the Chat replay again.
+
+## Second pass
+
+The real repository, final page (version 1.24.71). Nothing committed, no module code edited, `npm test` not run.
+
+### Records changed, each with the difference seen
+- `tests/lesson_search.js`: OTHER gains suicide, suicidal, kill, myself, himself, herself, wants, die, end, life, "self-harm", hopeless (lead's ruling).
+- `tests/lesson_study_1268_shared.js`: LESSONS 040128c1... -> d3d35585.... Compared lesson by lesson with `origin/lantern-1.24.70`:
+  only health_mind's "about" differs (empty -> the new words); 311 lessons, 640 index entries, tiles the same.
+- `tests/fixtures/review_1268_lesson_notes/before.json`: lessons d05aa48d... -> d5c86d06...; with health_mind's words emptied the new page gives d05aa48d... again.
+- `tests/review_lesson_notes_1268.js`: entryHash takes health_mind's description back, so the kept search hash holds (that entry is the only one of 640 that differs).
+- `tests/voice_entries_1267.js`: the cut page also loses the health_mind words line. `energy_bill_card` C2 failed (the words move how rare a
+  word is, so top-ten scores of bench questions moved from 1.24.60's); with the line cut, 17 of 17. This one was not in the order's list.
+- `tests/run_all.js`: line for `review2_find_1271.js`.
+- `tests/fixtures/foreman_probe.json` (`--keep`): only made_keys (7 facts), find_offline (9) and solve_again (2) are new; no other key moved.
+
+No move: `repair_kept.json` (repair 32 pass), the Chat replay (IDENTICAL against `old_1.24.70.json`).
+
+### Results (all pass)
+frame_keys 23, find_offline 24, chat_find 19, solve_again 15, review_frame 50, review_find 444, review2_find 478, split replay,
+made_tile frame 47 / app 38 / ai 49 / mends 173 rows / look 59 / read 73 / keep 25, forge look 26 / warn 12 / stage_ask 12, review_lines,
+review2_lines, review3_stage 26, voice_chat, lesson_search 20, lesson notes 60 / saved 35 / pack 25, review_lesson_notes, review2_lessons,
+review2_mends, seams_g1_guide, repair 32, energy 17, supply 23, dozen 27, review_energy_1261, catalog 39, tools_fit 50, calc_tools,
+review_cards_1264, ai_actions 105, music 204, small_models 59, prompt_order, answer_shown, card_line 25, health 58, health_sources 27,
+bench_1260 50, share_qr, review2_restore_join 471, bundle check, structure.py, regex_quotes, pc_compat, boot_tour,
+foreman_probe (435 facts), ai_isolation 240.
+
+Not run: `npm test`, the browser tests (`review2_frame_1271.py` among them), Kit and zip suites.
