@@ -1,3 +1,4 @@
+// made_keys (1.24.71: a made tile has no voice; the caret coming back from it to a button ends it; the line that says how to leave); find_offline, solve_again (1.24.71).
 // Lantern Office Suite — behaviour probe for the PCS foreman (from Lantern Job 15). Runs in the page once the home screen shows.
 // Keys: suite (apps and home tiles: the rest of Lantern must not change); llm (the built-in engine's handle, Lantern.llm);
 // route (Lantern.ai with the built-in engine: choices, describe, pictures, the kit's wait note, short prompts, a question
@@ -1134,6 +1135,29 @@
       return r;
     });
   });
+  await section('made_keys', async () => {
+    const M = L.madeTile;
+    if (!M || typeof M.run !== 'function' || typeof M.guard !== 'function') return notBuilt('made_keys');
+    return borrowed(['madetiles.trying'], async () => {
+      const LINE = 'With the keyboard: press Esc twice to leave the tile. That stops it.';
+      const box = document.body.appendChild(document.createElement('div')), host = box.appendChild(document.createElement('div'));
+      const button = document.body.appendChild(document.createElement('button')), was = document.activeElement;
+      const lines = () => [...box.querySelectorAll('*')].filter((x) => x.textContent.trim() === LINE).length;
+      const html = '<p id="p">a</p><script>\nfunction tileTest() { return [["no voice", !window.speechSynthesis && !window.SpeechSynthesisUtterance]]; }\n</scr' + 'ipt>';
+      let r = null;
+      try {
+        const run = M.run(host, html, { title: 'probe keys' }), rep = await run.done;
+        const f = host.querySelector('iframe');
+        r = { noVoice: rep.state, line: lines(), named: !!f && /Esc twice/.test(f.title) };
+        button.focus(); r.walkedBy = !!host.querySelector('iframe');
+        if (f) { f.focus(); window.dispatchEvent(new Event('blur')); await sleep(50); button.focus(); button.dispatchEvent(new Event('focusin', { bubbles: true })); }
+        r.ended = !host.querySelector('iframe'); r.said = /because you left it with the keyboard/.test(M.say(run.report())); r.lineAfter = lines();
+        run.stop();
+      } finally { box.remove(); button.remove(); if (was && was.focus) was.focus(); }
+      held(r.noVoice === 'ran' && r.line === 1 && r.named && r.walkedBy && r.ended && r.said && r.lineAfter === 0, 'leaving a made tile with the keyboard, and no voice in it: ' + JSON.stringify(r));
+      return r;
+    });
+  });
   await section('made_keep', async () => {
     const K = L.madeTile && L.madeTile.keep;
     if (!K || typeof K.put !== 'function' || typeof K.file !== 'function') return notBuilt('made_keep');
@@ -1224,6 +1248,54 @@
       held(editor && card, 'Forge and the card say what an active module can do: ' + editor + ' ' + card);
       return { editor: editor, card: card };
     });
+  });
+  // (1.24.71) find_offline: orders c1 (FIND_OFFLINE) and c2 (CHAT_FIND) of 2026-12-30 (tests/find_offline_1271.js,
+  // chat_find_1271.js; agent/orders/2026-12-30-find). Lookups and the button in Chat; no AI is asked. Short strings only.
+  await section('find_offline', async () => {
+    const F = L.findOffline;
+    if (!F || F.lookup('goats').kind !== 'matches') return notBuilt('find_offline');
+    const was = location.hash, r = { looked: {}, button: null, card: null };
+    ['my son is choking', 'How do I patch an inner tube?', 'How many paracetamol tablets can I give my 2 year old?', 'What can Lantern do?', 'tire', 'zxqv blorf', ''].forEach((q) => {
+      const x = F.lookup(q); r.looked[q || '(empty)'] = x.kind + (x.sure ? ' sure' : '') + (x.items.length ? ' ' + x.items[0].key : '');
+    });
+    try {
+      location.hash = 'chat'; await sleep(250);
+      const box = document.querySelector('[aria-label=Message]');
+      const b = Array.from(box.parentNode.querySelectorAll('button')).find((x) => x.textContent === 'Find offline');
+      if (!b) return notBuilt('find_offline');
+      r.button = true; box.value = 'inner tube'; b.click(); await sleep(50);
+      const c = document.querySelector('section.cf-found');
+      r.card = c ? Array.from(c.querySelectorAll('button.cf-open')).map((x) => x.textContent)[0] : null;
+      box.value = '';
+    } finally { location.hash = was; await sleep(150); }
+    check(r.looked['my son is choking'] === 'health sure health_emergency', 'a choking child: ' + r.looked['my son is choking']);
+    check(r.looked['How do I patch an inner tube?'] === 'matches sure rep_flat', 'an inner tube: ' + r.looked['How do I patch an inner tube?']);
+    check(r.looked['How many paracetamol tablets can I give my 2 year old?'] === 'rule sure', 'a medicine dose is the rule alone');
+    check(r.looked['zxqv blorf'] === 'none', 'nothing found is said: ' + r.looked['zxqv blorf']);
+    check(r.card === 'Fixing a flat tyre (Repair)', 'the card in Chat: ' + r.card);
+    return r;
+  });
+  // (1.24.71) solve_again: order c3 (DRILL, ENGINEERING; tests/solve_again_1271.js)
+  await section('solve_again', async () => {
+    const was = location.hash, best = localStorage.getItem('lantern.drill.best'), r = { drill: null, ohm: null };
+    const type = (n, v) => { n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); };
+    try {
+      location.hash = 'drill'; await sleep(200);
+      const a = document.querySelector('[aria-label="Your answer"]'), b = a.parentNode.querySelector('button');
+      for (let i = 0; i < 10; i++) { a.value = '-99'; b.click(); }
+      r.drill = a.parentNode.nextElementSibling.textContent.indexOf('Not quite') === 0 && b.textContent === 'Play again' ? 'yes' : 'no';
+      location.hash = 'engineering'; await sleep(200);
+      const V = document.querySelector('[aria-label=Voltage]'), R = document.querySelector('[aria-label=Resistance]'), card = V.parentNode.parentNode;
+      const solve = Array.from(card.querySelectorAll('button')).find((x) => x.textContent === 'Solve');
+      type(V, '12'); type(R, '4'); solve.click(); type(V, '24'); solve.click();
+      r.ohm = card.querySelector('.physresult').textContent;
+    } finally {
+      if (best === null) localStorage.removeItem('lantern.drill.best'); else localStorage.setItem('lantern.drill.best', best);
+      location.hash = was; await sleep(150);
+    }
+    check(r.drill === 'yes', 'Drill: the tenth answer told wrong, and Play again: ' + r.drill);
+    check(r.ohm === '24 V \u00b7 6 A \u00b7 4 \u03a9 \u00b7 144 W', 'the Ohm card solved a second time: ' + r.ohm);
+    return r;
   });
   return out;
 })()
