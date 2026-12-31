@@ -30,6 +30,8 @@ setTimeout(function () {
   var wrong = [], lookCard = [], moved = [], slow = [], notAlone = [], read = 0, fairN = 0, missed = [], eitherShown = 0;
   CASES.forEach(function (c) {
     var t0 = Date.now(), p = parse(c.q), ids = T.ids(L, c.q), ms = Date.now() - t0;
+    // (1.24.71) timed a second time before it is called slow: in the whole run on a two-core machine one input took 51 ms once (a stall of the machine, not of the rule)
+    if (ms > 50) { t0 = Date.now(); parse(c.q); T.ids(L, c.q); ms = Date.now() - t0; }
     if (ms > 50) slow.push([c.q.slice(0, 60), ms]);
     var shown = ids.indexOf("dozen-cost") >= 0;
     var v = shown && p && p.values ? val(fill(p.values)) : null;
