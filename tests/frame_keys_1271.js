@@ -10,6 +10,7 @@ var part = process.argv.slice(2).filter(function (a) { return /^(guard|keys)$/.t
 process.argv = process.argv.filter(function (a) { return !/^(guard|keys)$/.test(a); });
 var T = require("./made_tile_shared.js"), check = T.check, ok = T.ok, LABEL = "FRAME KEYS 1271";
 var JSDOM = require("jsdom").JSDOM;
+var FIRE = require("jsdom/lib/jsdom/living/helpers/events"), IDL = require("jsdom/lib/generated/idl/utils"), KEYS = require("jsdom/lib/generated/idl/KeyboardEvent");
 var TILE = "<p>one</p>";
 // the fixed words
 var LINE = "With the keyboard: press Esc twice to leave the tile. That stops it.";
@@ -40,11 +41,15 @@ async function guarded(before) {
     "function put(o, k, f) { Object.defineProperty(o, k, { configurable: true, writable: true, value: f }); }" +
     "function off(o, k) { delete o[k]; if (k in o) put(o, k, undefined); }" +
     "(" + text + ")(W, W.__tell, function () { return 0; }, put, off, call.bind(RegExp.prototype.exec), call.bind(String.prototype.slice)); })();");
-  out.key = function (k, o) {
+  function init(k, o) {
     var i = { key: k, bubbles: true, cancelable: true }, n;
     for (n in o || {}) i[n] = o[n];
-    w.document.getElementById("i").dispatchEvent(new w.KeyboardEvent("keydown", i));
-  };
+    return i;
+  }
+  // a key as the browser sends it (isTrusted true): jsdom's own maker of events, that no script of a page can reach
+  out.key = function (k, o) { FIRE.fireAnEvent("keydown", IDL.implForWrapper(w.document.getElementById("i")), KEYS, init(k, o)); };
+  // a key made up by the tile
+  out.made = function (k) { w.document.getElementById("i").dispatchEvent(new w.KeyboardEvent("keydown", init(k))); };
   out.outs = function () { return out.sent.filter(function (d) { return d && d.lantern === "made-tile" && d.t === "out"; }).length; };
   return out;
 }
@@ -71,16 +76,27 @@ async function guardRows() {
     return [n === "0,1,2", [n, g.sent]];
   });
   await check("[f1] not told: Esc once, a key between, more than a second between, Esc held down, other keys twice", async function () {
-    var g = await guarded(), n = [];
-    function step(f) { f(); n.push(g.outs()); g.now += 9000; }
+    // the time is the event's own, when the key was pressed; the clock, 5 s on at each question, is when a slow tile hears it
+    var at = 5000, n = [], g = await guarded(function (w) {
+      Object.defineProperty(w.Event.prototype, "timeStamp", { configurable: true, get: function () { return at; } });
+    });
+    g.w.Date.now = function () { return g.now += 5000; };
+    function step(f) { f(); n.push(g.outs()); at += 9000; }
     step(function () { g.key("Escape"); });
     step(function () { g.key("Escape"); g.key("a"); g.key("Escape"); });
-    step(function () { g.key("Escape"); g.now += 1200; g.key("Escape"); });
+    step(function () { g.key("Escape"); at += 1200; g.key("Escape"); });
     step(function () { g.key("Escape"); g.key("Escape", { repeat: true }); g.key("Escape", { repeat: true }); });
     step(function () { ["Tab", "Tab", "Enter", "Enter", " ", " ", "ArrowUp", "ArrowUp"].forEach(function (k) { g.key(k); }); });
     // and after all these it still hears two
-    g.key("Escape"); g.key("Escape"); n.push(g.outs());
+    g.key("Escape"); at += 900; g.key("Escape"); n.push(g.outs());
     return [n.join() === "0,0,0,0,0,1", n];
+  });
+  await check("[f1] keys the tile makes up count for nothing: two Escs of its own are not told, and none of its own comes between two real ones", async function () {
+    var g = await guarded(), n = [], got = 0;
+    g.w.document.addEventListener("keydown", function () { got++; });
+    g.made("Escape"); g.made("Escape"); n.push(g.outs()); g.key("Escape"); g.made("Escape"); n.push(g.outs());
+    g.made("a"); g.key("Escape"); n.push(g.outs());
+    return [n.join() === "0,0,1" && got === 6, [n, got]];
   });
   await check("[f1] the tile still gets its own Esc and its own Tab", async function () {
     var g = await guarded(), got = [];
@@ -151,14 +167,15 @@ async function keyRows() {
     q.msg(q.inner, OUT);
     return [!q.running() && q.told.length === 1 && q.told[0] === LEFT && q.p.d.activeElement === q.host && !q.p.errs.length, [q.running(), q.told, q.p.d.activeElement.tagName, q.p.errs]];
   });
-  await check("[f2] the same words from the shell, from elsewhere, or while the caret is not in the tile: nothing", async function () {
+  await check("[f2] the same words from elsewhere, or while the caret is not in the tile: nothing; from the shell (the tile sent the caret there): the tile ends", async function () {
     var q = (await started()).go(), a, b;
     q.msg(q.inner, OUT); a = q.running() && q.p.d.activeElement !== q.host;
     await q.enter();
-    q.msg(q.f.contentWindow, OUT); q.msg(q.p.w, OUT); q.msg({}, OUT); q.msg(null, OUT); q.msg(q.inner, null); q.msg(q.inner, "out"); q.msg(q.inner, { lantern: "made-tile", t: "beat" });
+    q.msg(q.p.w, OUT); q.msg({}, OUT); q.msg(null, OUT); q.msg(q.inner, null); q.msg(q.inner, "out"); q.msg(q.inner, { lantern: "made-tile", t: "beat" });
     q.msg(q.inner, Object.defineProperty({}, "lantern", { get: function () { throw new Error("a trap"); } }));
-    b = q.running(); q.msg(q.inner, OUT);
-    return [a && b && !q.running() && !q.p.errs.length, [a, b, q.running(), q.p.errs]];
+    b = q.running(); q.msg(q.inner, OUT); var c = !q.running();
+    q.go(); q.msg(q.f.contentWindow, OUT); var d = q.running(); await q.enter(); q.msg(q.f.contentWindow, OUT);
+    return [a && b && c && d && !q.running() && q.told[q.told.length - 1] === LEFT && !q.p.errs.length, [a, b, c, d, q.running(), q.told, q.p.errs]];
   });
   await check("[f2] how to leave is written before the tile, not in its place, while it runs; the frame's name says it; both go with the tile", async function () {
     var q = (await started()).go(), l = q.lines(), one = l.length === 1 && !q.host.contains(l[0]) && !!(l[0].compareDocumentPosition(q.f) & 4) && q.host.children.length === 1;

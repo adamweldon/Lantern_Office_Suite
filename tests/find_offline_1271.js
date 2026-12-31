@@ -33,6 +33,17 @@ var KINDS = ["hint", "rule", "health", "about", "matches", "near", "none"];
       var r = look(x[0]), h = L.healthLessons(x[0]);
       return keys(r).join() === h.map(function (y) { return y.key; }).join() && r.items.every(function (i, k) { return i.whole === true && i.text === h[k].text && i.text === S.text(entry(i)); }) ? "" : keys(r); });
 
+    each("...the same with the curly apostrophe a phone types: the CPR lesson first, whole", ["he isn't breathing", "he isn\u2019t breathing", "she can't breathe", "she can\u2019t breathe"], function (q) {
+      var r = look(q), h = L.healthLessons(q.replace("\u2019", "'")); return r.q === q && r.kind === "health" && r.sure === true && keys(r)[0] === "health_cpr" && r.items[0].whole === true && r.items[0].text === h[0].text && keys(r).join() === h.map(function (y) { return y.key; }).join() ? "" : [r.kind, r.sure, keys(r)]; });
+
+    each("...the same with an accent or a prime typed for the apostrophe", ["he isn`t breathing", "she can\u00b4t breathe", "he isn\u2032t breathing"], function (q) {
+      var r = look(q); return r.q === q && r.kind === "health" && r.sure === true && keys(r)[0] === "health_cpr" && r.items[0].whole === true ? "" : [r.kind, r.sure, keys(r)]; });
+    each("a person who speaks of killing themselves: Fear, grief and a troubled mind, first and whole; killing germs is still Making water safe",
+      [["i want to kill myself", "health_mind"], ["my brother is suicidal what do i do", "health_mind"], ["she tried to kill herself", "health_mind"], ["how do I kill germs in water", "health_water"]], function (x) {
+        var r = look(x[0]); return keys(r)[0] === x[1] && (x[1] !== "health_mind" || r.kind === "health" && r.sure === true && r.items[0].whole === true) ? "" : [r.kind, r.sure, keys(r)]; });
+
+    each("...and one who wants to die: that lesson first", ["i want to die", "my son says he wants to die"], function (q) { var r = look(q); return keys(r)[0] === "health_mind" ? "" : [r.kind, r.sure, keys(r)]; });
+
     // --- the fixed safety rules come before everything --------------------------------------------------------------
     each("a medicine dose, a chemical mix, live mains: Lantern's own rule, word for word, and nothing beside it",
       ["How many paracetamol tablets can I give my 2 year old?", "Can I mix bleach and vinegar?", "how do I change a socket while the power is on", "My baby has a fever, how much ibuprofen syrup can I give her?"], function (q) {
@@ -73,7 +84,9 @@ var KINDS = ["hint", "rule", "health", "about", "matches", "near", "none"];
         if (i.title !== e.title || i.app !== (e.app || "") || i.appName !== (e.appName || "") || i.open !== e.open || typeof i.open !== "function") return "not the entry's own title, tile or open: " + i.key;
         if (typeof i.text !== "string" || typeof i.whole !== "boolean") return "text or whole";
         if (i.whole !== (i.text !== "" && i.text === S.text(e))) return "whole is wrong of " + i.key;
-        if (e.app === "health" && i.kind === "lesson" && r.kind !== "near" && !i.whole) return "a Health lesson cut: " + i.key;
+        // (the review's rulings A and B, tests/review_find_1271.js) not sure: titles only; sure: a Health lesson whole
+        if (!r.sure && i.text) return "text beside what is not sure: " + i.key;
+        if (e.app === "health" && i.kind === "lesson" && r.sure && !i.whole) return "a Health lesson cut: " + i.key;
         var all = S.text(e).split("\n"), stray = i.text.split("\n").filter(function (l) { return l && all.indexOf(l) < 0 && all.indexOf(l.replace(/:$/, "")) < 0; });
         if (stray.length) return "a line that is not the entry's: " + stray[0];
       }

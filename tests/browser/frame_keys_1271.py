@@ -100,6 +100,16 @@ def keys(p, mode, args):
     b.pg.wait_for_timeout(1200); b.key("Tab"); b.pg.keyboard.type("hello"); g = b.got()
     ok(w + "and it takes what is typed into it", "".join(x for x in g if len(x) == 1) == "hello" and b.there(), g)
     b.key("Shift+Tab", "Shift+Tab"); b.pg.wait_for_timeout(100); ok(w + "and Shift+Tab out of it ends it with the true sentence", not b.there() and b.said() == b.said() and b.said().startswith("It ran.") and b.said().endswith(LEFT), [b.at(), b.said()])
+    # what is no "Esc twice", with real keys; and keys the tile makes up itself, which are nobody's
+    UP = "function mk(k){document.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true}));}"
+    b.run(tile(IN, "")); b.key("Escape", "a", "Escape"); a = b.there(); b.pg.wait_for_timeout(1200); b.key("Escape"); b.pg.wait_for_timeout(1200); b.key("Escape"); c = b.there(); b.pg.wait_for_timeout(1200)
+    for i in range(20): b.pg.keyboard.down("Escape"); b.pg.wait_for_timeout(40)
+    b.pg.keyboard.up("Escape"); g = b.got(); ok(w + "a key between two Escs, more than a second between, Esc held down: the tile goes on", a and c and b.there() and len(g) > 20, [a, c, b.there(), len(g)])
+    b.pg.wait_for_timeout(1200); b.key("Escape", "Escape"); b.pg.wait_for_timeout(150); ok(w + "  CONTROL: and then Esc twice ends it", not b.there(), b.said())
+    b.run(tile("<button id=o style='position:fixed;left:0;top:0;width:100%;height:60%'>Esc</button><input id=i>", UP + "document.getElementById('o').onclick=function(){mk('Escape');};"))
+    b.pg.keyboard.press("Enter", delay=60); b.pg.keyboard.press("Enter", delay=60); g = b.got(); ok(w + "a right tile's own Esc button pressed twice in a second: it goes on", b.there() and g.count("Escape") == 2, [b.there(), g])
+    b.run(tile(IN, UP + "addEventListener('keydown',function(e){if(e.isTrusted)mk('a');},true);setInterval(function(){mk('b');},20);" + HOLD)); b.key("Escape", "Escape"); b.pg.wait_for_timeout(150)
+    ok(w + "a tile that makes up a key after each real one, and all the time, cannot stop Esc twice", not b.there() and b.said().endswith(LEFT), b.said())
     # another tab and back, before the caret was ever in the tile
     b.pg.fill("#mt-src", RIGHT); b.ev("()=>document.querySelector('#mt-try').focus()"); b.key("Enter"); b.pg.wait_for_timeout(500)
     o = b.c.new_page(); o.bring_to_front(); o.wait_for_timeout(300); b.pg.bring_to_front(); b.pg.wait_for_timeout(300); o.close(); b.key("Tab"); a = b.there()

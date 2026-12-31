@@ -16,7 +16,8 @@ Status key: has it / partly / does not.
 | A tile written or pasted by hand | has it: a web page or a MAKE TILE block | | |
 | What is surely wrong, said before it runs | has it, with the line | sent back to it once | |
 | Tried in a closed frame | has it: no request to the network, none of Lantern's documents, no storage; an endless loop or a flood of messages is ended and said | `TRY TILE: <name>`, only when the person asks for a test | Firefox, Safari, a phone not tried |
-| Stopped when the person goes back to Lantern | has it: any click, or typing in a box, outside the tile | | a button reached by the keyboard alone; the scrollbar; a touch-scroll |
+| Stopped when the person goes back to Lantern | has it: any click, or typing in a box, outside the tile; from 1.24.71 the keyboard's way is in: the caret's return to Lantern ends the tile, and Esc twice leaves it | | the scrollbar; a touch-scroll |
+| A voice in a tile | does not: a made tile has no voice (from 1.24.71) | | |
 | Kept by name, one version back | has it; more than one version back it does not | `LOOK: made tiles`, `LOOK: made tile <name>` | two of one title are not told apart |
 | Changed | has it: Change it, or by asking in Chat | a whole new MAKE TILE block | a long tile cannot be changed in one reply |
 | Saved to give away | has it: a .txt file; the other person opens it in their own Tile Maker. As a page that runs by itself, as a browser saves one (from memory, not read), it does not | | |

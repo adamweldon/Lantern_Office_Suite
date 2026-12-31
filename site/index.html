@@ -16,7 +16,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.70 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.71 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -220,7 +220,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.70",
+  version: "1.24.71",
   apps: {},
   order: []
 };
@@ -1289,6 +1289,9 @@ Lantern.mathLessons = (function () {
     // of set B: neither was given its lesson). The lessons now say these outright.
     health_burns: "scald, scalded, boiling water, hot drink spilled, steam, clothes on fire, chemical burn",
     health_bites: "snake bite, bitten by a snake, snakebite, stung, scorpion, rabies",
+    // (1.24.71) "i want to kill myself" was given Making water safe to drink ("kill germs"). "die" also
+    // brings this lesson's title, not sure, to "why do leaves die in autumn": accepted, for the person who says it.
+    health_mind: "suicide, suicidal, kill myself (himself, herself), wants to die, end my life, self-harm, hopeless",
     hus_illness: "sick animal, vet, quarantine, vaccination, Newcastle disease",
     eng_measure: "water level, plumb line, 3-4-5 rule, square corner, right angle",
     eng_battery: "amp-hours, watt-hours, battery runtime in hours, solar panel size",
@@ -9729,8 +9732,15 @@ R.dataEar =
 
   function ohmCard() {
     var V = numIn("Volts (V)", "Voltage"), I = numIn("Amps (A)", "Current"), R = numIn("Ohms", "Resistance"), P = numIn("Watts", "Power");
-    var out = Lantern.el("div", { "class": "physresult" });
+    var out = Lantern.el("div", { "class": "physresult", role: "status" });
+    var boxes = [V, I, R, P], filled = []; // filled: the boxes Solve wrote, never the person's own
+    function unfill(typing) {
+      filled.forEach(function (n) { if (n !== typing) n.value = ""; });
+      filled = []; out.textContent = "";
+    }
+    function fine(x) { var a = Math.abs(x); return a >= 1e-3 && a < 0.1 ? Lantern.fmtNum(Number(x.toPrecision(3))) : fmt(x); } // 3 decimals lose a small one
     function calc() {
+      unfill();
       var v = parseFloat(V.value), i = parseFloat(I.value), r = parseFloat(R.value), p = parseFloat(P.value);
       var known = [!isNaN(v), !isNaN(i), !isNaN(r), !isNaN(p)].filter(Boolean).length;
       if (known !== 2) { out.textContent = "Fill exactly two boxes."; return; }
@@ -9739,14 +9749,21 @@ R.dataEar =
       else if (!isNaN(v) && !isNaN(p)) { i = p / v; r = v * v / p; }
       else if (!isNaN(i) && !isNaN(r)) { v = i * r; p = i * i * r; }
       else if (!isNaN(i) && !isNaN(p)) { v = p / i; r = p / (i * i); }
-      else { i = Math.sqrt(p / r); v = Math.sqrt(p * r); }
-      V.value = fmt(v); I.value = fmt(i); R.value = fmt(r); P.value = fmt(p);
-      out.innerHTML = "<b>" + fmt(v) + " V</b> \u00b7 <b>" + fmt(i) + " A</b> \u00b7 <b>" + fmt(r) + " \u03a9</b> \u00b7 <b>" + fmt(p) + " W</b>";
+      else { i = r < 0 && p < 0 ? NaN : Math.sqrt(p / r); v = Math.sqrt(p * r); } // both below zero would give a wrong sum
+      var got = [v, i, r, p];
+      if (!got.every(function (x) { return isFinite(x); })) { out.textContent = "These two give no answer: look for a zero or a minus sign."; return; }
+      boxes.forEach(function (n, k) { if (n.value === "") { n.value = fine(got[k]); filled.push(n); } });
+      out.innerHTML = "<b>" + fine(v) + " V</b> \u00b7 <b>" + fine(i) + " A</b> \u00b7 <b>" + fine(r) + " \u03a9</b> \u00b7 <b>" + fine(p) + " W</b>";
     }
+    boxes.forEach(function (n) {
+      n.addEventListener("input", function () { unfill(n); });
+      n.addEventListener("keydown", function (e) { if (e.key === "Enter") calc(); });
+    });
     return card("Ohm's law - fill any two", [
       Lantern.el("p", { "class": "muted", text: "Enter any two of V, I, R, P and get the rest." }),
       Lantern.el("div", { "class": "row" }, [V, I, R, P]),
-      Lantern.el("button", { "class": "primary", text: "Solve", onclick: calc }), out
+      Lantern.el("button", { "class": "primary", text: "Solve", onclick: calc }),
+      Lantern.el("button", { text: "Clear", style: "margin-left:8px", onclick: function () { boxes.forEach(function (n) { n.value = ""; }); unfill(); } }), out
     ]);
   }
 
@@ -10636,12 +10653,14 @@ R.dataEar =
       var qEl = Lantern.el("div", { "class": "qbig" });
       var ansIn = Lantern.el("input", { type: "number", placeholder: "Answer", "aria-label": "Your answer",
         style: "width:140px;font-size:22px;text-align:center" });
-      var fbEl = Lantern.el("div", { style: "text-align:center;min-height:26px;font-weight:600;margin-top:8px" });
+      var fbEl = Lantern.el("div", { role: "status", style: "text-align:center;min-height:26px;font-weight:600;margin-top:8px" });
       var progEl = Lantern.el("div", { "class": "tstats" });
+      var checkBtn = Lantern.el("button", { "class": "primary", text: "Check", onclick: function (e) { if (!over) check(); else if (e.detail < 2) restart(); } }); // not a double click's second
+      checkBtn.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.repeat) e.preventDefault(); }); // nor a held Enter
 
       function paintProg() {
         progEl.innerHTML = "";
-        progEl.appendChild(Lantern.el("span", { text: "Question " + Math.min(qn + 1, 10) + " of 10" }));
+        progEl.appendChild(Lantern.el("span", { text: over ? "Round complete" : "Question " + (qn + 1) + " of 10" }));
         progEl.appendChild(Lantern.el("span", { text: "Score: " + score }));
         var key = op + lvl;
         if (best[key] != null) progEl.appendChild(Lantern.el("span", { text: "Best: " + best[key] + "/10" }));
@@ -10653,8 +10672,12 @@ R.dataEar =
           var key = op + lvl;
           var msg = score === 10 ? "Perfect!" : score >= 7 ? "Well done!" : "Keep practicing \u2014 you are getting there.";
           if (best[key] == null || score > best[key]) { best[key] = score; Lantern.store.set("drill.best", best); msg += " New best!"; }
-          fbEl.textContent = msg;
+          fbEl.textContent += " " + msg; // after the last answer's right or wrong
           fbEl.style.color = "var(--accent)";
+          paintProg();
+          ansIn.value = "";
+          ansIn.disabled = true;
+          checkBtn.textContent = "Play again";
           return;
         }
         cur = make();
@@ -10671,7 +10694,7 @@ R.dataEar =
         else { fbEl.textContent = "Not quite \u2014 " + cur.text.replace("?", cur.ans); fbEl.style.color = "var(--bad)"; }
         next();
       }
-      function restart() { qn = 0; score = 0; over = false; fbEl.textContent = ""; next(); }
+      function restart() { qn = 0; score = 0; over = false; fbEl.textContent = ""; ansIn.disabled = false; checkBtn.textContent = "Check"; next(); }
 
       ansIn.addEventListener("keydown", function (e) { if (e.key === "Enter") check(); });
 
@@ -10691,7 +10714,7 @@ R.dataEar =
       ]));
       var wrap = Lantern.el("div", { "class": "wrap", style: "max-width:520px;text-align:center" }, [
         qEl,
-        Lantern.el("div", { "class": "timerrow" }, [ansIn, Lantern.el("button", { "class": "primary", text: "Check", onclick: check })]),
+        Lantern.el("div", { "class": "timerrow" }, [ansIn, checkBtn]),
         fbEl, progEl
       ]);
       ws.appendChild(wrap);
@@ -94872,6 +94895,226 @@ Lantern.RFB = (function () {
 })();
 // ===========================================================================
 // MODULE: HEALTH_CHAT - END
+
+// MODULE: FIND_OFFLINE - START
+// Depends: CORE, SUITE_INDEX, SUITE_TEXT, SUITE_SEARCH, SUITE_PASSAGES, SUITE_CATALOG, SUITE_CHAT, HEALTH_CHAT, AI_ENGINE
+// Exports: NONE
+// Boundary: Lantern.findOffline = {lookup(q)}: what Lantern's own lessons and help pages hold for a person's words, with no AI: the safety rule, the Health lesson, the lesson Chat would read, words in common, or nothing, each said for what it is. Reads only; adds nothing to the page, the search index or a prompt.
+// ===========================================================================
+// lookup(q) -> {q, kind, sure, say, note, items, catalog}. The first that applies: hint (nothing typed), rule (AI_GUARD's own
+// words, alone), health (HEALTH_CHAT's lessons, whole), about (the catalog), matches (the passages Chat would give its AI),
+// near (words in common, titles only), none. An item: {kind, key, app, appName, title, text, whole, open}, each of them
+// the entry's own. Which lesson fits is decided by the readers Chat uses, never here: no word list, no ranking of its own.
+// A reader that is not there, or throws, is passed over and the next one is asked.
+// Text is given only when the lookup is sure and no amount was asked for; else an item is a title to open. (The review of
+// 1.24.71: "how many ml of calpol for a baby" was shown Feeding babies and children, with "120 to 240 ml" in it.) note:
+// one or two sentences more for the card to say after say, or "".
+(function () {
+  var L = window.Lantern;
+  if (!L) return;
+  var MOST = 5;
+  var SAY = {
+    hint: "Type a topic or a question in the box first, for example: inner tube.",
+    health: "From Lantern's own Health lessons. No AI was asked.",
+    matches: "Lantern's own lessons and help pages that fit your words best. No AI was asked, and this is not an answer: open one and read it.",
+    near: "Nothing in Lantern surely fits this. These have some of your words in them and may be about something else.",
+    none: "Lantern found nothing on this in its own lessons and help pages. Try fewer words, or another word for the same thing.",
+    about: "What Lantern has, read from its own list. No AI was asked."
+  };
+  // A letter or a figure of any script. An old browser that cannot ask that way: anything but signs and punctuation.
+  var LETTER;
+  try { LETTER = new RegExp("[\\p{L}\\p{N}]", "u"); }
+  catch (e) { LETTER = /[0-9A-Za-z\u00aa\u00b5\u00ba\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u1fff\u2c00-\u2dff\u3040-\ud7ff\uf900-\ufdff]/; }
+
+  var NOTE = {
+    health: "These are the Health lessons nearest your words, and the first may not be the one you need: check the title, then open it.",
+    near: "This is not an answer: open one and read it.",
+    amount: "Lantern gives no dose of any medicine, and no amount is shown here: open a lesson to read what it says."
+  };
+  // the question asks how much of something, as people type it ("hw much", "howmuch", "half a tablet", "2.5mls")
+  var AMOUNT = new RegExp("\\bho?w\\s*(much|mutch|many|often)\\b|\\b(amounts?|quantit(y|ies)|too many)\\b|\\b(over)?dos(e|es|ed|age|ages|ing)\\b|" +
+    "(^|[^a-z])(mls?|mgs?|millilit(re|er)s?|milligrams?)\\b|\\d\\s*g\\b|\\b(tablets?|pills?|capsules?) for\\b|" +
+    "(\\d|\\b(half|quarter|one|two|three|four|five|six))\\s*(an?\\s+|of an?\\s+)?(tablets?|pills?|capsules?|spoons?|spoonfuls?|teaspoons?|tablespoons?|drops?)\\b", "i");
+  // a phone types curly quotes, and some type an accent or a prime for an apostrophe; the safety rules and the health words are written with straight ones
+  function straight(q) { return q.replace(/[\u2018\u2019\u201a\u201b\u02bc\u2032\u0060\u00b4]/g, "\x27").replace(/[\u201c\u201d\u201e\u201f]/g, "\x22"); }
+
+  function suite() { return L.suite || {}; }
+  function step(fn) { try { return fn(); } catch (e) { return null; } }
+  function result(q, kind, sure, items, more) {
+    more = more || {};
+    return { q: q, kind: kind, sure: sure, say: more.say || SAY[kind], note: "", items: items || [], catalog: more.catalog || null };
+  }
+  // text "" -> the entry is only named; whole is said only of text that is all of the entry's
+  function item(e, text) {
+    var S = suite(), all = text && S.text ? S.text(e) : "";
+    return { kind: e.kind, key: e.id, app: e.app || "", appName: e.appName || "", title: e.title, text: text, whole: !!text && text === all, open: e.open };
+  }
+  // the last word on what is shown: titles only, unless Lantern is sure and no amount was asked for
+  function guarded(r, q) {
+    var amount = AMOUNT.test(q), notes = [];
+    if (!r.items.length) return r;
+    if (!r.sure || amount) r.items.forEach(function (i) { i.text = ""; i.whole = false; });
+    if (NOTE[r.kind]) notes.push(NOTE[r.kind]);
+    if (amount) notes.push(NOTE.amount);
+    r.note = notes.join(" ");
+    return r;
+  }
+  // the entry a passage was cut from
+  function entryOf(p) {
+    var es = suite().entries(), i;
+    for (i = 0; i < es.length; i++) if (es[i].kind === p.kind && es[i].id === p.key && es[i].open === p.open) return es[i];
+    return null;
+  }
+  // A Health lesson is given whole, or (with no SUITE_TEXT to read it) only named: a step left out is worse than none.
+  function fromPassages(list) {
+    var S = suite(), out = [];
+    (list || []).forEach(function (p) {
+      var e = entryOf(p);
+      if (!e || typeof e.open !== "function" || out.length >= MOST) return;
+      out.push(item(e, e.app === "health" && e.kind === "lesson" ? (S.text ? S.text(e) : "") : String(p.text || "")));
+    });
+    return out;
+  }
+
+  // --- the steps: each gives a result, or null when it has nothing to say ------
+  function rule(q) {
+    var g = L.ai && L.ai.guard ? L.ai.guard(straight(q)) : null;
+    return g && g.reply ? result(q, "rule", true, [], { say: String(g.reply).replace(/^ANSWER: /, "") }) : null;
+  }
+  // healthLessons is asked only of a health need: of a how-to it also takes a word in another sense ("dig a well")
+  function health(typed) {
+    var q = straight(typed);
+    if (!L.healthNeed || !L.healthLessons || !L.healthNeed(q)) return null;
+    var items = fromPassages(L.healthLessons(q));
+    return items.length ? result(typed, "health", true, items) : null;
+  }
+  function about(q) {
+    var S = suite(), c = S.chat && S.chat.about && S.catalog && S.chat.about(q) ? S.catalog(q) : null;
+    return c ? result(q, "about", false, [], { catalog: c }) : null;
+  }
+  // as SUITE_CHAT's own provider reads them: how long a food keeps is answered by the Food tile or not at all
+  function matches(q) {
+    var S = suite(), C = S.chat || {};
+    if (!S.passages) return null;
+    var how = !!(C.howTo && C.howTo(q)), keeps = !how && !!(C.keeps && C.keeps(q));
+    var src = S.passages(q, q, { detail: true, max: 3, strong: true });
+    if (keeps) src = src.length && src[0].app === "food" ? src.filter(function (p) { return p.app === "food"; }) : [];
+    var items = fromPassages(src);
+    return items.length ? result(q, "matches", how || keeps, items) : null;
+  }
+  function near(q) {
+    var S = suite();
+    if (!S.search) return null;
+    var hits = S.search(q, { max: 60, kinds: { lesson: 1, guide: 1, deck: 1, tile: 1 } }).filter(function (h) {
+      return typeof h.e.open === "function" && (h.exact || h.wcover > 0.99 || (h.rare && h.wcover >= 0.5));
+    });
+    return hits.length ? result(q, "near", false, hits.slice(0, MOST).map(function (h) { return item(h.e, ""); })) : null;
+  }
+
+  var STEPS = [rule, health, about, matches, near];
+  window.Lantern.findOffline = {
+    lookup: function (q) {
+      var t = step(function () { return String(q === null || q === undefined ? "" : q).trim(); }) || "", r = null, i;
+      if (!LETTER.test(t)) return result(t, "hint", false);
+      for (i = 0; i < STEPS.length && !r; i++) r = step(function () { return STEPS[i](t); });
+      return guarded(r || result(t, "none", false), t);
+    }
+  };
+})();
+// ===========================================================================
+// MODULE: FIND_OFFLINE - END
+
+// MODULE: CHAT_FIND - START
+// Depends: CORE, ASSIST_CHAT, SUITE_CARD, FIND_OFFLINE
+// Exports: NONE
+// Boundary: The button 'Find offline' beside Chat's Send (Lantern.chatTools), the card it shows, and the same card when no AI answered a question Lantern has a lesson for. Changes no message sent to an AI and no history.
+// ===========================================================================
+// Lantern.findOffline.lookup (FIND_OFFLINE) says what fits and how sure it is;
+// this shows it and says no more than it was told. Chat's box, its messages
+// and its history are left as they are: Lantern.CHAT.turn is only watched,
+// and what it gives or throws goes on untouched. Lantern.chatTools, CHAT.turn,
+// suite.card and textReader are used when they are there.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.el || !L.findOffline) return;
+  var el = L.el, C = L.CHAT, asked = 0;
+  var css = document.createElement("style");
+  css.textContent = ".cf-found{border:1px solid var(--line);border-radius:10px;padding:8px 11px;margin:6px 0;background:var(--soft);min-width:0;overflow-wrap:anywhere}" +
+    ".cf-found .cf-q{font-weight:600;max-height:6em;overflow:auto}" +
+    ".cf-found .cf-say{margin:4px 0 8px;white-space:pre-wrap}" +
+    ".cf-found .cf-item{margin:6px 0}" +
+    ".cf-found .cf-open{max-width:100%;height:auto;white-space:normal;text-align:left;overflow-wrap:anywhere}" +
+    ".cf-found summary{cursor:pointer;padding:6px 0;font-size:14px}" +
+    ".cf-found .cf-text{white-space:pre-wrap;padding:2px 0 6px}";
+  document.head.appendChild(css);
+
+  function entry(item) {
+    var name = item.title + (item.appName && item.appName !== item.title ? " (" + item.appName + ")" : "");
+    var row = el("div", { "class": "cf-item" }, [el("button", { "class": "cf-open", text: name, onclick: function () {
+      try { item.open(); } catch (e) { /* that one does not open; the rest of the card stays */ }
+    } })]);
+    if (item.text) row.appendChild(el("details", {}, [
+      el("summary", { text: item.whole ? "Read it here (all of it)" : "Read the part that fits (there is more in it)" }),
+      el("div", { "class": "cf-text", text: item.text })]));
+    return row;
+  }
+  // r: what lookup gave. Everything goes in as text, never as HTML.
+  function card(r) {
+    var box = el("section", { "class": "cf-found", tabindex: "-1", "aria-label": "Found offline in Lantern, with no AI" }, [
+      el("div", { "class": "cf-q", text: "Find offline: " + r.q }),
+      el("div", { "class": "cf-say", role: "status", text: r.say + (r.note ? " " + r.note : "") })]);
+    r.items.forEach(function (item) { box.appendChild(entry(item)); });
+    if (r.catalog && L.suite && L.suite.card) box.appendChild(L.suite.card(r.catalog));
+    return box;
+  }
+
+  // the button; the words stay in the box, so that Send can still ask an AI
+  (L.chatTools = L.chatTools || []).push({ id: "find", label: "Find offline", title: "Look in Lantern's own lessons and help pages, with no AI", run: function (api) {
+    var c;
+    try {
+      c = card(L.findOffline.lookup(api.input.value));
+      api.node(c);
+    } catch (e) {
+      api.note("Lantern could not read its own list. Open a tile from Home to see its lessons.");
+      return;
+    }
+    c.focus();
+  } });
+
+  // No AI answered: the lesson, only when Lantern is sure of it and nothing of a reply came.
+  function attached() { return !!(L.textReader && L.textReader.attached); }
+  if (!C || typeof C.turn !== "function") return;
+  var turn = C.turn;
+  C.turn = function (msgs, q, ui, opts) {
+    var before = null, mine = 0, p;
+    try { if (ui && ui.node && ui.note && !(opts && opts.headless)) { mine = ++asked; if (!attached()) before = msgs.slice(); } } catch (e) { before = null; }
+    p = turn.apply(this, arguments);
+    // the caller gets the very promise the old turn made, so its error too; this only listens beside it
+    if (before && p && p.then) p.then(null, function () {
+      try {
+        var added = msgs.filter(function (m) { return before.indexOf(m) < 0; }), r, c;
+        if (!added.length || attached()) return;
+        // an answer in part, or a picture sent with the question (its message is then a list)
+        if (added.some(function (m) { return m.role === "assistant" || typeof m.content !== "string"; })) return;
+        r = L.findOffline.lookup(q);
+        if (!r.sure || !r.items.length) return;
+        r.say = String(r.say).replace("No AI was asked", "No AI answered");   // here one was asked
+        c = card(r);
+        // after Chat has written the failure itself; not under a question sent since
+        setTimeout(function () {
+          try {
+            if (mine !== asked) return;
+            ui.note("No AI answered. Lantern looked in its own lessons for your question:");
+            ui.node(function () { return c; });
+          } catch (e) { /* the failure stands alone, as without this */ }
+        }, 0);
+      } catch (e) { /* the failure stands alone, as without this */ }
+    });
+    return p;
+  };
+})();
+// ===========================================================================
+// MODULE: CHAT_FIND - END
 // ===========================================================================
 // ===========================================================================
 // MODULE: LIBRARY_CATALOG - START
@@ -115005,7 +115248,7 @@ M.check = function (html, opts) {
 // MODULE: MADE_TILE_GUARD - START
 // Depends: CORE
 // Exports: NONE
-// Boundary: Lantern.madeTile.guard: the text of the guard in a made tile's page, by which no script there can make a link or a frame; when it is dropped no made tile runs at all. Also remedy(kind, said): what to write in place of what was refused; lineWith(html, said): its line; beside(does, f), how(e), gap(f, then): a press or a caret beside the frame.
+// Boundary: Lantern.madeTile.guard: the text of the guard in a made tile's page, by which no script there can make a link or a frame; when it is dropped no made tile runs at all. No voice; Esc twice is Lantern's. Also remedy(kind, said): what to write in place of what was refused; lineWith(html, said): its line; beside(does, f), how(e), gap(f, then): a press or a caret beside the frame.
 (function () {
   "use strict";
   var L = window.Lantern, M;
@@ -115017,7 +115260,21 @@ M.check = function (html, opts) {
   // name (createElement, createElementNS, createDocument), from html (every sink passes one rule, clean), from a copy of one
   // that is there, or from a page of its own (a frame's is of another origin and cannot be read). A maker not known here is
   // taken away. guard runs first in the tile's page, on one line: no comments, every ; written.
+  // No voice, and no listening: some browsers' speak or listen through a server, so the words would leave.
+  // Esc twice (MADE_TILE_KEYS ends the tile): heard before any script of the tile, a real key only (a tile can make up keys, and
+  // no page can change isTrusted), timed by the event, for a slow tile hears it late. A late document.write takes the listener off.
   M.guard = function (W, tell, at, put, off, exec, cut) {
+    (function (call, own, E, post) {
+      function get(o, k) { return call.bind(own(o, k).get); }
+      var key = get(E, "key"), repeat = get(E, "repeat"), when = get(W.Event.prototype, "timeStamp"), last = 0;
+      W.addEventListener("keydown", function (e) {
+        var t;
+        if (!e.isTrusted || repeat(e)) return;
+        t = key(e) === "Escape" ? when(e) : 0;
+        if (t && last && t - last <= 1000) { t = 0; post({ lantern: "made-tile", t: "out" }, "*"); }
+        last = t;
+      }, true);
+    })(Function.prototype.call, Object.getOwnPropertyDescriptor, W.KeyboardEvent.prototype, W.top.postMessage.bind(W.top));
     var D = W.document, P = W.Document.prototype, I = W.DOMImplementation.prototype, R = W.CustomElementRegistry, made = {};
     var call = Function.prototype.call, join = call.bind([].join), KNOWN = /^(createElement|createElementNS|createTextNode|createComment|createDocumentFragment|createCDATASection|createProcessingInstruction|createAttribute|createAttributeNS|createEvent|createRange|createNodeIterator|createTreeWalker|createExpression|createNSResolver|createDocument|createDocumentType|createHTMLDocument|createContextualFragment|parseFromString)$/;
     function same(s) { return s; }
@@ -115040,7 +115297,7 @@ M.check = function (html, opts) {
 
     Object.getOwnPropertyNames(W).forEach(function (k) {
       var o, maker = /^(HTML|XML|)Document$|^(DOMImplementation|DOMParser|Range|Element|ShadowRoot|DocumentFragment|Node|TrustedHTML|HTMLTemplateElement)$/.test(k);
-      if (/RTCPeerConnection$|^(WebTransport|XSLTProcessor)$/.test(k)) return off(W, k);
+      if (/RTCPeerConnection$|^(WebTransport|XSLTProcessor)$|speech/i.test(k)) return off(W, k);
       if (!/^[A-Z]/.test(k) || typeof (o = W[k]) !== "function") return;
       [o, o.prototype].forEach(function (x) {
         if (x) Object.getOwnPropertyNames(x).forEach(function (n) {
@@ -115118,6 +115375,7 @@ M.check = function (html, opts) {
       if (s === "a file saved") return "No file can be saved from here: show the text in the page, to be copied.";
       return /^(link|[a-z-]+-src(-elem|-attr)?) ((https?|wss?|ftp):|\W\W\w)/i.test(s) ? NET : "";
     }
+    if (/\b(speechSynthesis|SpeechSynthesisUtterance)\b/.test(s)) return "There is no voice here: write the words into the page.";
     if (/localStorage|sessionStorage|indexedDB|IDBFactory|cookie/i.test(s) && /SecurityError|sandboxed|denied|insecure/i.test(s)) return "There is no storage here: keep it in a variable.";
     return /Failed to fetch|NetworkError|Failed to load \x27http/i.test(s) ? NET : "";
   };
@@ -115314,6 +115572,142 @@ M.check = function (html, opts) {
   };
 })();
 // MODULE: MADE_TILE_FRAME - END
+
+// MODULE: MADE_TILE_KEYS - START
+// Depends: CORE, MADE_TILE_GUARD, MADE_TILE_FRAME
+// Exports: NONE
+// Boundary: Leaving a made tile with the keyboard alone: Lantern's own side. Wraps Lantern.madeTile.run, how, say and shell: the caret coming back from the tile to anything of Lantern's, or Esc twice in it (told by MADE_TILE_GUARD), ends the tile and it is said; writes how to leave beside a tile that runs. Also says what to write where a voice was surely asked for by window or by a variable. Adds no name to Lantern.
+(function () {
+  "use strict";
+  var L = window.Lantern, M = L && L.madeTile;
+  if (!M || typeof M.run !== "function" || typeof M.how !== "function" || typeof M.say !== "function") return;
+  var run = M.run, how = M.how, say = M.say, live = null;   // live: the tile that runs, once its frame is there
+  var LINE = "With the keyboard: press Esc twice to leave the tile. That stops it.";
+  var PRESSED = "Lantern stopped the tile because you clicked or typed outside it.", LEFT = "Lantern stopped the tile because you left it with the keyboard.";
+  var AGAIN = " Press Try it to run it again.";
+
+  // the shell around the tile's page: a tile can send the caret there (parent.focus()), and then one Esc is enough
+  function shellHears() {
+    window.addEventListener("keydown", function (e) {
+      if (e.isTrusted && e.key === "Escape" && !e.repeat) window.parent.postMessage({ lantern: "made-tile", t: "out" }, "*");
+    }, true);
+  }
+  if (typeof M.shell === "function") (function (shell) {
+    M.shell = function () { return shell.apply(M, arguments) + "<" + "script>(" + shellHears + ")();<\u002Fscript>"; };
+  })(M.shell);
+
+  // The browser's words for a voice that is not there name it only when it was asked for by its bare name. Said only when sure:
+  // what was read of nothing on that line was read of window's voice, or of a name that is given the voice, once, and is used
+  // for nothing else in the tile (the same name in another function may be another thing); or such a name was called with new
+  var VOICE = "There is no voice here: write the words into the page.";
+  var ASKED = "(?:(?:window|self|globalThis)\\s*\\.\\s*)?(?:speechSynthesis|(?:webkit)?SpeechRecognition)";
+  var GIVEN = "(^|[^\\w$.])([\\w$]+(?:\\.[\\w$]+)*)\\s*=\\s*" + ASKED + "(?:\\s*\\|\\|\\s*(?:null|undefined|" + ASKED + "))*[ \\t]*(?=[;,\\r\\n]|$)";
+  function word(k) { return k.replace(/[$.]/g, "\\$&"); }
+  function count(s, re) { return (s.match(new RegExp(re, "g")) || []).length; }
+  // every place of the name but the one that gives it (or makes the object it is in) is name. or new name
+  function once(html, k) {
+    var all = "(?:^|[^\\w$])" + word(k) + "(?![\\w$])";
+    return count(html, all) === 1 + count(html, all + "\\s*\\.") + count(html, "(?:^|[^\\w$.])new\\s+" + word(k) + "(?![\\w$])");
+  }
+  function voiceNames(html) {
+    var re = new RegExp(GIVEN, "g"), out = [], m, top;
+    while ((m = re.exec(html))) {
+      top = m[2].split(".")[0];
+      if (once(html, m[2]) && (top === m[2] || once(html, top))) out.push(m[2]);
+    }
+    return out;
+  }
+  function ofVoice(said, line, html) {
+    var names, x;
+    said = said.split(" -- in this line: ")[0];
+    if (/\b(?:webkit)?SpeechRecognition\b.* is not (?:a constructor|defined)/.test(said)) return true;
+    names = voiceNames(html);
+    x = /([\w$]+) is not a constructor/.exec(said);
+    if (x) return names.indexOf(x[1]) >= 0;
+    x = /of (?:undefined|null) \x28(?:reading|setting) \x27([\w$]+)\x27/.exec(said);
+    if (!x) return false;
+    x = "\\s*\\.\\s*" + word(x[1]) + "(?![\\w$])";
+    line = line.replace(/(^|\s)\/\/.*$/, "");
+    names = names.map(function (k) { return "[^\\w$.]" + word(k); }).concat("(?:window|self|globalThis)\\s*\\.\\s*speechSynthesis");
+    return count(line, x) > 0 && count(line, x) === count(" " + line, "(?:" + names.join("|") + ")" + x);
+  }
+  function advise(rep, html) {
+    ((rep && rep.problems) || []).forEach(function (p) {
+      if (p.kind === "error" && !p["do"] && p.line > 0 && ofVoice(String(p.said), html.split("\n")[p.line - 1] || "", html)) p["do"] = VOICE;
+    });
+    return rep;
+  }
+
+  // MADE_TILE_FRAME asks this at each press, key and focus on Lantern's page, and ends the tile on an answer. A caret that
+  // has been in the tile and is on something of Lantern's has left it. Before that a person may walk past with Tab
+  M.how = function (e) {
+    var h = how.apply(M, arguments);
+    if (h || !live || !live.had || !e.target || typeof e.target.focus !== "function") return h;
+    live.left = true;
+    return "box";
+  };
+
+  M.say = function (r) {
+    var s = say.apply(M, arguments);
+    if (!r || !r.byKeyboard) return s;
+    return s.indexOf(PRESSED) < 0 ? (s ? s + " " : "") + LEFT + AGAIN : s.split(PRESSED).join(LEFT);
+  };
+
+  M.run = function (host, html, opts) {
+    var me = { had: false, left: false }, o = {}, k, f, line, r;
+    if (!host || !host.closest) return run.apply(M, arguments);
+
+    function told(rep) { if (me.left && rep) rep.byKeyboard = true; return advise(rep, String(html)); }
+    function inTile() { return !!f && f.parentNode && document.activeElement === f; }
+    function look() { if (inTile()) me.had = true; }
+    function blurred() { look(); setTimeout(look, 10); }
+    // Esc twice, from the tile's own page (MADE_TILE_GUARD), or Esc from the shell. The tile can send it too: all it does is end that tile
+    function hear(e) {
+      var d;
+      try {
+        if (!e.source || !inTile() || (e.source !== f.contentWindow && e.source !== f.contentWindow[0])) return;
+        d = e.data;
+        if (!d || d.lantern !== "made-tile" || d.t !== "out") return;
+      } catch (x) { return; }
+      me.had = me.left = true;
+      if (!host.hasAttribute("tabindex")) host.setAttribute("tabindex", "-1");
+      host.focus({ preventScroll: true });   // the caret on the host is itself a leaving, by M.how
+      if (f.parentNode) r.stop();
+    }
+    function gone() {
+      window.removeEventListener("message", hear);
+      window.removeEventListener("blur", blurred);
+      if (line && line.parentNode) line.parentNode.removeChild(line);
+      if (live === me) live = null;
+    }
+
+    for (k in opts || {}) o[k] = opts[k];
+    // the last call comes when the frame has gone; after a press, with its click, so that no button moves from under it
+    o.onChange = function (rep) {
+      if (f && !f.parentNode) gone();
+      if (opts && typeof opts.onChange === "function") opts.onChange(told(rep));
+    };
+    r = run.call(M, host, html, o);
+    f = host.lastChild;
+    if (!r || !f || f.tagName !== "IFRAME") return r;
+    r = { stop: r.stop, report: (function (report) { return function () { return told(report()); }; })(r.report), done: r.done.then(told) };
+    // the hidden trial: nobody can be in it
+    if (host.closest("[inert]")) return r;
+
+    live = me;
+    f.title += ". Press Esc twice to leave it; that stops it";
+    window.addEventListener("blur", blurred);
+    window.addEventListener("message", hear);
+    if (host.parentNode) {
+      line = document.createElement("p");
+      line.className = "muted";
+      line.textContent = LINE;
+      host.parentNode.insertBefore(line, host);
+    }
+    return r;
+  };
+})();
+// MODULE: MADE_TILE_KEYS - END
 
 // MODULE: MADE_TILE_KEEP - START
 // Depends: CORE, STORAGE, RESTORE_GROUPS, MADE_TILE_READ

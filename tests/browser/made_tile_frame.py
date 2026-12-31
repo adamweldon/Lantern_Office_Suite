@@ -356,12 +356,13 @@ def caret(p, mode):
         start("<p>x</p><input id=i style='position:fixed;left:0;top:0;width:300px;height:200px'>")
         n = 0
         while n < 15 and ev(pg, "() => document.activeElement.id") != "mt-src":
-            pg.keyboard.press("Shift+Tab")
+            pg.keyboard.press("Shift+Tab", delay=120)     # held, as a hand holds it: a press of 0 ms hangs Playwright when the tile goes under it
             pg.wait_for_timeout(60)
             n += 1
         pg.keyboard.press("Control+A")
         r = typed_in("#mt-src")
-        C.ok(say + "Shift and Tab out of the tile to a box (%d times): every letter is in it, and it is said" % n, r == [SECRET, 0, True] and STOPPED in out(), [r, out()])
+        # 1.24.71 (MADE_TILE_KEYS): the tile ends at the first button on the way, not at the box, and says it was left with the keyboard
+        C.ok(say + "Shift and Tab out of the tile to a box (%d times): every letter is in it, and it is said" % n, r == [SECRET, 0, True] and "because you left it with the keyboard" in out(), [r, out()])
         # order L4 (2026-12-28; until then this row held that Keep leaves the tile running): keys typed after a press on a button of
         # Lantern's, with no click in a box, went to the tile. Now a press beside the frame ends it, and the button still works
         for q in ("#mt-keep", "#mt-back", "button[aria-label^='Help and']", "header", "#mt-file"):
