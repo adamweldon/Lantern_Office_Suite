@@ -23,6 +23,17 @@ args = [a for a in args if not a.startswith("-")]
 INNER = args[0] if args else os.path.join(ROOT, "src", "lantern.inner.html")
 CASES_PATH = os.path.join(HERE, "cases.json")
 CASES = json.load(open(CASES_PATH, encoding="utf-8"))
+# (1.24.72, mended by the lead on 2027-01-01) Two cases type a date with no year ("1-Jan", "Jun 3"), which Excel and
+# Lantern read as a day of the year the computer is in. Their expected numbers were written in 2026 and failed on the
+# first day of 2027 with nothing wrong in the page. The expected day number is moved to the same day of this year.
+import datetime as _dt
+_shift = (_dt.date(_dt.date.today().year, 1, 1) - _dt.date(2026, 1, 1)).days
+if _shift and "--record" not in sys.argv:
+    for _c in (CASES if isinstance(CASES, list) else CASES.get("cases", [])):
+        if isinstance(_c, dict) and _c.get("id") in ("typed-23", "notdate-jun3"):
+            for _k, _v in list(_c["expected"].get("lo", {}).items()):
+                _m = _dt.date(1899, 12, 30) + _dt.timedelta(days=_v)
+                _c["expected"]["lo"][_k] = (_dt.date(_m.year + (_dt.date.today().year - 2026), _m.month, _m.day) - _dt.date(1899, 12, 30)).days
 XSD = os.environ.get("LANTERN_SML_XSD") or next(iter(glob.glob("/mnt/skills/public/*/scripts/office/schemas/ISO-IEC29500-4_2016/sml.xsd")), None)
 SKIPS = []
 try:
