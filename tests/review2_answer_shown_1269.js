@@ -34,6 +34,8 @@ async function solve(L, r) {
 }
 setTimeout(async function () {
   var L = w.Lantern, L0 = w0.Lantern, i, r, g, s;
+  // (1.24.72) AI_CARD_FILLED stands over AI_ANSWER_SHOWN where a grammar reads the question whole: take it off to hold what is held here
+  if (L.aiCardFilled) L.aiPrompt.assist = L.aiCardFilled.plain; if (L0.aiCardFilled) L0.aiPrompt.assist = L0.aiCardFilled.plain;
   if (!MOD.test(cand)) { wrong++; console.log("FAIL the module is not in the page"); }
   for (i = 0; i < rows.length; i++) {
     r = rows[i];

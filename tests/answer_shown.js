@@ -138,6 +138,8 @@ var UNMOVED = ["a:mandela-president", "a:rice-kg", "a:power-bill", "a:need-batte
 var w = T.boot(SRC), w0 = T.boot(path.join(TMP, "dropped.html"));
 setTimeout(async function () {
   var L = w.Lantern, L0 = w0.Lantern, list = all(L);
+  // (1.24.72) AI_CARD_FILLED stands over AI_ANSWER_SHOWN where a grammar reads the question whole: take it off to hold what is held here
+  if (L.aiCardFilled) L.aiPrompt.assist = L.aiCardFilled.plain; if (L0.aiCardFilled) L0.aiPrompt.assist = L0.aiCardFilled.plain;
   if (RECORD) {
     var rec = {};
     list.forEach(function (x) { rec[x.id] = MODES.map(function (m) { return md5(prompt(L, x.it.q, m)); }); });

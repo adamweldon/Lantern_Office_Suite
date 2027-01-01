@@ -19,6 +19,12 @@ chat "send me the capability list").
 One line each: the date, the version, the tile, what a person can do now, and
 how the AI reaches it ("by hand only" when it cannot yet).
 
+- 2026-12-31, 1.24.72, Search: find tiles, lessons, help pages, Sheets functions, flashcard decks, templates and Compose tasks in one list, with the words in any order; choose a kind, see how many there are, and do it all by the keyboard. Nothing typed is kept. The AI: by hand only.
+- 2026-12-31, 1.24.72, Search: type a trouble in plain words ("my son is choking") and get what Find offline gives: the lesson to open, with its text only where Lantern is sure, or a safety rule alone. Not every trouble finds its right lesson first. The AI: by hand only (it is given the same lessons by itself in Chat).
+- 2026-12-31, 1.24.72, every lesson and help page: read it with the keyboard alone. The caret goes in and comes back, Tab stays inside, Esc closes the top one only, and a word that opens another lesson opens by Enter or Space. The AI: by hand only.
+- 2026-12-31, 1.24.72, Learn Math: open a lesson and tick it off with the keyboard alone; the caret stays on the tick and the count is said. The AI: by hand only.
+- 2026-12-31, 1.24.72, About: read truly where your work is kept, that not everything is, what the backup leaves out, what can leave the device, and which version this is. The AI: by hand only.
+- 2026-12-31, 1.24.72, Assist (the small models): for a question one of Lantern's four grammars reads whole (a trip, how long a store lasts, what dozens cost, what electricity costs) the short and the library prompts give the sum written out with the question's numbers, two lines to copy. Not in Chat or the full prompt. The AI: reaches it by itself. No real model has run on it yet.
 - 2026-12-30, 1.24.71, Chat: Find offline, a button beside Send. With no AI, type a trouble or a topic in plain words and get Lantern's own lessons and help pages to open; the text is on the card only where Lantern is sure. The AI: by hand only (it is given the same lessons by itself).
 - 2026-12-30, 1.24.71, Chat: when you sent a question and no AI answered, the lesson Lantern is sure of is there to open, under the failure. The AI: by hand only.
 - 2026-12-30, 1.24.71, Chat, Find offline: a question that asks an amount gets lesson titles only, and is told that Lantern gives no dose of any medicine, so that no figure in a lesson is taken for a dose. Some forms of the question are not caught. The AI: by hand only.

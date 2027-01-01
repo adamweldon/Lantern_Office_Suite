@@ -22,6 +22,8 @@ fs.writeFileSync(tmp, page.replace(MOD, function () { return "\n"; }));
 var w = T.boot(SRC), w0 = T.boot(tmp);
 setTimeout(function () {
   var L = w.Lantern, L0 = w0.Lantern, moved = [], full = [], differ = [], after = [], digit = [];
+  // (1.24.72) AI_CARD_FILLED stands over AI_ANSWER_SHOWN where a grammar reads the question whole: take it off to hold what is held here
+  if (L.aiCardFilled) L.aiPrompt.assist = L.aiCardFilled.plain; if (L0.aiCardFilled) L0.aiPrompt.assist = L0.aiCardFilled.plain;
   rows.forEach(function (r) {
     var s = prompt(L, r.question, "short"), l = prompt(L, r.question, "library"), got = shown(s), same = JSON.stringify(got) === JSON.stringify(r.got), v;
     want[r.verdict]++;

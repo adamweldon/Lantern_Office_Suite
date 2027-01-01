@@ -33,6 +33,8 @@ w.HTMLElement.prototype.scrollIntoView = function () {}; w.scrollTo = function (
 w.eval(js);
 setTimeout(async function () {
   var L = w.Lantern, A = L.assist;
+  // (1.24.72) the numbers line is not in a prompt that ends with the sum written out (AI_CARD_FILLED): read the prompt under it
+  if (L.aiCardFilled) L.aiPrompt.assist = L.aiCardFilled.plain;
   var TWO = { "invented-input": 1, "number-not-in-question": 1 };
   // every check, as Lantern.assist.solve calls them (ctx without passages)
   function flags(q, text) {

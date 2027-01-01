@@ -1,0 +1,101 @@
+// MODULE: AI_CARD_BACK - START
+// Depends: ASSIST_CORE, AI_CHECKS, AI_NO_FORMULA, AI_QUESTION_SAY, AI_CARD_LINE, AI_CARD_READ
+// Exports: NONE
+// Boundary: Lantern.aiCardBack = {agrees(r, run, ctx) -> boolean}: for a question Lantern.aiCardRead reads whole, a reply whose sum gives another number, could not be run, or is a number with no sum goes back once with the card's filled line and its ANSWER line. Adds the check card-differs, a first entry in Lantern.assistNoFormula, and wraps Lantern.aiQuestionSay. Changes no reply; says nothing for any other question.
+// (1.24.72, order h2) Seen on GitHub's runs of 1.24.58 to 1.24.70: a typed result with no sum, or a sum with its parts in
+// another order, for a question Lantern had read whole. It was shown to the person with nothing said, or went back with an
+// error and an offer of NEED, though nothing was missing. A right reply comes first (CLAUDE.md, rule 7): agrees() looks at
+// every number the reply worked out or said, allows rounding and a change of unit, and says true when it is not sure.
+(function () {
+  "use strict";
+  var L = window.Lantern;
+  if (!L || L.aiCardBack) return;
+  // the units a right answer may be in instead: what the card's value is multiplied by
+  var UNITS = { trip: [60, 1 / 60, 3600, 1 / 3600], days: [24, 1440, 1 / 7], cost: [100, 1 / 100] };
+  var last = null;   // {words, doubts}: what goes back for the question questioned last, and the doubts said of it
+
+  function read(q) {
+    var R = L.aiCardRead;
+    try { return (R && typeof R.read === "function" && R.read(q)) || null; } catch (e) { return null; }
+  }
+  function words(r) {
+    return "Lantern has a recipe for this question and has put the question\u2019s numbers in it.\n" +
+      "Now reply with these two lines and nothing else:\n" + r.line + "\nANSWER: " + r.say;
+  }
+
+  function number(x) { return typeof x === "number" && isFinite(x); }
+  function near(x, v) { return Math.abs(x - v) <= 0.01 * Math.abs(v) * (1 + 1e-9); }
+  // the decimals of x, written to 12 digits (so that 0.1 + 0.2 has one)
+  function decimals(x) {
+    var m = /^-?\d+(?:\.(\d+))?(?:e([+-]\d+))?$/.exec(String(Number(x.toPrecision(12))));
+    return m ? Math.max(0, (m[1] || "").length - Number(m[2] || 0)) : 0;
+  }
+  // v rounded up, down or to the nearest, at x's own decimals
+  function rounded(x, v) { return Math.abs(x - v) < Math.pow(10, -decimals(x)); }
+  function same(x, r) {
+    return number(x) && (near(x, r.value) || rounded(x, r.value) ||
+      (UNITS[r.kind] || []).some(function (k) { return near(x, r.value * k); }));
+  }
+  // a number written in the ANSWER: 1,000 is 1000; the 1 of {ANS1} is not one
+  function said(answer, v) {
+    var t = String(answer || "").replace(/\x7B\s*[A-Za-z][^\x7D]*\x7D/g, " ").replace(/(\d),(?=\d{3}(?!\d))/g, "$1");
+    return (t.match(/\d*\.\d+|\d+/g) || []).some(function (s) {
+      return near(Number(s), v) || (s.indexOf(".") >= 0 && rounded(Number(s), v));
+    });
+  }
+  function agrees(r, run, ctx) {
+    try {
+      return same(run.value, r) || (run.steps || []).some(function (s) { return !!s && s.ok && same(s.value, r); }) ||
+        said(ctx && ctx.parsed && ctx.parsed.answer, r.value);
+    } catch (e) { return true; }
+  }
+
+  // 1. a sum that ran and gives another number
+  function differs(question, exprText, run, ctx) {
+    var A = L.assist, r, w, doubt;
+    if (!exprText || !run || !number(run.value) || (ctx && ctx.sources && ctx.sources.length)) return null;
+    r = read(question);
+    if (!r || agrees(r, run, ctx)) return null;
+    doubt = "Lantern\u2019s recipe for this question gives " + A.fmtResult(r.value) + " (" + r.out + "), and this sum gives " +
+      A.fmtResult(run.value) + "; the recipe\u2019s line is " + r.line;
+    // (Assist and Chat try a mended copy of the sum before they send: both doubts are this question's, so both are kept)
+    w = words(r);
+    if (!last || last.words !== w) last = { words: w, doubts: [] };
+    if (last.doubts.indexOf(doubt) < 0) last.doubts = last.doubts.slice(-3).concat(doubt);
+    return doubt;
+  }
+  differs.id = "card-differs";
+  var CHK = L.assistChecks = L.assistChecks || [];
+  if (!CHK.some(function (c) { return !!c && c.id === differs.id; })) CHK.push(differs);
+
+  // 2. the words for that doubt, whatever stands beside it
+  var say = L.aiQuestionSay;
+  L.aiQuestionSay = function (doubts, opts) {
+    if (last && Array.isArray(doubts) && !(opts && opts.sources) &&
+      doubts.some(function (d) { return last.doubts.indexOf(d) >= 0; })) return last.words;
+    return typeof say === "function" ? say.apply(this, arguments) : null;
+  };
+
+  // 3. a sum that could not be run, or a number with no sum: which replies are the second kind, the other functions say
+  var NF = L.assistNoFormula = L.assistNoFormula || [];
+  function noSum(question, text, parsed, cards) {
+    var p = parsed || {}, r = p.lookup ? null : read(question), run, back;
+    if (!r) return null;
+    if (p.exprText) {
+      run = L.assist.run(p.exprText);
+      back = run.value === null && run.steps.some(function (s) { return !s.ok; });
+    } else {
+      back = NF.some(function (fn) {
+        var other = null;
+        if (fn === noSum) return false;
+        try { other = fn(question, text, parsed, cards); } catch (e) { other = null; }
+        return !!(other && other.prompt);
+      });
+    }
+    return back ? { kind: "card", prompt: words(r) } : null;
+  }
+  NF.unshift(noSum);
+
+  L.aiCardBack = { agrees: agrees };
+})();
+// MODULE: AI_CARD_BACK - END

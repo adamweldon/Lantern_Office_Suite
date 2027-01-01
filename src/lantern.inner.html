@@ -9,7 +9,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.71 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.72 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -213,7 +213,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.71",
+  version: "1.24.72",
   apps: {},
   order: []
 };
@@ -1244,6 +1244,157 @@ Lantern.mathLessons = (function () {
 })();
 // ===========================================================================
 // MODULE: LESSON_PRINT - END
+
+// MODULE: DIALOG_KEYS - START
+// Depends: CORE, GUIDE, MATH_LESSONS
+// Exports: NONE
+// Boundary: A lesson or a help page used with the keyboard alone: the caret goes into it, stays in it, and comes back; Esc closes the one on top only; a word that opens a lesson is reached by Tab and opened by Enter or Space. Watches the page; adds no name to Lantern.
+// GUIDE and MATH_LESSONS open and close their own dialogs, and many modules use them: this one watches from outside. Ours are
+// the lessons, Chemistry's element card and the help pages; any other dialog moves the caret itself and is left as it is.
+(function () {
+  "use strict";
+  var D = document, Watch = window.MutationObserver;
+  var NATIVE = /^(a|button|input|summary)$/i;
+  var CONTROLS = "a[href],button,input,select,textarea,summary,iframe,[tabindex]";
+  var opened = [];   // {box, from}: our dialogs on the page, the lowest first, and where the caret was before each
+  var held = "", spent = false;   // Enter or Space while it is down; spent: a dialog of ours opened or closed in this press
+  if (typeof Watch !== "function" || !D.addEventListener) return;
+
+  function list(root, sel) { return Array.prototype.slice.call(root.querySelectorAll(sel)); }
+  function has(n, name) { return (" " + (n.getAttribute("class") || "") + " ").indexOf(" " + name + " ") >= 0; }
+  function closer(box) { return list(box, ".guide-head button").filter(function (b) { return b.textContent === "Close"; })[0]; }
+  function ours(n) {
+    var c;
+    if (!n || n.nodeType !== 1 || n.parentNode !== D.body || !has(n, "guide-overlay") || !n.querySelector(".guide-body")) return false;
+    c = closer(n);
+    return !!c && (has(n, "lesson-overlay") || c.getAttribute("aria-label") === "Close help");
+  }
+  // as the shell has it: the last in the page is the one on top
+  function dialogs() { return list(D, ".guide-overlay"); }
+  function caret() { var a = D.activeElement; return a && a !== D.body && a !== D.documentElement ? a : null; }
+  function put(n) { if (n && n.focus) n.focus({ preventScroll: true }); }
+
+  // --- the words that open a lesson (never in a text being written: it would be saved with them) ---
+  function isWord(n) { return !!n && n.nodeType === 1 && n.hasAttribute("data-lesson") && !NATIVE.test(n.tagName) && !n.isContentEditable; }
+  function words(root) {
+    if (root) list(root, "[data-lesson]").forEach(function (n) {
+      if (!isWord(n) || n.hasAttribute("tabindex")) return;
+      n.setAttribute("tabindex", "0");
+      n.setAttribute("role", "button");
+    });
+  }
+
+  // --- opened and closed ---
+  function enter(box) {
+    var body = box.querySelector(".guide-body"), at = caret();
+    spent = !!held;
+    opened.push({ box: box, from: at && !box.contains(at) ? at : null });
+    box.setAttribute("aria-modal", "true");
+    if (!body.hasAttribute("tabindex")) body.setAttribute("tabindex", "0");
+    words(box);
+    if (!at || !box.contains(at)) put(closer(box));
+  }
+  function leave(o) {
+    // a dialog still open over this one goes back to where this one would have
+    opened.forEach(function (x) { if (x.from && o.box.contains(x.from)) x.from = o.from; });
+    if (!caret() && o.from && D.body.contains(o.from)) put(o.from);
+  }
+  function look() {
+    var gone;
+    if (!window.document || !D.body) return;   // the window is closed
+    gone = opened.filter(function (o) { return o.box.parentNode !== D.body; });
+    opened = opened.filter(function (o) { return gone.indexOf(o) < 0; });
+    if (gone.length) spent = !!held;
+    gone.reverse().forEach(leave);
+    list(D, ".guide-overlay").forEach(function (n) {
+      if (ours(n) && !opened.some(function (o) { return o.box === n; })) enter(n);
+    });
+  }
+
+  // --- keys ---
+  function press(e) {
+    var k = e.key, c = e.keyCode;
+    return k === "Enter" || c === 13 ? "Enter" : k === " " || k === "Spacebar" || c === 32 ? "Space" : "";
+  }
+  // what stands over our dialog and is not ours (the graphics-card card, the loading screen) keeps its Tab: the caret is in
+  // it, or the caret is on nothing (its text was pressed) and it is a dialog
+  function over(top) {
+    var z = Number(window.getComputedStyle(top).zIndex) || 0, at = caret();
+    function above(n) {
+      var s;
+      for (; n && n !== D.body && !has(n, "guide-overlay"); n = n.parentNode) {
+        s = window.getComputedStyle(n);
+        if (s.display === "none") return false;
+        if (s.position !== "static" && Number(s.zIndex) > z) return true;
+      }
+      return false;
+    }
+    return at ? above(at) : list(D, "[role=dialog],[role=alertdialog]").some(above);
+  }
+  function shown(n, box) {
+    var p = n, up;
+    for (; p && p !== box; p = up) {
+      up = p.parentNode;
+      if (p.hasAttribute("hidden") || window.getComputedStyle(p).display === "none") return false;
+      if (up && /^details$/i.test(up.tagName) && !up.hasAttribute("open") && !/^summary$/i.test(p.tagName)) return false;
+    }
+    return true;
+  }
+  function tab(e, top) {
+    var all, at = caret(), inside = !!at && top.contains(at), last, to;
+    if (!inside && over(top)) return;
+    words(top);
+    all = list(top, CONTROLS).filter(function (n) { return !n.disabled && n.tabIndex >= 0 && shown(n, top); });
+    if (!all.length) return;
+    last = all[all.length - 1];
+    if (!inside) to = e.shiftKey ? last : all[0];
+    else if (e.shiftKey && at === all[0]) to = last;
+    else if (!e.shiftKey && at === last) to = all[0];
+    if (!to) return;
+    e.preventDefault();
+    to.focus();
+  }
+  // on window, before the page's own: a lesson's Esc is heard on document, by every lesson that is open
+  function onKey(e) {
+    var k = e.key, c = e.keyCode, all, top, n = e.target, p = press(e);
+    if (!e.repeat) { held = p; spent = false; }
+    // held too long: one press opens or closes one dialog, and what it does next to Close or to the opener is not meant
+    else if (spent && p && p === held) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.isComposing || c === 229) return;
+    if (k === "Tab" || c === 9) {
+      all = dialogs(); top = all[all.length - 1];
+      if (!top) words(D.querySelector("main"));
+      else if (ours(top)) tab(e, top);
+    } else if (k === "Escape" || c === 27) {
+      all = dialogs(); top = all[all.length - 1];
+      if (all.length < 2 || !ours(top)) return;   // one dialog: the page's own Esc
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      closer(top).click();
+    } else if (p) {
+      if (!isWord(n) || n.getAttribute("role") !== "button" || n.getAttribute("tabindex") !== "0") return;
+      e.preventDefault();
+      if (!e.repeat) n.click();
+    }
+  }
+
+  function onKeyUp(e) {
+    var p = press(e);
+    if (!p || p !== held) return;
+    if (spent && p === "Space") e.preventDefault();   // a button is pressed when Space is let go
+    held = ""; spent = false;
+  }
+
+  function start() {
+    if (!D.body) return;
+    new Watch(look).observe(D.body, { childList: true });
+    look();
+  }
+  window.addEventListener("keydown", onKey, true);
+  window.addEventListener("keyup", onKeyUp, true);
+  if (D.body) start(); else D.addEventListener("DOMContentLoaded", start);
+})();
+// MODULE: DIALOG_KEYS - END
 // ===========================================================================
 // ===========================================================================
 // MODULE: LESSON_WORDS - START
@@ -9629,61 +9780,177 @@ R.dataEar =
 // ===========================================================================
 // MODULE: SEARCH - START
 // Depends: CORE, SHELL
-// Exports: Lantern.search (a boundary other modules can add entries to)
+// Exports: Lantern.search (a boundary other modules can add entries to),
+//          Lantern.searchFinds (hook)
 // ===========================================================================
-// Find things across the suite. It indexes app names/descriptions, ready-made
-// card decks, and every lesson title (via Lantern.mathLessons.list), and still
-// exposes a boundary (Lantern.search.add) for anything else to register.
+// Titles only; LESSON_WORDS are never shown. Hook:
+// Lantern.searchFinds = [{id, find(q, shown) -> {above, below} or null}].
+// Typed words are not kept.
 (function () {
-  var extra = [];
+  var extra = [], timer = null, el = function (t, a, k) { return Lantern.el(t, a, k); };
   Lantern.search = { add: function (label, hint, run) { extra.push({ label: label, hint: hint, run: run }); } };
+  Lantern.searchFinds = Lantern.searchFinds || [];
+  var KINDS = "=All kinds,tile=Tiles,lesson=Lessons,guide=Help pages,function=Sheets functions,deck=Flashcard decks,template=Templates,task=Compose tasks,other=Other"
+    .split(",").map(function (k) { return k.split("="); });
+
+  function fold(s) {
+    s = String(s || "").toLowerCase();
+    if (s.normalize) s = s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    // quotes and apostrophes go on both sides ("ohms" meets "ohm's")
+    return s.replace(/[\x22\x27\u2018\u2019\u02bc\u201c\u201d]/g, "").replace(/[\-\u2010-\u2015\u2212]/g, " ")
+      .replace(/\s+/g, " ").replace(/^ | $/g, "");
+  }
+  // the marks at the ends of the words asked with go ("choking?"); "sum(" keeps
+  // its bracket. Titles keep theirs: a shorter word is still found in them.
+  function asks(s) {
+    return fold(s).replace(/(^| )[(\[]+(?=[^ ])/g, "$1")
+      .replace(/([^ ])[)\].,;:!?]+(?= |$)/g, "$1").replace(/ [.,;:!?]+(?= |$)/g, "");
+  }
+  function go(id) { return function () { location.hash = id; }; }
 
   function index() {
-    var list = [];
-    for (var i = 0; i < Lantern.order.length; i++) {
-      (function (id) {
-        var a = Lantern.apps[id];
-        if (id === "search") return;
-        list.push({ label: Lantern.t("app." + id + ".name", a.name), hint: a.desc, run: function () { location.hash = id; } });
-      })(Lantern.order[i]);
+    var list = [], seen = {}, S = Lantern.suite, M = Lantern.mathLessons;
+    function add(kind, id, title, line, words, run, name) {
+      var uid = kind + ":" + id;
+      if (seen[uid]) return;
+      seen[uid] = 1;
+      list.push({ uid: uid, kind: kind, title: title, line: line, run: run, t: fold(title), name: fold(name || title),
+        all: fold(title + " " + line + " " + (words || "")) });
     }
-    (window.Lantern.cardDecks || []).forEach(function (d) {
-      list.push({ label: d.title, hint: "Flashcards deck \u00b7 " + d.cat, run: function () { location.hash = "cards"; } });
+    Lantern.order.forEach(function (id) {
+      var a = Lantern.apps[id];
+      if (a && id !== "search") add("tile", id, Lantern.t("app." + id + ".name", a.name), a.desc || "", a.words, go(id));
     });
-    if (window.Lantern.mathLessons && Lantern.mathLessons.list) {
-      Lantern.mathLessons.list().forEach(function (l) {
-        list.push({ label: l.title, hint: "Lesson", run: function () { Lantern.mathLessons.open(l.key); } });
+    if (S && S.entries) {
+      S.entries().forEach(function (e) {
+        var k = e.kind, on = e.appName, line, words = "", run = e.open, name = "";
+        if (k === "lesson") { line = "Lesson" + (on ? " \u00b7 " + on : ""); words = e.desc; }
+        else if (k === "guide") line = "Help page";
+        else if (k === "function") { line = "Sheets function" + (e.desc ? ": " + e.desc : ""); run = go("sheet"); name = e.id; }
+        else if (k === "deck") line = "Flashcards deck \u00b7 " + e.desc;
+        else if (k === "template") line = "Template, opens " + on;
+        else if (k === "task") line = "Compose task, opens Compose";
+        else return;
+        add(k, k === "deck" ? e.title : (e.id || e.title), e.title, line, words, run, name);
+      });
+      (Lantern.formulaHelp || []).forEach(function (f) {
+        add("function", f.n, f.n + (f.s || ""), "Sheets function" + (f.d ? ": " + f.d : ""),
+          (f.k || "") + " " + (f.cat || ""), go("sheet"), f.n);
+      });
+    } else {
+      (Lantern.cardDecks || []).forEach(function (d) {
+        add("deck", d.title, d.title, "Flashcards deck \u00b7 " + d.cat, "", go("cards"));
+      });
+      if (M && M.list) M.list().forEach(function (l) {
+        add("lesson", l.key, l.title.replace(/&gt;/g, ">").replace(/&lt;/g, "<"), "Lesson", "", function () { M.open(l.key); });
       });
     }
-    return list.concat(extra);
+    extra.forEach(function (x) { add("other", x.label, x.label, x.hint || "", "", x.run); });
+    return list;
+  }
+
+  function find(all, query, kind) {
+    var q = asks(query), words = q ? q.split(" ") : [], hits = [];
+    all.forEach(function (e, at) {
+      if (kind && e.kind !== kind) return;
+      if (!words.every(function (w) { return e.all.indexOf(w) !== -1; })) return;
+      var spaced = " " + e.t.replace(/[()\[\]\/,.:;!?]/g, " ");
+      function has(s, lead) { return words.every(function (w) { return s.indexOf(lead + w) !== -1; }); }
+      hits.push({ e: e, at: at, rank: !q || e.t === q || e.name === q ? 0 : e.t.indexOf(q) === 0 ? 1 :
+        has(spaced, " ") ? 2 : has(e.t, "") ? 3 : 4 });
+    });
+    // old sorts are unstable
+    hits.sort(function (a, b) { return a.rank - b.rank || a.at - b.at; });
+    return hits.map(function (h) { return h.e; });
+  }
+
+  function row(e) {
+    function span(cls, text) {
+      return el("span", { "class": cls, text: text, style: "display:block;white-space:normal;word-break:break-word" });
+    }
+    return el("button", { type: "button", "class": "item", style: "text-align:left;width:100%;height:auto",
+      onclick: function () { if (e.run) e.run(); } }, [
+      el("span", { "class": "grow", style: "display:block" }, [span("t", e.title), span("s", e.line)])
+    ]);
   }
 
   Lantern.register("search", {
     name: "Search", glyph: "\u2315", color: "#64748b",
     desc: "Find apps & content",
+    unmount: function () { clearTimeout(timer); },
     mount: function (ws) {
-      var all = index();
-      var box = Lantern.el("div", { "class": "convbox" });
-      var inp = Lantern.el("input", { placeholder: "Search apps and content...", "aria-label": "Search", style: "flex:1" });
-      var results = Lantern.el("div", { "class": "list", style: "margin-top:8px" });
-      function paint() {
-        var q = inp.value.trim().toLowerCase();
-        results.innerHTML = "";
-        var hits = all.filter(function (e) { return !q || (e.label + " " + (e.hint || "")).toLowerCase().indexOf(q) !== -1; }).slice(0, 40);
-        hits.forEach(function (e) {
-          results.appendChild(Lantern.el("div", { "class": "item", onclick: e.run }, [
-            Lantern.el("div", { "class": "grow" }, [
-              Lantern.el("div", { "class": "t", text: e.label }),
-              e.hint ? Lantern.el("div", { "class": "s", text: e.hint }) : null
-            ])
-          ]));
-        });
-        if (!hits.length) results.appendChild(Lantern.el("p", { "class": "muted", text: "No matches." }));
+      clearTimeout(timer);
+      var all = index(), hits = [], count = 0, asked = null;
+      var one = "grid-template-columns:minmax(0,1fr);";
+      var box = el("div", { "class": "convbox", style: one + "padding:0 12px" });
+      var inp = el("input", { id: "se-q", type: "search", autocomplete: "off", placeholder: "Search apps and content...",
+        "aria-label": "Search", style: "flex:1;min-width:160px" });
+      var kind = el("select", { id: "se-kind", "aria-label": "Kind", autocomplete: "off" },
+        KINDS.filter(function (k) { return !k[0] || all.some(function (e) { return e.kind === k[0]; }); })
+          .map(function (k) { return el("option", { value: k[0], text: k[1] }); }));
+      var said = el("p", { id: "se-count", "class": "muted", role: "status" });
+      var above = el("div", { id: "se-above" }), below = el("div", { id: "se-below" });
+      var list = el("div", { id: "se-list", "class": "list", style: one + "margin:0;padding:0" });
+      var more = el("button", { id: "se-more", type: "button", text: "Show more", onclick: function () {
+        var first = count;
+        show();
+        if (list.children[first]) list.children[first].focus();
+      } });
+
+      function show() {
+        hits.slice(count, count + 40).forEach(function (e) { list.appendChild(row(e)); });
+        count = Math.min(hits.length, count + 40);
+        more.hidden = count >= hits.length;
       }
-      inp.addEventListener("input", paint);
-      box.appendChild(Lantern.el("h2", { text: "Search" }));
-      box.appendChild(Lantern.el("div", { "class": "row" }, [inp]));
-      box.appendChild(results);
+      function paint() {
+        hits = find(all, inp.value, kind.value);
+        list.textContent = "";
+        count = 0;
+        show();
+        said.textContent = !fold(inp.value) && !kind.value ? "" :
+          hits.length ? hits.length + " found" : "No title has these words.";
+      }
+      function ask() {
+        clearTimeout(timer);
+        var q = inp.value.trim(), shown = {};
+        if (!q || q === asked || (kind.value && kind.value !== "lesson")) return;
+        if (!document.documentElement.contains(box)) return;
+        asked = q;
+        hits.forEach(function (e) { shown[e.uid] = true; });
+        (Lantern.searchFinds || []).forEach(function (h) {
+          try {
+            var r = h.find(q, shown);
+            if (r && r.above) above.appendChild(r.above);
+            if (r && r.below) below.appendChild(r.below);
+          } catch (x) { }
+        });
+        // the one live line must not deny what now stands beside it; what is
+        // below may only say that nothing was found, so it is named by a button
+        if (!hits.length && above.firstChild) said.textContent = "No title has these words, but Lantern found this:";
+        else if (!hits.length && below.firstChild) said.textContent = below.querySelector("button, a[href]") ?
+          "No title has these words, but Lantern found this below:" : "No title has these words. Lantern says more below.";
+      }
+      function changed() {
+        clearTimeout(timer);
+        asked = null;
+        above.textContent = below.textContent = "";
+        paint();
+        timer = setTimeout(ask, 300);
+      }
+      inp.addEventListener("input", changed);
+      kind.addEventListener("change", changed);
+      inp.addEventListener("keydown", function (ev) {
+        if (ev.isComposing) return;
+        if (ev.key === "Enter") { ev.preventDefault(); ask(); }
+        else if (ev.key === "ArrowDown" || ev.key === "Down") {
+          // the first in page order: the card above, the list, what is below
+          var to = box.querySelector("#se-above button, #se-above a[href], #se-list button, #se-below button, #se-below a[href]");
+          if (to) { ev.preventDefault(); to.focus(); }
+        }
+      });
+
+      [el("h2", { text: "Search" }), el("div", { "class": "row" }, [inp, kind]), said, above, list, more, below]
+        .forEach(function (n) { box.appendChild(n); });
       ws.appendChild(box);
       paint();
     }
@@ -12323,22 +12590,38 @@ R.dataEar =
       el.appendChild(Lantern.el("div", { "class": "prose", html:
         "<h2>What is Lantern?</h2>" +
         "<p>A complete set of office tools in one file. It runs in any web browser, " +
-        "needs no internet, no account, and no installation. Everything you make is " +
-        "saved on this device only \u2014 nothing is sent anywhere.</p>" +
-        "<h2>How do I keep my work safe?</h2>" +
-        "<p>Your work saves automatically on this device. To move a document to another " +
+        "needs no internet, no account, and no installation. This is Lantern " +
+        Lantern.esc(Lantern.version) + ".</p>" +
+        "<h2>Where is my work, and how do I keep it safe?</h2>" +
+        "<p>Most tiles save your work by themselves, in this browser, on this device. Not " +
+        "everything is kept when the page closes: for example a picture open in Photo, changes " +
+        "to a PDF, and what is in Tile Maker\u2019s box. If it matters, save or export it before " +
+        "you close the page. Lantern sends your work nowhere by itself. " +
+        "Clearing the browser\u2019s data, another browser, a private window, " +
+        "or moving the Lantern file can leave you without it. So keep a copy: in " +
+        "<a href=\x27#backup\x27>Backup</a> choose <b>Export backup file</b>, and put the file " +
+        "on another device. The backup holds what Lantern has kept. It does not hold " +
+        "files you saved yourself, the music in Deckplate, or the pictures, sound and video " +
+        "that a Video project uses: keep those files too. To move a document to another " +
         "device or give it to someone, use the export buttons (Save .html, Save .txt, Export CSV) " +
         "or Print / PDF. Files download to your device and can be shared any way you like.</p>" +
+        "<h2>What can leave this device?</h2>" +
+        "<p>Lantern works with no internet. When this computer is connected, some things can " +
+        "send words out. An AI or a library that runs on another computer is sent what you ask " +
+        "it, and what you attach. Such an AI is also sent what it is shown of the thing you " +
+        "have open when you ask about it or ask to change it (a sheet, a PDF, a film). A tile made in Tile Maker can send out what you type into " +
+        "it. A module made active in Forge runs inside Lantern itself and can reach everything " +
+        "Lantern can: your documents, and the network.</p>" +
         "<h2>How do I share Lantern itself?</h2>" +
         "<p>Copy this one file to a USB stick, memory card, or send it by Bluetooth or " +
         "any messaging app that sends files. The person you give it to just opens it in " +
-        "their browser. No internet needed, ever.</p>" +
+        "their browser. The copy does not carry your documents.</p>" +
         "<h2>License</h2>" +
         "<p>Lantern is dedicated to the public domain (CC0); you may also use it under the Zero-Clause BSD licence (0BSD), " +
         "if you prefer. Copy it, translate it, change it, sell it, teach with it \u2014 it belongs to everyone. " +
         "Either way it comes as it is, with no warranty.</p>" +
         "<h2>Tips</h2>" +
-        "<ul><li>Every app has a <b>?</b> button in the top bar \u2014 a full tutorial of everything it can do, with examples.</li>" +
+        "<ul><li>Most apps have a <b>?</b> button in the top bar \u2014 a full tutorial of everything it can do, with examples.</li>" +
         "<li>Spreadsheet formulas start with <b>=</b> \u2014 try <b>=SUM(A1:A5)</b> or <b>=IF(B1&gt;10,1,0)</b>.</li>" +
         "<li>Print / PDF in Writer uses your browser's print screen \u2014 choose \u201cSave as PDF\u201d there for a free PDF.</li>" +
         "<li>The Ledger balance updates itself; export CSV monthly as a backup.</li>" +
@@ -18326,15 +18609,20 @@ Lantern.mathPath = {
       var el = Lantern.el, ml = Lantern.mathLessons;
       var levels = (Lantern.mathPath && Lantern.mathPath.levels) || [];
 
-      // title -> lookup from the lesson registry (single source of truth)
+      // title -> lookup from the lesson registry (single source of truth);
+      // a title kept as page text (&gt;) is shown with the signs themselves
+      var decode = Lantern.suite && Lantern.suite.decode;
       var titleOf = {};
-      if (ml && ml.list) ml.list().forEach(function (l) { titleOf[l.key] = l.title; });
+      if (ml && ml.list) ml.list().forEach(function (l) {
+        titleOf[l.key] = decode ? decode(l.title) : l.title;
+      });
 
-      var done = Lantern.store.get("mathdone", {}) || {};
+      var done = Lantern.store.get("mathdone", {});
+      if (Object.prototype.toString.call(done) !== "[object Object]") done = {};
       function saveDone() { Lantern.store.set("mathdone", done); }
 
       var cur = Lantern.store.get("mathlevel", 0);
-      if (typeof cur !== "number" || cur < 0 || cur >= levels.length) cur = 0;
+      if (typeof cur !== "number" || cur % 1 !== 0 || cur < 0 || cur >= levels.length) cur = 0;
 
       var wrap = el("div", { "class": "wrap", style: "max-width:760px" });
       wrap.appendChild(el("h2", { text: "Learn Math" }));
@@ -18343,7 +18631,7 @@ Lantern.mathPath = {
         "when it makes sense. The path runs from first counting to calculus." }));
 
       // level pulldown
-      var sel = el("select", { "aria-label": "Math level", style: "min-width:220px" });
+      var sel = el("select", { "aria-label": "Math level", style: "min-width:220px;max-width:100%" });
       levels.forEach(function (lv, i) {
         sel.appendChild(el("option", { value: String(i), text: (i + 1) + ". " + lv.title }));
       });
@@ -18356,51 +18644,58 @@ Lantern.mathPath = {
       wrap.appendChild(panel);
       ws.appendChild(wrap);
 
+      // One lesson: its tick and its title. A tick changes the row and the
+      // count where they stand, so the caret and the page stay put.
+      function row(k, i, recount) {
+        var known = ml && ml.has && ml.has(k);
+        var label = titleOf[k] || k;
+        function state() { return known ? (done[k] ? "done" : "tap to open") : "coming soon"; }
+
+        var cb = el("input", { type: "checkbox", "aria-label": "Done: " + label });
+        cb.checked = !!done[k];
+        var wraps = "display:block;white-space:normal;overflow-wrap:anywhere";
+        var small = el("span", { "class": "s", style: wraps, text: state() });
+        var spans = [el("span", { "class": "t", style: wraps, text: (i + 1) + ". " + label }), small];
+        var text = known ? el("button", { type: "button", "class": "grow ml-open",
+          style: "text-align:left;border:0;background:transparent;padding:0",
+          onclick: function () { ml.open(k); } }, spans)
+          : el("div", { "class": "grow", style: "cursor:default" }, spans);
+        cb.addEventListener("change", function () {
+          if (cb.checked) done[k] = 1; else delete done[k];
+          saveDone(); small.textContent = state(); recount();
+        });
+        var cbWrap = el("div", { style: "display:flex;align-items:center;padding:0 4px" }, [cb]);
+        return el("div", { "class": "item" }, [cbWrap, text]);
+      }
+
       function render() {
         var lv = levels[cur];
         panel.innerHTML = "";
         if (!lv) { panel.appendChild(el("p", { "class": "muted", text: "No level." })); return; }
 
-        var total = lv.keys.length, count = 0;
-        lv.keys.forEach(function (k) { if (done[k]) count++; });
-
+        var total = lv.keys.length;
         panel.appendChild(el("p", { text: lv.blurb }));
-        panel.appendChild(el("p", { "class": "muted",
-          text: count + " of " + total + " done in this level" }));
+        var tally = el("p", { id: "ml-count", "class": "muted", role: "status" });
+        function recount() {
+          var n = 0;
+          lv.keys.forEach(function (k) { if (done[k]) n++; });
+          tally.textContent = n + " of " + total + " done in this level";
+        }
+        recount();
+        panel.appendChild(tally);
 
-        var list = el("div", { "class": "list", style: "margin-top:6px" });
-        lv.keys.forEach(function (k, i) {
-          var known = ml && ml.has && ml.has(k);
-          var label = titleOf[k] || k;
-
-          var cb = el("input", { type: "checkbox", "aria-label": "Mark done" });
-          cb.checked = !!done[k];
-          cb.addEventListener("click", function (e) { e.stopPropagation(); });
-          cb.addEventListener("change", function () {
-            if (cb.checked) done[k] = 1; else delete done[k];
-            saveDone(); render();
-          });
-          var cbWrap = el("div", { style: "display:flex;align-items:center;padding:0 4px" }, [cb]);
-
-          var text = el("div", { "class": "grow", style: "cursor:pointer" }, [
-            el("div", { "class": "t", text: (i + 1) + ". " + label }),
-            el("div", { "class": "s", text: known ? (done[k] ? "done" : "tap to open")
-              : "coming soon" })
-          ]);
-          if (known) text.addEventListener("click", function () { ml.open(k); });
-
-          list.appendChild(el("div", { "class": "item" }, [cbWrap, text]));
-        });
+        var list = el("div", { "class": "list", style: "margin-top:6px;grid-template-columns:minmax(0,1fr)" });
+        lv.keys.forEach(function (k, i) { list.appendChild(row(k, i, recount)); });
         panel.appendChild(list);
 
         // prev / next level flow
         var nav = el("div", { "class": "row", style: "margin-top:10px;gap:8px" });
         if (cur > 0) nav.appendChild(el("button", {
           text: "\u2190 " + levels[cur - 1].title,
-          onclick: function () { go(cur - 1); } }));
+          onclick: function () { go(cur - 1); sel.focus(); } }));
         if (cur < levels.length - 1) nav.appendChild(el("button", {
           text: levels[cur + 1].title + " \u2192",
-          onclick: function () { go(cur + 1); } }));
+          onclick: function () { go(cur + 1); sel.focus(); } }));
         panel.appendChild(nav);
       }
 
@@ -95108,6 +95403,95 @@ Lantern.RFB = (function () {
 })();
 // ===========================================================================
 // MODULE: CHAT_FIND - END
+
+// MODULE: SEARCH_FIND - START
+// Depends: CORE, SUITE_SEARCH, SUITE_CARD, FIND_OFFLINE
+// Exports: NONE
+// Boundary: A plain question typed into the Search tile (the hook Lantern.searchFinds, called by SEARCH): what Lantern.findOffline gives for it, with its cuts, and the lessons and help pages that have the words in their text, by title only. Reads only.
+// ===========================================================================
+// SEARCH calls find(q, shown) of each entry of Lantern.searchFinds and puts what comes back above and below its own list.
+// Lantern.findOffline.lookup (FIND_OFFLINE) alone decides which lesson fits, how sure that is, and whether its text may be
+// shown; nothing here ranks or reads the question again. Text is shown only from a lookup that is sure. Everything below
+// the list is a title to open: a lesson's figure must not stand beside a question that asks for an amount.
+(function () {
+  var L = window.Lantern;
+  if (!L || !L.el || !L.findOffline) return;
+  var el = L.el, FEW = 10, MOST = 20;
+  var ALSO = "These have your words somewhere in their text, and may be about something else. Open one and read it.";
+  var css = document.createElement("style");
+  css.textContent = ".sf-found{border:1px solid var(--line);border-radius:10px;padding:8px 11px;margin:8px 0;background:var(--soft);min-width:0;overflow-wrap:anywhere}" +
+    ".sf-found .sf-say{margin:2px 0 8px;white-space:pre-wrap}" +
+    ".sf-found p{margin:2px 0 8px}" +
+    ".sf-found .sf-item{margin:6px 0}" +
+    ".sf-found .sf-open{max-width:100%;height:auto;min-height:40px;white-space:normal;text-align:left;overflow-wrap:anywhere}" +
+    ".sf-found summary{cursor:pointer;padding:10px 0;min-height:40px;box-sizing:border-box;font-size:14px}" +
+    ".sf-found .sf-text{white-space:pre-wrap;padding:2px 0 6px}" +
+    ".sf-found .suite-card .suite-chips button{min-height:40px;max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}";
+  document.head.appendChild(css);
+
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  // one find: x has title, appName and open (an item of the lookup, or an entry of the index)
+  function row(x, text, whole) {
+    var name = x.title + (x.appName && x.appName !== x.title ? " (" + x.appName + ")" : "");
+    var r = el("div", { "class": "sf-item" }, [el("button", { type: "button", "class": "sf-open", text: name, onclick: function () {
+      try { x.open(); } catch (e) { /* that one does not open; the rest stays */ }
+    } })]);
+    if (text) r.appendChild(el("details", {}, [
+      el("summary", { text: whole ? "Read it here (all of it)" : "Read the part that fits (there is more in it)" }),
+      el("div", { "class": "sf-text", text: text })]));
+    return r;
+  }
+  // texts: may the items' own text be shown (only when the lookup is sure)
+  function card(r, items, texts) {
+    var box = el("section", { "class": "sf-found", "aria-label": "Found offline in Lantern, with no AI" }, [
+      el("div", { "class": "sf-say", role: "status", text: r.say + (r.note ? " " + r.note : "") })]);
+    items.forEach(function (i) { box.appendChild(row(i, texts ? i.text : "", i.whole)); });
+    return box;
+  }
+  function catalog(c) {
+    try { return c && L.suite && L.suite.card ? L.suite.card(c) : null; } catch (e) { return null; }
+  }
+  // the lessons and help pages that have all the words in their text, in the search's own order; named: those on the page already
+  function also(q, named) {
+    var hits = [], box;
+    try { hits = L.suite.search(q, { max: 60, kinds: { lesson: 1, guide: 1 } }); } catch (e) { return null; }
+    hits = hits.filter(function (h) {
+      return h.wcover > 0.99 && h.rare === true && typeof h.e.open === "function" && !has(named, h.e.kind + ":" + h.e.id);
+    }).slice(0, MOST);
+    if (!hits.length) return null;
+    box = el("section", { "class": "sf-found sf-also", "aria-label": "Your words in the text of these" }, [el("p", { text: ALSO })]);
+    hits.forEach(function (h) { box.appendChild(row(h.e, "")); });
+    return box;
+  }
+
+  function find(q, shown) {
+    var r = null, named = {}, count = 0, items, c, below, more;
+    try { r = L.findOffline.lookup(q); } catch (e) { return null; }
+    if (!r || r.kind === "hint") return null;
+    items = r.items || [];
+    // a safety rule's words stand alone
+    if (r.kind === "rule") return { above: card(r, [], false), below: null };
+    if (r.sure) return { above: card(r, items, true), below: null };
+    Object.keys(shown || {}).forEach(function (k) { named[k] = 1; count++; });
+    items = items.filter(function (i) { return !has(named, i.kind + ":" + i.key); });
+    below = el("div", {});
+    c = catalog(r.catalog);
+    // "Lantern found nothing" is not said over a list that has finds
+    if (items.length || c || (r.kind === "none" && !count)) {
+      below.appendChild(card(r, items, false));
+      if (c) below.firstChild.appendChild(c);
+    }
+    items.forEach(function (i) { named[i.kind + ":" + i.key] = 1; });
+    if (count <= FEW && (r.kind === "matches" || r.kind === "near" || r.kind === "none")) {
+      more = also(q, named);
+      if (more) below.appendChild(more);
+    }
+    return below.firstChild ? { above: null, below: below } : null;
+  }
+  (L.searchFinds = L.searchFinds || []).push({ id: "offline", find: find });
+})();
+// ===========================================================================
+// MODULE: SEARCH_FIND - END
 // ===========================================================================
 // ===========================================================================
 // MODULE: LIBRARY_CATALOG - START
@@ -104919,6 +105303,124 @@ Lantern.RFB = (function () {
   window.Lantern.aiAnswerShown = { plain: plain };
 })();
 // MODULE: AI_ANSWER_SHOWN - END
+
+// MODULE: AI_CARD_READ - START
+// Depends: ASSIST_CORE, AI_CHECKS, AI_TRAVEL_CHECK, AI_SUPPLY_DAYS, AI_DOZENS, AI_ENERGY_COST
+// Exports: NONE
+// Boundary: Lantern.aiCardRead = {read(question) -> {id, kind, line, value, say, out} or null}: the recipe card of a question that one of the four closed grammars reads whole, its = line with the question's own numbers in it, what that line gives, and the words of its ANSWER line. Reads only: no prompt, check, card or message is changed here.
+// (1.24.72, order h1) The smallest models do not fill a recipe's blanks: ={stored}/({people}*{each}) came back as
+// "= 5 days". Where a grammar read EVERY word, Lantern knows the sum and can write it out. Nothing is judged here by words
+// or by counting numbers (two reviews showed what that costs): the parses say what was read, the card says the sum, the
+// formula engine works it out, and where they do not agree nothing is read. One thing is asked of the digits, as the store,
+// dozens and bill grammars ask it themselves and the trip's does not: a number that can be read two ways gives null.
+// (review of order h1) Null too where two people are named ("He walks 6 km at 4 km/h. How long does it take her?": her speed
+// is not given), and where a check of Lantern's own would question the line (a bare 1 in it): the model would be sent back
+// for copying it, with an offer of NEED.
+(function () {
+  "use strict";
+  var L = window.Lantern;
+  if (!L || L.aiCardRead) return;
+  var COST = "The cost is {result}.";
+  // [the grammar's name on Lantern, kind, its card's id, the words of the ANSWER line, the blanks]
+  var GRAMMARS = [
+    ["aiTravel", "trip", function (p) { return p.id; }, function (p) { return "{result} " + p.time; }, function (p) { return { distance: p.distance, speed: p.speed }; }],
+    ["aiSupplyDays", "days", function () { return "supply-days"; }, function () { return "{result} days"; }, null],
+    ["aiDozens", "cost", function () { return "dozen-cost"; }, function () { return COST; }, null],
+    ["aiEnergyCost", "cost", function (p) { return p.card; }, function () { return COST; }, null]
+  ];
+  function parsed(name, q) {
+    try { return (L[name] && typeof L[name].parse === "function" && L[name].parse(q)) || null; } catch (e) { return null; }
+  }
+  // a number read two ways: 05; 1.200 (a thousands mark in much of the world); more digits than a double holds
+  function twoWays(q) {
+    return (q.match(/\d+(?:\.\d+)?/g) || []).some(function (s) {
+      return /^0\d/.test(s) || /^[1-9]\d{0,2}\.\d{3}$/.test(s) || s.replace(".", "").replace(/^0+/, "").length > 15;
+    });
+  }
+  // the people a question names by pronoun, one letter a person; more than one is somebody else's time
+  var WHO = { i: "i", me: "i", my: "i", we: "w", us: "w", our: "w", you: "y", your: "y", he: "h", him: "h", his: "h",
+    she: "s", her: "s", hers: "s", they: "t", them: "t", their: "t" };
+  function twoPeople(q) {
+    var seen = "";
+    (q.toLowerCase().match(/[a-z]+/g) || []).forEach(function (w) {
+      var g = WHO.hasOwnProperty(w) ? WHO[w] : "";
+      if (g && seen.indexOf(g) < 0) seen += g;
+    });
+    return seen.length > 1;
+  }
+  // true when a check in Lantern.assistChecks would question the two lines copied as they stand, asked as Assist asks it. A
+  // check may itself call read: that inner call gives null (asking), so it cannot go round
+  var asking = false;
+  function questioned(q, line, say) {
+    var A = L.assist, text = line + "\nANSWER: " + say, p = A.parseReply(text), run = A.run(p.exprText);
+    asking = true;
+    try {
+      return (L.assistChecks || []).some(function (c) {
+        try { return !!c(q, p.exprText, run, { text: text, parsed: p, sources: null }); } catch (e) { return false; }
+      });
+    } finally { asking = false; }
+  }
+  function find(q) {
+    var A = L.assist, g = null, p = null, n = 0, id, card = null, other = false, line, value;
+    GRAMMARS.forEach(function (x) { var r = parsed(x[0], q); if (r) { n++; g = x; p = r; } });
+    if (n !== 1 || twoWays(q) || twoPeople(q)) return null;
+    id = g[2](p);
+    (A.match(q) || []).forEach(function (c) {
+      if (!c) return;
+      if (c.id === id) card = c;
+      if (/^(?:ors|water)-/.test(c.id)) other = true;
+    });
+    if (!card || other || (g[1] === "trip" && card.out !== p.time)) return null;
+    line = A.fill(card, g[4] ? g[4](p) : p.values);
+    // one = line, no blank left in it, no 1e-7
+    if (typeof line !== "string" || line.charAt(0) !== "=" || /[\r\n\x7B\x7D]/.test(line) || /\d\.?e[+-]?\d/i.test(line)) return null;
+    value = A.run(line).value;
+    if (typeof value !== "number" || !isFinite(value) || !(value > 0)) return null;
+    if (p.expected !== undefined && !(Math.abs(value - p.expected) <= 1e-9 * Math.abs(p.expected))) return null;
+    if (questioned(q, line, g[3](p))) return null;
+    return { id: id, kind: g[1], line: line, value: value, say: g[3](p), out: card.out };
+  }
+  L.aiCardRead = { read: function (question) {
+    if (asking) return null;
+    try { return find(question === null || question === undefined ? "" : String(question)); } catch (e) { return null; }
+  } };
+})();
+// MODULE: AI_CARD_READ - END
+
+// MODULE: AI_CARD_FILLED - START
+// Depends: AI_PROMPT, AI_ANSWER_SHOWN, AI_CARD_READ
+// Exports: NONE
+// Boundary: Lantern.aiCardFilled = {plain: the Lantern.aiPrompt.assist it wrapped}: in the short and library prompts a question Lantern.aiCardRead reads whole is sent with its sum written out and its ANSWER line, two lines to copy. No other prompt moves; the full prompt never.
+// (1.24.72, order h1) A small model copies what stands last and does not fill a blank. So the whole text is the question and
+// two lines to copy: no rules, functions, NEED or arrow, and nothing after the ANSWER line. {result} stays: Lantern puts its
+// own number there. LIBRARY_CATALOG puts its own start before this text and takes the first line off: keep that line.
+(function () {
+  "use strict";
+  var L = window.Lantern, P = L && L.aiPrompt;
+  if (!P || !P.assist || L.aiCardFilled) return;
+  var plain = P.assist;
+  // the text for a question read whole, its card among the cards, or null
+  function filled(question, cards) {
+    var R = L.aiCardRead, r = R && typeof R.read === "function" && Array.isArray(cards) ? R.read(question) : null;
+    if (!r || !cards.some(function (c) { return !!c && c.id === r.id; })) return null;
+    return ["You are a careful calculation assistant working with an offline formula engine.",
+      "Lantern has read the question and written its sum, with the question\u2019s numbers in it. Lantern works the sum out and puts the number in place of {result}.",
+      "",
+      "QUESTION: " + question,
+      "",
+      "Reply with these two lines and nothing else:",
+      r.line,
+      "ANSWER: " + r.say].join("\n");
+  }
+  P.assist = function (question, cards) {
+    var text = plain.apply(this, arguments), t = null;
+    if (!text) return text;
+    try { t = filled(question, cards); } catch (e) { t = null; }
+    return t || text;
+  };
+  L.aiCardFilled = { plain: plain };
+})();
+// MODULE: AI_CARD_FILLED - END
 
 
 // ===========================================================================
