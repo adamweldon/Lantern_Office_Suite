@@ -1,6 +1,6 @@
 # Planner and Clock: the sheet
 
-Weighed against a calendar with reminders (Outlook, Google Calendar), a task board (Microsoft Planner, Trello) and, for Clock, the clock of Windows and of a phone. Written 2027-01-01 from the code of 1.24.72 (modules PLANNER, TIMER, AI_PLAN, GUIDE_WORK), for 1.24.73. Nothing is taken from a product: no text, icon or picture; a feature is an idea and only the idea is weighed.
+Weighed against a calendar with reminders (Outlook, Google Calendar), a task board (Microsoft Planner, Trello) and, for Clock, the clock of Windows and of a phone. Written 2027-01-01 from the code of 1.24.72 (modules PLANNER, TIMER, AI_PLAN, GUIDE_WORK), and brought up to date when 1.24.73 was built. Nothing is taken from a product: no text, icon or picture; a feature is an idea and only the idea is weighed.
 
 **Where the products' claims come from.** Help pages opened on 2027-01-01 through a tool that answers questions about a page (some from a stored copy of the last two months), not read word for word:
 
@@ -11,26 +11,26 @@ Weighed against a calendar with reminders (Outlook, Google Calendar), a task boa
 
 Where a line says "from memory, not read", no page was opened for it (Apple's page on timers opened without its text). Lantern's column is from the code, and what was run is said.
 
-**What is stored.** `planner.events` ({start day: [{id, text, repeat}]}); `timer.mins`. Backup carries both; a restore replaces the Planner's events, it does not join them.
+**What is stored.** `planner.events` ({start day: [{id, text, repeat}]}); `timer.mins`. Since 1.24.73 an event may also hold `time`, `every`, `only`, `nth`, `until` and `skip`, and there are `planner.jobs` and `planner.bell`. Backup carries the events, the jobs and the minutes; a restore replaces the Planner's events, it does not join them. Whether the reminder is on is never brought by a restore.
 
-Status: has it / partly / does not / cannot (in a page). "**k1**", "**k2**": planned for 1.24.73, not built when this was written (`agent/orders/2027-01-01-planner/`).
+Status: has it / partly / does not / cannot (in a page). "**k1**", "**k2**": **built in 1.24.73** (`agent/orders/2027-01-01-planner/`; the reviews `tests/fixtures/review_1273_planner/` and `review2_1273_planner/`). The third column says what 1.24.72 had, then what k1 or k2 added. Nobody has looked at it on a phone yet.
 
 ## Events
 
-| Feature | Products | Lantern 1.24.72 | How the AI reaches it | Where the claim comes from |
+| Feature | Products | Lantern: 1.24.72, and what 1.24.73 added | How the AI reaches it | Where the claim comes from |
 |---|---|---|---|---|
 | An event on a day | both calendars | has it | MAKE PLAN | O3 |
-| A start time, the day in the order of its times | both | does not: the time is typed in the words and not read. **k1**: a Time box, and the time read from the words where it is sure | **k1**: a time in MAKE PLAN's words ("Clinic at 9am") is read the same way | O3 |
+| A start time, the day in the order of its times | both | does not: the time is typed in the words and not read. **k1**: a Time box, and the time read from the words where it is sure. Less is read than was planned: in the second review 1 of 316 titles had a wrong time (then cut) and 56 of 158 plain ones a right time left unread ("Dentist 14:30" without "at", "Bus 22 at 9am") | **k1**: a time in MAKE PLAN's words ("Clinic at 9am") is read the same way | O3 |
 | An end time, how long it lasts | both | does not; written in the words ("9am-4pm"). Left | in the words | O3 |
 | An event changed or moved to another day | both | does not: delete and type again. **k1** | by hand only (door owed) | O1 |
 | Repeats every day, week, month, year | both | has it | MAKE PLAN's third part | G1, O3 |
-| Repeats every 2 weeks, 3 months, on week days, on the second Tuesday | both | does not. **k1**: eleven kinds | MAKE PLAN refuses them and asks for dated lines (owed: AI_PLAN) | O3 ("further frequency options"); the exact kinds from memory, not read |
+| Repeats every 2 weeks, 3 months, on week days, on the second Tuesday | both | does not. **k1**: ten kinds | MAKE PLAN refuses them and asks for dated lines (owed: AI_PLAN) | O3 ("further frequency options"); the exact kinds from memory, not read |
 | A month without the 31st | both | wrong for rent: an event of the 31st is missing in five months of the year, and 29 February in three years of four (run). **k1**: the last day of the month | the same | what the products do: from memory, not read |
 | A last day for what repeats | both | does not. **k1** | by hand only (door owed) | G1 |
-| One day of a series changed or taken out; this and later; all | both | does not: only the whole series, deleted. **k1** | by hand only (door owed) | O1, G1, G2 |
-| A deleted event brought back | Google: 30 days in a bin | does not. **k1**: Undo until something else is done there | by hand only | G2, G7 |
+| One day of a series changed or taken out; this and later; all | both | does not: only the whole series, deleted. **k1**; after some moves of a whole series a day taken out is back, without a word (49 of 283) | by hand only (door owed) | O1, G1, G2 |
+| A deleted event brought back | Google: 30 days in a bin | does not. **k1**: Undo until something else is done there; a Change has no Undo | by hand only | G2, G7 |
 | Notes, a place, a file with an event | both | partly: in the words | in the words | O3 (place); notes from memory, not read |
-| Something that lasts days (school holidays) | both | partly: every day; with **k1**'s last day it is right, as one series | MAKE PLAN, every day (no last day) | from memory, not read |
+| Something that lasts days (school holidays) | both | **k1**: every day with a last day, as one series | MAKE PLAN, every day (no last day) | from memory, not read |
 | Colours or kinds | both | does not. Left | none | O4 names colour categories |
 | Several calendars, shown or hidden | both | does not: one. Left | none | G3 |
 | Found by its words | both | does not: neither the tile nor Search looks in events. Left | none | G7 |
@@ -38,7 +38,7 @@ Status: has it / partly / does not / cannot (in a page). "**k1**", "**k2**": pla
 
 ## Seeing it
 
-| Feature | Products | Lantern 1.24.72 | How the AI reaches it | Where the claim comes from |
+| Feature | Products | Lantern: 1.24.72, and what 1.24.73 added | How the AI reaches it | Where the claim comes from |
 |---|---|---|---|---|
 | A month | both | has it: a dot on a day that has something | none (no LOOK) | O4, G3 |
 | A week or a day by the hour | both | partly: the day's list, and Coming up (7 days). Left | none | O4, G3 |
@@ -50,7 +50,7 @@ Status: has it / partly / does not / cannot (in a page). "**k1**", "**k2**": pla
 
 ## Reminders
 
-| Feature | Products | Lantern 1.24.72 | How the AI reaches it | Where the claim comes from |
+| Feature | Products | Lantern: 1.24.72, and what 1.24.73 added | How the AI reaches it | Where the claim comes from |
 |---|---|---|---|---|
 | A reminder before an event | both | does not. **k2**: a bar over any tile, and a sound where the browser allows one, **while Lantern is open and the device awake**; off until asked for | an event MAKE PLAN made with a time in its words rings too | O2, O3 |
 | A reminder when the program is closed | phones; Windows' clock when closed or locked, if the device is awake | **cannot**: a page that is closed does not run, and a page opened as a file has no helper that does. Nearest: Coming up when it is opened; **k2** says so beside the tick and tells the person to set a phone's alarm too; a calendar file for the phone's own calendar (next) | not reachable | W1 |
@@ -59,7 +59,7 @@ Status: has it / partly / does not / cannot (in a page). "**k1**", "**k2**": pla
 
 ## Jobs (a task board)
 
-| Feature | Products | Lantern 1.24.72 | How the AI reaches it | Where the claim comes from |
+| Feature | Products | Lantern: 1.24.72, and what 1.24.73 added | How the AI reaches it | Where the claim comes from |
 |---|---|---|---|---|
 | A job ticked when done | all | does not: a calendar cannot say what was done. **k2** | owed: a MAKE kind or the Planner's door | P1, T1, G6 |
 | A due day; what is late stands out | all | does not. **k2**: soonest first, "4 days late" | owed | P1, T1 (lateness from memory, not read) |
@@ -75,7 +75,7 @@ Status: has it / partly / does not / cannot (in a page). "**k1**", "**k2**": pla
 
 ## Getting it in and out
 
-| Feature | Products | Lantern 1.24.72 | How the AI reaches it | Where the claim comes from |
+| Feature | Products | Lantern: 1.24.72, and what 1.24.73 added | How the AI reaches it | Where the claim comes from |
 |---|---|---|---|---|
 | Calendar files (.ics) out and in | both | does not. Left; first of the next | none | G4, G5 |
 | Shared with others, invitations | both | cannot: no server and no accounts. Nearest: one shared device, Backup's file | not reachable | G7 |
@@ -83,7 +83,7 @@ Status: has it / partly / does not / cannot (in a page). "**k1**", "**k2**": pla
 
 ## Clock
 
-| Feature | Products | Lantern 1.24.72 | How the AI reaches it | Where the claim comes from |
+| Feature | Products | Lantern: 1.24.72, and what 1.24.73 added | How the AI reaches it | Where the claim comes from |
 |---|---|---|---|---|
 | The time and the day, large | all | has it: 24 hours | | from memory, not read |
 | Stopwatch with laps | all | has it; whole seconds only; gone when the tile is left | by hand only | from memory, not read |
@@ -92,10 +92,19 @@ Status: has it / partly / does not / cannot (in a page). "**k1**", "**k2**": pla
 | Alarms | all | does not. **k2**'s reminder is the nearest: an event with a time, while Lantern is open | through MAKE PLAN | W1 |
 | The time in other places | Windows | does not in Clock. Left | none | from memory, not read |
 
-## Chosen for 1.24.73: two orders
+## Chosen for 1.24.73: two orders, both built
 
 1. **k1, an event one can use:** a time, Change, repeats in more ways with a last day, one day of a series changed or taken out, Undo; and the 31st no longer missing. Anyone who has used a calendar misses a time and Change on the first day. Easier than the products: the time may simply be typed in the words, as Lantern's own example has always said.
 2. **k2, jobs to tick, and a reminder while Lantern is open.** A calendar says what should happen and never whether it did. On a shared device that is switched on once a day, a list with "4 days late" helps more than a bell. Easier: no account, no project to set up; upkeep counted from the day it was done.
+
+What the build settled that the plan had not:
+
+- **A wrong time is worse than none.** The reading of a time was found wrong in new wordings by each review, and each time it was cut to read less. What is not read is chosen in the Time box; with no time there is no reminder.
+- **A whole series moved** keeps its first day, shifted, where that lands on the day chosen. Where it would not (the second Thursday moved to a Friday), the series is made anew from the day chosen, and the tile says from when.
+- **The reminder is turned on only by a tap on this device,** never by a Backup.
+- Held: 0 of 701 series wrong against Python's calendar; what 1.24.72 kept is all there, and 1.24.72 still opens what 1.24.73 keeps (it shows every 2 weeks as every week).
+
+Left by the reviews: a day taken out that comes back; Monday to Friday moved to a weekend from its first day starts on the Monday without a word; the last day is not moved with its series. Not tried: a phone, Firefox, Safari, a screen reader, a tab really hidden; nobody has heard the sound. Asked of Adam (`agent/QUESTIONS.md`, 0y): where Jobs should stand, and whether an unsure time should be asked about.
 
 ## Left, and the three to build next
 
@@ -112,4 +121,4 @@ Then: a month, a week and the jobs on paper; finding an event; a Join of the Pla
 - **Faults:** "February 29" asked in December 2027 is refused, when 2028 has one; "in one year" from 29 February gives 1 March where "in one month" keeps to the month's end; "in seven days" is not read (words stop at six); "Marbles 1", "Februaty 4" and "Juniper 7" are read as dates, the first as 1 March; a number of days too large gives "NaN-NaN-NaN" as a date.
 - **Not worth an order:** the year 9999, 10000 years, the year 0. Three of the 16 only repeat the faults above inside a plan or a question.
 
-AI_PLAN was not this job's to change, and at 10,310 characters it has to be split first. These go with the door.
+AI_PLAN was not changed in 1.24.73, and at 10,310 characters it has to be split first. These go with the door.
