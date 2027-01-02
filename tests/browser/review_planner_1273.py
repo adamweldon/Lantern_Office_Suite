@@ -43,7 +43,7 @@ with sync_playwright() as p:
         g.evaluate("t=>{Lantern.store.set('planner.events',{});Lantern.plannerDocs.add('2027-03-10',t,'none');Lantern.plannerDocs.open('2027-03-10')}", a)
         g.click(".pl-row button"); g.fill("#pl-form [aria-label=Event]", w); k.press("Enter"); return g.evaluate("Lantern.plannerDocs.on('2027-03-10')[0].time")
     E = fix("edits.json")
-    for a, w in E["stale"]: t = edit(a, w); row("%r changed to %r does not keep the old time" % (a, w), t == "", "A", t)
+    for a, w in E["stale"]: t = edit(a, w); row("%r changed to %r does not keep the old time" % (a, w), t == "", "", t)
     for a, w, want in E["right"]: t = edit(a, w); row("%r changed to %r" % (a, w), t == want, "", t)
     # the keyboard alone
     g.evaluate("Lantern.store.set('planner.events',{});Lantern.plannerDocs.add('2027-02-10','Group','monthlyday');Lantern.plannerDocs.open('2027-03-10')")
@@ -56,7 +56,7 @@ with sync_playwright() as p:
     row("no window asked, no error", not g.errs, "", g.errs)
     # jobs
     g.evaluate("Lantern.plannerDocs.open('2027-03-10')"); g.click(".pj summary"); g.fill("[aria-label='New job']", "Filter"); g.focus("[aria-label=Due]"); k.type("05"); g.click("text=Add job")
-    j = g.evaluate("Lantern.plannerJobs.list()"); row("half a due date is said, not dropped", not j, "H", j and j[0]["due"] == "" and g.evaluate("document.querySelector('.pj-say').innerText"))
+    j = g.evaluate("Lantern.plannerJobs.list()"); row("half a due date is said, not dropped", not j, "", j and j[0]["due"] == "" and g.evaluate("document.querySelector('.pj-say').innerText"))
     g.evaluate("Lantern.store.set('planner.jobs',[]);Lantern.plannerJobs.add({text:'Pump',due:'2027-03-06',again:'1month'});Lantern.plannerDocs.open('2027-03-10')")
     row("late is said", "4 days late" in g.inner_text(".pj-todo")); g.focus("[aria-label='Done: Pump']"); k.press("Space"); J = lambda: [(x["due"], x["log"]) for x in g.evaluate("Lantern.plannerJobs.list()")]
     row("done late: again from the day it was done", J() == [("2027-04-10", ["2027-03-10"])], "", J()); g.click(".pj-say button"); row("Undo of it", J() == [("2027-03-06", [])], "", J()); g.context.close()

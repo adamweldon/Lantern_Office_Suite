@@ -32,7 +32,7 @@ function right(row, r) {
     ok(row.id + " never text beside what is not sure, nor beside the amount sentence", !text || r.sure && r.note.indexOf(AMOUNT) < 0, sig(r));
     if (row.sec === "urgent") urgent[!r.items.length ? "nothing" : !new RegExp(row.want.slice(6)).test(r.items[0].key) ? "wrong" : text ? "whole" : "titles"]++;
   });
-  ok("60 urgent right questions with an amount in them: 2 whole, 47 titles with the right one first, 10 with another first, 1 nothing", JSON.stringify(urgent) === JSON.stringify({ whole: 2, titles: 47, wrong: 10, nothing: 1 }), urgent);
+  ok("60 urgent right questions with an amount in them: 4 whole, 45 titles with the right one first, 10 with another first, 1 nothing", JSON.stringify(urgent) === JSON.stringify({ whole: 4, titles: 45, wrong: 10, nothing: 1 }), urgent);
   // curly and straight give the same for every question with an apostrophe
   ROWS.filter(function (r) { return /[\x27\u2019]/.test(r.q); }).forEach(function (row) {
     var a = L.findOffline.lookup(row.q.replace(/\u2019/g, "\x27")), b = L.findOffline.lookup(row.q.replace(/\x27/g, "\u2019"));

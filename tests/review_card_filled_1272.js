@@ -55,7 +55,8 @@ setTimeout(async function () {
     ok(x.answer !== null && near(g.value, x.answer) && near(L.assist.run(g.line).value, x.answer), "N the number: " + x.q, [x.answer, g]);
     ok(x.unit === "days" || /^(?:hours|minutes|seconds)$/.test(x.unit) ? g.say === "{result} " + x.unit || (near(x.answer, 1) && g.say === "{result} " + x.unit.slice(0, -1)) : g.say === "The cost is {result}." || g.say === "The cost is {result} " + x.unit + ".", "N the unit: " + x.q, [x.unit, g.say]);
     text = prompt(L, x.q, "short");
-    ok(two(text).join("\n") === g.line + "\nANSWER: " + g.say && !/\{(?!result\})|->/.test(text), "S the prompt's end: " + x.q, two(text));
+    var f = L.assist.fmtResult(g.value);
+    ok(two(text).join("\n") === g.line + "\nANSWER: " + (/^[\d.]+$/.test(f) ? g.say.split("{result}").join(f) : g.say) && !/\{(?!result\})|->/.test(text), "S the prompt's end: " + x.q, two(text));
     o = await ask(L, x.q, function (t) { return two(t).join("\n"); });
     num = parseFloat(shown(L, o).replace(/^The cost is |\.$/g, ""));
     ok(near(o.run.value, x.answer) && Math.abs(num - x.answer) <= 5.1e-5 * x.answer, "S the number a person reads: " + x.q, [x.answer, shown(L, o)]);

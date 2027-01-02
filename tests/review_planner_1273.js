@@ -2,6 +2,9 @@
 // words give, Change / take out / Undo of a series, and what 1.24.72 kept. The modules are run apart from the page.
 // dates.json was worked with Python's datetime and calendar, not with Lantern. What came: tests/fixtures/review_1273_planner/.
 // A row known wrong has its finding's letter: listed, never failed; when it has come right that is said.
+// R (the lead's ruling, 1.24.73): ruled unread, a wrong time is worse than none. A title with a second number beside its
+// time is left with no time on purpose (no time when a second thing in the title could be a time). Such a row is never
+// counted as passing a time: it is listed, it says so if the time is ever read, and it fails if another time is read.
 // Usage: node tests/review_planner_1273.js [page, inner source or repository root]
 "use strict";
 var fs = require("fs"), path = require("path"), crypto = require("crypto"), cp = require("child_process");
@@ -41,8 +44,10 @@ var w = datesWrong(); row("701 series against Python", !w.length, "", w.slice(0,
 });
 // 2. the time in the words: right ones may also be read as none where the class is hostile
 fixture("times.json").forEach(function (r) {
-  var g = D.readTime(r.t), good = r.finding || r.cls !== "hostile" ? g === r.want || r.cls === "hostile" && g === "" : g === r.got || g === r.want || g === "";
-  row("time of " + JSON.stringify(r.t), good, r.finding || "", { want: r.want, got: g });
+  var g = D.readTime(r.t);
+  if (r.finding === "R" && (g === "" || g === r.want)) return row("time of " + JSON.stringify(r.t) + ", R: ruled unread, a wrong time is worse than none", g === r.want, "R", g);
+  var good = r.finding || r.cls !== "hostile" ? g === r.want || r.cls === "hostile" && g === "" : g === r.got || g === r.want || g === "";
+  row("time of " + JSON.stringify(r.t), good, r.finding === "R" ? "" : r.finding || "", { want: r.want, got: g });
 });
 // 3. series changed, taken out, put back
 D.CYCLES.slice(1).forEach(function (c) {
@@ -66,12 +71,12 @@ D.CYCLES.slice(1).forEach(function (c) {
     if (c === "weekdays") return;
     box = {}; id = P.add(s, "Clinic", c, {}); day = days(s, W)[1]; P.change(s, id, day, "later", { date: D.add(day, 1, "day"), cycle: c, until: "" });
     row("moved a day, later: " + c + " " + s, P.on(D.add(day, 1, "day")).length > 0, "", "");
-    // D: made to happen once from a later day of it, it goes to the first day, not to the day in the form's box
+    // D (mended, a check): made to happen once from a later day of it, it goes to the first day, not to the day in the form's box
     box = {}; id = P.add(s, "Clinic", c, {}); P.change(s, id, day, "all", { date: day, cycle: "none", until: "" });
-    row("whole series to once stands on the day chosen: " + c + " " + s, P.on(day).length === 1, "D", "");
+    row("whole series to once stands on the day chosen: " + c + " " + s, P.on(day).length === 1, "", "");
   });
 });
-// C: a whole series moved a day stands on the day chosen, or Change says why not and nothing changes
+// C (mended, a check): a whole series moved a day stands on the day chosen, or Change says why not and nothing changes
 ["monthlyday", "monthly", "monthly3", "monthly6"].forEach(function (c) {
   var n = 0, bad = 0, s = "2027-01-01", id, day, to, had, said;
   for (; s < "2028-01-01"; s = D.add(s, 1, "day")) {
@@ -80,7 +85,7 @@ D.CYCLES.slice(1).forEach(function (c) {
     to = D.add(day, 1, "day"); said = P.change(s, id, day, "all", { date: to, cycle: c, until: "" }); n++;
     if (!(said ? box["planner.events"] === had : P.on(to).length)) bad++;
   }
-  row("whole series of " + c + " moved a day: " + bad + " of " + n + " not on the day chosen", bad === 0, "C", "");
+  row("whole series of " + c + " moved a day: " + bad + " of " + n + " not on the day chosen", bad === 0, "", "");
   console.log("  (C) " + c + ": " + bad + " of " + n + " not on the day chosen");
 });
 // 4. what 1.24.72 kept shows on every day it showed on 1.24.72, once, and is not rewritten
@@ -91,6 +96,6 @@ row("nothing 1.24.72 showed is lost or shown twice", kept.on.every(function (k) 
 row("what is more is only the end of shorter months", Object.keys(shown).every(function (k) { return shown[k] === 1 && (kept.on.indexOf(k) >= 0 || /rent 31|leap/.test(k)); }), "", "");
 row("the store is as it was", box["planner.events"] === JSON.stringify(kept.events), "", "");
 
-Object.keys(known).sort().forEach(function (k) { console.log("known, finding " + k + ": " + known[k] + " rows"); });
+Object.keys(known).sort().forEach(function (k) { console.log("known, " + (k === "R" ? "R (ruled unread, a wrong time is worse than none)" : "finding " + k) + ": " + known[k] + " rows"); });
 console.log(fails ? fails + " REVIEW PLANNER 1273 FAILURES (" + passes + " passed)" : "ALL REVIEW PLANNER 1273 CHECKS PASS (" + passes + ")");
 process.exitCode = fails ? 1 : 0;

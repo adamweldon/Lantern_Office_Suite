@@ -42,7 +42,9 @@ var MODS = ["PLANET_DATA", "AI_RECIPES", "AI_ENGINE", "AI_GUARD", "AI_CHECKS", "
   "MADE_TILE_READ", "MADE_TILE_PAGE", "MADE_TILE_GUARD", "MADE_TILE_FRAME", "MADE_TILE_KEYS", "MADE_TILE_KEEP", "AI_MADE_TILE", "MADE_TILE_CHAT",
   "MADE_TILE_ASK", "MADE_TILE_APP", "GUIDE_MADE_TILE", "MADE_TILE_NAMED", "MADE_TILE_LOOK", "MADE_TILE_MENDS", "FORGE_LOOK", "FORGE_STAGE_ASK", "FIND_OFFLINE", "CHAT_FIND",
   // 1.24.72: the Search tile's question, a lesson by the keyboard, a question read whole
-  "SEARCH_FIND", "DIALOG_KEYS", "AI_CARD_READ", "AI_CARD_FILLED"];
+  "SEARCH_FIND", "DIALOG_KEYS", "AI_CARD_READ", "AI_CARD_FILLED",
+  // 1.24.73: a Photo project and a changed picture kept; event times, jobs and the reminder; whole figures; an amount asked
+  "ANSWER_FIGURES", "FIND_AMOUNT", "PHOTO_PROJECT", "PHOTO_KEPT", "PLANNER_DATES", "PLANNER_DAY", "PLANNER_JOBS", "PLANNER_JOBS_VIEW", "PLANNER_BELL"];
 function without(src, name) {
   var a = src.indexOf("// MODULE: " + name + " - START"), b = src.indexOf("// MODULE: " + name + " - END");
   if (a < 0 || b < 0) throw new Error("missing " + name);

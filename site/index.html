@@ -16,7 +16,7 @@
 <noscript>Lantern needs JavaScript enabled. It never needs the internet.</noscript>
 <script>
 // ===========================================================================
-// LANTERN OFFICE SUITE -- v1.24.72 (Compose writing suite + on-device AI test build)
+// LANTERN OFFICE SUITE -- v1.24.73 (Compose writing suite + on-device AI test build)
 // Single-file, offline-first, zero-dependency office tools for low-end
 // hardware. Free to copy, share, translate, and modify. Public domain (CC0, or the
 // Zero-Clause BSD licence, 0BSD, if you prefer: LICENSE).
@@ -220,7 +220,7 @@
 //          Lantern.lists = {level(el), type(el), mark(type, n), css(scope)}
 // ===========================================================================
 var Lantern = window.Lantern = {
-  version: "1.24.72",
+  version: "1.24.73",
   apps: {},
   order: []
 };
@@ -1255,16 +1255,21 @@ Lantern.mathLessons = (function () {
 // MODULE: DIALOG_KEYS - START
 // Depends: CORE, GUIDE, MATH_LESSONS
 // Exports: NONE
-// Boundary: A lesson or a help page used with the keyboard alone: the caret goes into it, stays in it, and comes back; Esc closes the one on top only; a word that opens a lesson is reached by Tab and opened by Enter or Space. Watches the page; adds no name to Lantern.
+// Boundary: A lesson or a help page used with the keyboard alone: the caret goes into it, stays in it, and comes back; Esc closes the one on top only; a word that opens a lesson, and the ? of the top bar, is reached by Tab and opened by Enter or Space; a plain key pressed in the dialog is not for the tile behind. Watches the page; adds no name to Lantern.
 // GUIDE and MATH_LESSONS open and close their own dialogs, and many modules use them: this one watches from outside. Ours are
 // the lessons, Chemistry's element card and the help pages; any other dialog moves the caret itself and is left as it is.
+// A tile hears its keys on document: a plain key is stopped at our dialog's box, and the browser still does its own work with it.
 (function () {
   "use strict";
   var D = document, Watch = window.MutationObserver;
   var NATIVE = /^(a|button|input|summary)$/i;
   var CONTROLS = "a[href],button,input,select,textarea,summary,iframe,[tabindex]";
-  var opened = [];   // {box, from}: our dialogs on the page, the lowest first, and where the caret was before each
+  var MODIFIER = /^(Shift|Control|Alt|AltGraph|Meta|CapsLock)$/;
+  var PLAIN = /^(.|Enter|Spacebar|Backspace|Delete|Arrow(Up|Down|Left|Right)|Page(Up|Down)|Home|End)$/;
+  // {box, from, around}: our dialogs on the page, the lowest first, where the caret was before each, and what stood around that
+  var opened = [];
   var held = "", spent = false;   // Enter or Space while it is down; spent: a dialog of ours opened or closed in this press
+  var walked = false, asked = false;   // Tab was the last key, and no press since; asked: the key held down is for the ?
   if (typeof Watch !== "function" || !D.addEventListener) return;
 
   function list(root, sel) { return Array.prototype.slice.call(root.querySelectorAll(sel)); }
@@ -1292,10 +1297,34 @@ Lantern.mathLessons = (function () {
   }
 
   // --- opened and closed ---
+  function around(n) {
+    var m = D.querySelector("main"), up = [];
+    if (m && n && n !== m && m.contains(n)) while ((n = n.parentNode) !== m) up.push(n);
+    return up;
+  }
+  // the opener was drawn again: to what is left around it, never main itself
+  function near(up) {
+    var m = D.querySelector("main"), n;
+    n = up.filter(function (x) { return m && x !== m && m.contains(x) && !x.isContentEditable && shown(x, m); })[0];
+    if (!n) return;
+    if (n.hasAttribute("tabindex")) { put(n); return; }
+    function off() { n.removeEventListener("blur", off); n.removeAttribute("tabindex"); }
+    n.setAttribute("tabindex", "-1");
+    n.addEventListener("blur", off);
+    put(n);
+    if (caret() !== n) off();
+  }
+  function typed(n) { return /^(input|textarea|select)$/i.test(n.tagName) || n.isContentEditable; }
+  function hush(e) {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.keyCode === 229 || typed(e.target)) return;
+    if (PLAIN.test(e.key)) e.stopPropagation();
+  }
   function enter(box) {
     var body = box.querySelector(".guide-body"), at = caret();
     spent = !!held;
-    opened.push({ box: box, from: at && !box.contains(at) ? at : null });
+    if (at && box.contains(at)) opened.push({ box: box, from: null, around: [] });
+    else opened.push({ box: box, from: at, around: around(at) });
+    box.addEventListener("keydown", hush);
     box.setAttribute("aria-modal", "true");
     if (!body.hasAttribute("tabindex")) body.setAttribute("tabindex", "0");
     words(box);
@@ -1303,8 +1332,9 @@ Lantern.mathLessons = (function () {
   }
   function leave(o) {
     // a dialog still open over this one goes back to where this one would have
-    opened.forEach(function (x) { if (x.from && o.box.contains(x.from)) x.from = o.from; });
-    if (!caret() && o.from && D.body.contains(o.from)) put(o.from);
+    opened.forEach(function (x) { if (x.from && o.box.contains(x.from)) { x.from = o.from; x.around = o.around; } });
+    if (caret() || !o.from) return;
+    if (D.body.contains(o.from)) put(o.from); else near(o.around);
   }
   function look() {
     var gone;
@@ -1363,11 +1393,22 @@ Lantern.mathLessons = (function () {
   }
   // on window, before the page's own: a lesson's Esc is heard on document, by every lesson that is open
   function onKey(e) {
-    var k = e.key, c = e.keyCode, all, top, n = e.target, p = press(e);
-    if (!e.repeat) { held = p; spent = false; }
+    var k = e.key, c = e.keyCode, all, top, n = e.target, p = press(e), was = walked;
+    if (MODIFIER.test(k)) return;   // a held key goes on being the same press
+    walked = (k === "Tab" || c === 9) && !e.altKey;
+    if (!e.repeat) { held = p; spent = asked = false; }
     // held too long: one press opens or closes one dialog, and what it does next to Close or to the opener is not meant
     else if (spent && p && p === held) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    else if (asked && p && p === held) { e.stopImmediatePropagation(); return; }
+    if ((e.isComposing || c === 229) && (k === "Escape" || c === 27)) {
+      // it drops an input method's word, not the dialog
+      all = dialogs();
+      if (ours(all[all.length - 1])) e.stopImmediatePropagation();
+      return;
+    }
     if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.isComposing || c === 229) return;
+    // the caret is on nothing (the dialog's heading was pressed)
+    if (PLAIN.test(k) && !caret() && ours(dialogs().slice(-1)[0])) { e.stopImmediatePropagation(); return; }
     if (k === "Tab" || c === 9) {
       all = dialogs(); top = all[all.length - 1];
       if (!top) words(D.querySelector("main"));
@@ -1379,6 +1420,8 @@ Lantern.mathLessons = (function () {
       e.stopImmediatePropagation();
       closer(top).click();
     } else if (p) {
+      // the ? when Tab brought the caret to it; pressed by the pointer, the keys after it are the tile's
+      if (was && !e.repeat && n && n.nodeType === 1 && has(n, "helpbtn")) { asked = true; e.stopImmediatePropagation(); return; }
       if (!isWord(n) || n.getAttribute("role") !== "button" || n.getAttribute("tabindex") !== "0") return;
       e.preventDefault();
       if (!e.repeat) n.click();
@@ -1389,7 +1432,7 @@ Lantern.mathLessons = (function () {
     var p = press(e);
     if (!p || p !== held) return;
     if (spent && p === "Space") e.preventDefault();   // a button is pressed when Space is let go
-    held = ""; spent = false;
+    held = ""; spent = asked = false;
   }
 
   function start() {
@@ -1399,6 +1442,7 @@ Lantern.mathLessons = (function () {
   }
   window.addEventListener("keydown", onKey, true);
   window.addEventListener("keyup", onKeyUp, true);
+  window.addEventListener("mousedown", function () { walked = false; }, true);
   if (D.body) start(); else D.addEventListener("DOMContentLoaded", start);
 })();
 // MODULE: DIALOG_KEYS - END
@@ -10411,203 +10455,501 @@ R.dataEar =
 })();
 // ===========================================================================
 // MODULE: INVOICE - END
+
+// MODULE: PLANNER_DATES - START
+// Depends: CORE
+// Exports: NONE
+// Boundary: Lantern.plannerDates: on which days an event falls, how its repeat is said, and the time its words give where that is sure; pure, no store, no screen.
+// An event: {id, text, repeat: none|daily|weekly|monthly|yearly} and, where needed, time 'HH:MM' ('' = none, do not read
+// the words), every (2: every second), only '12345' (0 is Sunday), nth (the second Tuesday), until (included), skip [days].
+Lantern.plannerDates = (function () {
+  var DAY = 86400000, NAMES = "Sunday Monday Tuesday Wednesday Thursday Friday Saturday".split(" ");
+  var CYCLES = [["none", "Does not repeat"], ["daily", "Every day"], ["weekdays", "Monday to Friday"], ["weekly", "Every week"],
+    ["weekly2", "Every 2 weeks"], ["weekly4", "Every 4 weeks"], ["monthly", "Every month, same date"],
+    ["monthlyday", "Every month, same weekday"], ["monthly3", "Every 3 months"], ["monthly6", "Every 6 months"], ["yearly", "Every year"]];
+  function pad(n) { return n < 10 ? "0" + n : String(n); }
+  function iso(d) { return ("000" + d.getFullYear()).slice(-4) + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  function text(u) { return u.toISOString().slice(0, 10); }
+  function utc(s) {
+    var u = typeof s === "string" && /^\d{4}-\d\d-\d\d$/.test(s) ? new Date(s + "T00:00:00Z") : NaN;
+    return !isNaN(u) && text(u) === s ? u : null;
+  }
+  function parse(s) {
+    var u = utc(s), d = new Date(2000, 0, 1, 12);
+    if (u) d.setFullYear(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate());
+    return u && d;
+  }
+  function diff(a, b) { return Math.round((utc(b) - utc(a)) / DAY); }
+  function monthOf(u) { return u.getUTCFullYear() * 12 + u.getUTCMonth(); }
+  function daysIn(months) { var u = new Date(0); u.setUTCFullYear(0, months + 1, 0); return u.getUTCDate(); }
+  function add(s, n, unit) {
+    var u = utc(s), m;
+    if (!u) return s;
+    if (unit === "month" || unit === "year") { m = monthOf(u) + n * (unit === "year" ? 12 : 1); u.setUTCFullYear(0, m, Math.min(u.getUTCDate(), daysIn(m))); }
+    else u = new Date(+u + n * (unit === "week" ? 7 : 1) * DAY);
+    return text(u);
+  }
+  function every(ev) { var n = ev.every; return typeof n === "number" && n > 1 && n % 1 === 0 ? n : 1; }
+
+  function occurs(ev, start, day) {
+    var s = utc(start), d = utc(day), r = ev && ev.repeat || "none", n, at, on, last;
+    if (!ev || !s || !d || d < s || Array.isArray(ev.skip) && ev.skip.indexOf(day) >= 0) return false;
+    if (r === "none") return start === day;
+    if (utc(ev.until) && day > ev.until) return false;
+    n = every(ev);
+    if (r === "daily") return diff(start, day) % n === 0 && (typeof ev.only !== "string" || ev.only.indexOf(d.getUTCDay()) >= 0);
+    if (r === "weekly") return diff(start, day) % (7 * n) === 0;
+    if (r !== "monthly" && r !== "yearly" || (monthOf(d) - monthOf(s)) % (r === "yearly" ? 12 * n : n)) return false;
+    at = s.getUTCDate(); on = d.getUTCDate(); last = daysIn(monthOf(d));
+    if (!ev.nth) return on === Math.min(at, last);
+    return s.getUTCDay() === d.getUTCDay() && (at > 28 ? on + 7 > last : Math.ceil(at / 7) === Math.ceil(on / 7));
+  }
+  function fields(code) {
+    var m = /^(daily|weekly|monthly|yearly)(\d|day)?$/.exec(code), o;
+    if (code === "weekdays") return { repeat: "daily", only: "12345" };
+    if (!m || !CYCLES.some(function (c) { return c[0] === code; })) return { repeat: "none" };
+    o = { repeat: m[1] };
+    if (m[2] === "day") o.nth = true; else if (m[2]) o.every = +m[2];
+    return o;
+  }
+  function cycleOf(ev) {
+    var r = ev.repeat, n = every(ev), c = r === "daily" && ev.only === "12345" ? "weekdays" : r + (ev.nth ? "day" : n > 1 ? n : "");
+    return fields(c).repeat !== "none" ? c : fields(r).repeat;
+  }
+  function label(ev, start) {
+    var n = every(ev), u = utc(start), at = u && u.getUTCDate(), t = { daily: "day", weekly: "week", monthly: "month", yearly: "year" }[ev.repeat];
+    if (!t) return "";
+    t = cycleOf(ev) === "weekdays" ? "Monday to Friday" : n > 1 ? "every " + n + " " + t + "s" : "every " + t;
+    if (ev.nth && at) t += " on the " + (at > 28 ? "last" : " first second third fourth".split(" ")[Math.ceil(at / 7)]) + " " + NAMES[u.getUTCDay()];
+    return "\u21bb " + t + (utc(ev.until) ? ", until " + ev.until : "");
+  }
+  function first(code, day) {
+    var u = utc(day), w = u ? u.getUTCDay() : 1;
+    return code === "weekdays" && w % 6 === 0 ? add(day, w ? 2 : 1) : day;
+  }
+  function changed(ev, start, day, scope, set) {
+    var n = JSON.parse(JSON.stringify(ev)), now = cycleOf(ev), date = set.date === undefined ? day : set.date, code, until, to, move, k;
+    if (!occurs(ev, start, day)) return "This event is no longer there.";
+    scope = now === "none" || scope === "later" && day <= start ? "all" : scope === "later" || scope === "all" ? scope : "one";
+    n.text = String(set.text === undefined ? ev.text : set.text).replace(/^\s+|\s+$/g, "");
+    if (!n.text) return "Write what the event is.";
+    if (!utc(date)) return "Choose a day.";
+    code = scope === "one" ? "none" : set.cycle === undefined ? now : cycleOf(fields(set.cycle));
+    until = code === "none" ? "" : set.until === undefined ? ev.until : set.until;
+    move = diff(day, date);
+    k = n.skip; delete n.skip; delete n.until;
+    if (code !== now) { delete n.every; delete n.only; delete n.nth; for (to in fields(code)) n[to] = fields(code)[to]; }
+    to = scope === "all" && code !== "none" ? first(code, add(start, move)) : "";
+    if (to && move && !occurs(n, to, date)) to = k = "";
+    to = to || first(code, date);
+    if (!utc(to) || until && !utc(until)) return "Choose a day.";
+    if (until && until < to) return "The last day is before the first.";
+    if (until && scope === "all" && until < date) return "The last day is before the day chosen.";
+    k = code === now && Array.isArray(k) ? k.filter(function (d) { return scope === "all" || d >= day; }) : [];
+    if (k.length) n.skip = k.map(function (d) { return add(d, move); });
+    if (until) n.until = until;
+    setTime(n, set.time);
+    return { scope: scope, start: to, ev: n };
+  }
+  function isTime(t) { return typeof t === "string" && /^(?:|(?:[01]\d|2[0-3]):[0-5]\d)$/.test(t); }
+  function timeOf(ev) { return isTime(ev.time) ? ev.time : readTime(ev.text); }
+  function setTime(ev, t) { if (isTime(t)) { if (t === readTime(ev.text)) delete ev.time; else ev.time = t; } }
+
+  // readTime(words) -> 'HH:MM', or '' where not sure
+  var MENTION = /(\d{1,2})(?:[:.](\d\d))?(\s*)([ap])(?:m|\.m\.?)(?![a-z0-9_\u00c0-\u024f])|(\d{1,2}):(\d\d)|(\b(?:noon|midday)\b)|\bmidnight\b|\d\s?o.?clock\b/gi;
+  var AT = /(?:^|[\s\x28,;])(?:at|from)\s+$|@\s*$/i;
+  var DENY = /\b(?:no|not|never|nobody|none|nothing|nor|cannot|cancel\w*|called off|without|except\w*|instead|skip|scrap\w*|forget|avoid|missed|moved|changed|delayed|postponed|rescheduled|clos(?:ed|es|ing)|latest|was|(?:do|wo|ca|is)nt)\b|n[\x27\u2019]t\b/i;
+  var PRIOR = /\b(?:before|after|until|till?|by|within|than|past|since|half|quarter|thru|through)\b|\bto\s+(?:the\s+)?$/i;
+  var MONTH = "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Oct(?:ober)?|(?:Sept?|Nov|Dec)(?:ember)?)";
+  var COUNTED = new RegExp("(?:^|[\\s\\x28,;])(?:" + MONTH + "|room|ward|flat|hall|seat|grade|class|group|bed|bay|bus|shift|session|lesson|period|team|pen|barn|paddock|field|lane|theat(?:re|er)|list|bench|machine|line|cohort|block|form|set|stage|section|unit|zone|station|stall|phase|round|table|house|gate|number|platform|year|level|floor|day|week|take|give|tab(?:let)?s?|pills?|capsules?|doses?|drops?|puffs?|x)\\.?\\s*$", "i");
+  var RATIO = /\b(?:ratio|mix|dilut|scale|bleach|score|odds|fertili|vision|screen|cricket|euro|dollar)/i;
+  var SURE = new RegExp("\\b\\d{1,2} " + MONTH + "\\b(?: \\d{4}\\b)?|\\b" + MONTH + " \\d{1,2}\\b|\\b(?:[Ww]ard|[Rr]oom|[Hh]all|[Ss]eat|[Pp]latform|[Cc]hannel|[Ff]loor|[Ff]lat|[Gg]ate) \\d+\\b", "g");
+  var OTHER = /(?:^|[^a-z\d])(?:(?:[01]?\d|2[0-3])(?:[0-5]\d)?(?!\d|(?!h\b|hrs?\b|ish|[ap]\b)[a-z])|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b)/i;
+  function readTime(words) {
+    var t = String(words == null ? "" : words).replace(/^\s+/, ""), all = [], m, a, pre, post, to, at, h, min;
+    MENTION.lastIndex = 0;
+    while (all.length < 3 && (m = MENTION.exec(t))) all.push(m);
+    a = all[0];
+    if (!a || all.length > 2 || DENY.test(t)) return "";
+    pre = t.slice(0, a.index); post = t.slice(a.index + a[0].length);
+    if ((m = all[1])) {
+      if (!(to = /^\s*(-|\u2013|to|until|till)\s*$/i.exec(t.slice(a.index + a[0].length, m.index)))) return "";
+      post = t.slice(m.index + m[0].length);
+    }
+    at = !pre || AT.test(pre);
+    if (!/(?:^|[\s\x28,;@])$/.test(pre) || !/^(?:$|[\s,;\x29!:]|\.(?![a-z\d]))/i.test(post) || PRIOR.test(pre) || OTHER.test((pre + " ; " + post).replace(SURE, " "))) return "";
+    if (/\b(?:mov|chang|switch)/i.test(t) && (/from\s+$/i.test(pre) || to && /to/i.test(to[1]))) return "";
+    if (/\d\s*(?:[-\u2013\u2014&\/+]|and|or)\s*$/i.test(pre) || a[4] && !a[2] && a[1].length > 1 && /\d[\s:;.]+$/.test(pre)) return "";
+    if (a[7]) return at && (pre || to || !/^\s*[A-Z]/.test(post)) ? "12:00" : "";
+    if (a[4]) {
+      h = +a[1]; min = a[2] || "00";
+      if (h < 1 || h > 12 || a[3] && (a[2] ? RATIO.test(t) : !to && /^\s+(?:i|tablet|pill|dose|[a-z]+[a-rt-z]s)\b/i.test(post) || COUNTED.test(pre))) return "";
+      h = h % 12 + (/p/i.test(a[4]) ? 12 : 0);
+    } else {
+      if (!a[5] || a[5].length < 2 || !at || RATIO.test(t)) return "";
+      h = +a[5]; min = a[6];
+    }
+    return h > 23 || min > 59 ? "" : pad(h) + ":" + min;
+  }
+  return { CYCLES: CYCLES, iso: iso, parse: parse, diff: diff, add: add, occurs: occurs, fields: fields, cycleOf: cycleOf,
+    label: label, first: first, changed: changed, readTime: readTime, setTime: setTime, timeOf: timeOf };
+})();
+// ===========================================================================
+// MODULE: PLANNER_DATES - END
 // ===========================================================================
 // ===========================================================================
 // MODULE: PLANNER - START
-// Depends: CORE, STORAGE, SHELL
+// Depends: CORE, STORAGE, SHELL, PLANNER_DATES
 // Exports: Lantern.plannerDocs (registers "planner" app)
 // ===========================================================================
-// Month calendar + events, with optional repeat. Events are stored once,
-// under their START date, in a map: {"2026-07-03":[{id,text,repeat}], ...}
-// where repeat is none|daily|weekly|monthly|yearly. A repeating event is
-// resolved onto later days at display time (never copied), so editing or
-// deleting the one stored event changes the whole series.
+// Month calendar + events. An event is stored once, under its START day, in
+// a map {"2026-07-03":[{id,text,repeat,...}], ...} (its fields: PLANNER_DATES)
+// and resolved onto later days at display time, never copied. What is damaged
+// in the map is passed over. Two optional hooks, read at each paint:
+//   Lantern.plannerDay.draw(host, {date, fresh, again(day)}): the chosen
+//     day's events and the add row (PLANNER_DAY);
+//   Lantern.plannerParts = [{id, draw(host, {date, fresh, again()})}]: more
+//     parts, under Coming up. One that throws is passed over.
+// fresh: true only when the tile, or open(), was just opened. again(day) paints again.
 (function () {
-  var ws, view, selDate;
+  var D = Lantern.plannerDates, el = Lantern.el, ws, view, selDate, gone = {};
+  if (!D) return;
   var MONTHS = ["January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December"];
-  var CYCLES = [["none", "Does not repeat"], ["daily", "Every day"],
-    ["weekly", "Every week"], ["monthly", "Every month"], ["yearly", "Every year"]];
 
-  function events() { return Lantern.store.get("planner.events", {}); }
-  function saveEvents(map) { Lantern.store.set("planner.events", map); }
-  function iso(d) {
-    return d.getFullYear() + "-" + String(d.getMonth() + 1).replace(/^(\d)$/, "0$1") +
-      "-" + String(d.getDate()).replace(/^(\d)$/, "0$1");
+  function copy(o) { return JSON.parse(JSON.stringify(o)); }
+  function events() {
+    var m = Lantern.store.get("planner.events", {});
+    return m && typeof m === "object" && !Array.isArray(m) ? m : {};
   }
-  function parseIso(s) { var p = s.split("-"); return new Date(+p[0], +p[1] - 1, +p[2], 12, 0, 0); }
-  function dayDiff(aIso, bIso) { return Math.round((parseIso(bIso) - parseIso(aIso)) / 86400000); }
-
-  // Does an event that starts on startIso occur on dIso?
-  function occursOn(ev, startIso, dIso) {
-    var diff = dayDiff(startIso, dIso);
-    if (diff < 0) return false;
-    var r = ev.repeat || "none";
-    if (r === "none") return diff === 0;
-    if (r === "daily") return true;
-    if (r === "weekly") return diff % 7 === 0;
-    var s = parseIso(startIso), d = parseIso(dIso);
-    if (r === "monthly") return s.getDate() === d.getDate();
-    if (r === "yearly") return s.getMonth() === d.getMonth() && s.getDate() === d.getDate();
-    return false;
+  function save(m) { Lantern.store.set("planner.events", m); }
+  function listOf(m, start) { return Array.isArray(m[start]) ? m[start] : []; }
+  // withOne(start, id, fn(map, place in the day's list, event)): nothing where it is not there
+  function withOne(start, id, fn) {
+    var m = events(), l = listOf(m, start), i;
+    for (i = 0; i < l.length; i++) if (l[i] && l[i].id === id) return fn(m, i, l[i]);
   }
-  // All events (including repeats) landing on dIso, with where each is stored.
-  function eventsOn(map, dIso) {
+  function put(m, start, ev) { (m[start] = listOf(m, start)).push(ev); save(m); }
+  function takeOut(m, start, i) { m[start].splice(i, 1); if (!m[start].length) delete m[start]; }
+  // a day's events (repeats too) in the order of their times, what has none
+  // first, otherwise as kept
+  function eventsOn(m, day) {
     var out = [];
-    for (var startIso in map) {
-      var list = map[startIso];
-      for (var i = 0; i < list.length; i++)
-        if (occursOn(list[i], startIso, dIso)) out.push({ ev: list[i], start: startIso });
+    Object.keys(m).forEach(function (start) {
+      listOf(m, start).forEach(function (ev) {
+        if (D.occurs(ev, start, day)) out.push({ ev: ev, start: start, time: D.timeOf(ev), at: out.length });
+      });
+    });
+    return out.sort(function (a, b) { return a.time < b.time ? -1 : a.time > b.time ? 1 : a.at - b.at; });
+  }
+  // n is ev from day on. Cut in a short month (rent of the 31st, on 28
+  // February) it must stay on the 31st: n is kept from the last day that was
+  // whole, and the days between are skipped.
+  function whole(ev, start, day, n) {
+    var bare = { repeat: ev.repeat, every: ev.every, nth: ev.nth }, want = +start.slice(8), d = day, out = [];
+    if (n.start !== day || D.cycleOf(n.ev) !== D.cycleOf(ev) || !/^(?:month|year)ly$/.test(ev.repeat)) return;
+    while (ev.nth ? want > 28 && +d.slice(8) < 29 : +d.slice(8) !== want) {
+      do d = D.add(d, -1, "day"); while (!D.occurs(bare, start, d));
+      out.push(d);
     }
-    return out;
+    if (out.length) { n.start = d; n.ev.skip = out.concat(n.ev.skip || []); }
   }
-  function repLabel(r) {
-    return r === "daily" ? "\u21bb every day" : r === "weekly" ? "\u21bb every week"
-      : r === "monthly" ? "\u21bb every month" : r === "yearly" ? "\u21bb every year" : "";
+  function again(day) {
+    if (D.parse(day)) view = D.parse(selDate = day);
+    paint();
   }
-  function removeEvent(start, id) {
-    var m = events();
-    m[start] = (m[start] || []).filter(function (x) { return x.id !== id; });
-    if (!m[start].length) delete m[start];
-    saveEvents(m);
-  }
+  function turn(n) { view = new Date(view.getFullYear(), view.getMonth() + n, 1); paint(); }
 
-  function paint() {
-    var map = events();
+  function paint(fresh) {
+    var map = events(), y = view.getFullYear(), mo = view.getMonth(), todayIso = Lantern.today();
+    var days = new Date(y, mo + 1, 0).getDate(), pad = (new Date(y, mo, 1).getDay() + 6) % 7; // Monday start
     ws.innerHTML = "";
-    var days = new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate();
-    var first = new Date(view.getFullYear(), view.getMonth(), 1);
-    var pad = (first.getDay() + 6) % 7; // Monday start
-    var todayIso = Lantern.today();
-
-    ws.appendChild(Lantern.el("div", { "class": "toolbar" }, [
-      Lantern.el("button", { text: "\u25c0", "aria-label": "Previous month", onclick: function () {
-        view = new Date(view.getFullYear(), view.getMonth() - 1, 1); paint();
-      } }),
-      Lantern.el("b", { text: MONTHS[view.getMonth()] + " " + view.getFullYear(), style: "flex:1;text-align:center" }),
-      Lantern.el("button", { text: "Today", onclick: function () { view = new Date(); selDate = todayIso; paint(); } }),
-      Lantern.el("button", { text: "\u25b6", "aria-label": "Next month", onclick: function () {
-        view = new Date(view.getFullYear(), view.getMonth() + 1, 1); paint();
-      } })
+    ws.appendChild(el("div", { "class": "toolbar" }, [
+      el("button", { text: "\u25c0", "aria-label": "Previous month", onclick: function () { turn(-1); } }),
+      el("b", { text: MONTHS[mo] + " " + y, style: "flex:1;text-align:center" }),
+      el("button", { text: "Today", onclick: function () { again(Lantern.today()); } }),
+      el("button", { text: "\u25b6", "aria-label": "Next month", onclick: function () { turn(1); } })
     ]));
 
-    var cells = [];
-    var dows = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-    for (var d = 0; d < 7; d++) cells.push(Lantern.el("div", { "class": "dow", text: dows[d] }));
-    for (var p = 0; p < pad; p++) cells.push(Lantern.el("button", { "class": "day pad", text: "", tabindex: "-1" }));
+    var cells = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(function (d) { return el("div", { "class": "dow", text: d }); });
+    for (var p = 0; p < pad; p++) cells.push(el("button", { "class": "day pad", text: "", tabindex: "-1" }));
     for (var day = 1; day <= days; day++) (function (day) {
-      var dIso = iso(new Date(view.getFullYear(), view.getMonth(), day));
-      var has = eventsOn(map, dIso).length > 0;
-      var kids = [document.createTextNode(String(day))];
-      if (has) kids.push(Lantern.el("span", { "class": "dot" }));
-      cells.push(Lantern.el("button", {
+      var dIso = D.iso(new Date(y, mo, day, 12)), has = eventsOn(map, dIso).length > 0;
+      cells.push(el("button", {
         "class": "day" + (dIso === todayIso ? " today" : "") + (dIso === selDate ? " sel" : ""),
         "aria-label": dIso + (has ? ", has events" : ""),
         onclick: function () { selDate = dIso; paint(); }
-      }, kids));
+      }, [document.createTextNode(String(day)), has ? el("span", { "class": "dot" }) : null]));
     })(day);
-    ws.appendChild(Lantern.el("div", { "class": "cal" }, cells));
+    ws.appendChild(el("div", { "class": "cal" }, cells));
 
-    var wrap = Lantern.el("div", { "class": "wrap", style: "max-width:760px" });
-    if (selDate) {
-      wrap.appendChild(Lantern.el("h3", { text: "Events on " + selDate, style: "margin:8px 0" }));
-      var todays = eventsOn(map, selDate);
-      for (var i = 0; i < todays.length; i++) (function (row) {
-        var tag = repLabel(row.ev.repeat);
-        wrap.appendChild(Lantern.el("div", { "class": "item", style: "margin:6px 0" }, [
-          Lantern.el("div", { "class": "grow" }, [
-            Lantern.el("div", { "class": "t", text: row.ev.text }),
-            tag ? Lantern.el("div", { "class": "s", text: tag }) : null
-          ]),
-          Lantern.el("button", { text: "\u00d7", title: "Delete event", onclick: function () {
-            var rep = row.ev.repeat && row.ev.repeat !== "none";
-            if (rep && !window.confirm("Delete the whole repeating series \"" + row.ev.text + "\"?")) return;
-            removeEvent(row.start, row.ev.id); paint();
-          } })
-        ]));
-      })(todays[i]);
-
-      var evIn = Lantern.el("input", { placeholder: "New event (e.g. clinic 9am)", style: "flex:1;min-width:140px", "aria-label": "New event" });
-      var repOpts = "";
-      for (var c = 0; c < CYCLES.length; c++) repOpts += "<option value='" + CYCLES[c][0] + "'>" + CYCLES[c][1] + "</option>";
-      var repSel = Lantern.el("select", { "aria-label": "Repeat", html: repOpts });
-      function add() {
-        if (!evIn.value.trim()) return;
-        var m = events();
-        (m[selDate] = m[selDate] || []).push({ id: Lantern.uid(), text: evIn.value.trim(), repeat: repSel.value });
-        saveEvents(m); evIn.value = ""; repSel.value = "none"; paint();
-      }
-      evIn.addEventListener("keydown", function (e) { if (e.key === "Enter") add(); });
-      wrap.appendChild(Lantern.el("div", { "class": "row", style: "margin-top:8px" }, [
-        evIn,
-        Lantern.el("label", { "class": "muted", style: "display:flex;align-items:center;gap:6px" }, [
-          document.createTextNode("Repeat:"), repSel
-        ]),
-        Lantern.el("button", { "class": "primary", text: "Add", onclick: add })
-      ]));
-    } else {
-      wrap.appendChild(Lantern.el("p", { "class": "muted", text: "Tap a day to see or add events. Days with a dot have events." }));
+    var wrap = ws.appendChild(el("div", { "class": "wrap", style: "max-width:760px" }));
+    function part(p) {
+      var box = wrap.appendChild(el("div"));
+      try { p.draw(box, { date: selDate, fresh: fresh === true, again: again }); } catch (e) { wrap.removeChild(box); }
     }
+    if (Lantern.plannerDay) part(Lantern.plannerDay);
 
-    // Next 7 days at a glance (repeats resolved).
-    var up = [];
+    // The next 7 days at a glance.
+    var up = [], k;
     for (var o = 0; o < 7; o++) {
-      var dd = new Date(); dd.setDate(dd.getDate() + o);
-      var k = iso(dd), rows = eventsOn(map, k);
-      for (var j = 0; j < rows.length; j++) {
-        var t = repLabel(rows[j].ev.repeat);
-        up.push((o === 0 ? "Today" : o === 1 ? "Tomorrow" : k) + " \u2014 " + rows[j].ev.text + (t ? "  (" + t + ")" : ""));
-      }
+      k = D.add(todayIso, o, "day");
+      eventsOn(map, k).forEach(function (r) {
+        var t = D.label(r.ev, r.start);
+        up.push((o === 0 ? "Today" : o === 1 ? "Tomorrow" : k) + (r.time ? " " + r.time : "") + " \u2014 " + r.ev.text + (t ? "  (" + t + ")" : ""));
+      });
     }
-    if (up.length) {
-      wrap.appendChild(Lantern.el("h3", { text: "Coming up", style: "margin:16px 0 4px" }));
-      for (var u = 0; u < up.length; u++)
-        wrap.appendChild(Lantern.el("p", { "class": "muted", text: up[u] }));
-    }
+    if (up.length) wrap.appendChild(el("h3", { text: "Coming up", style: "margin:16px 0 4px" }));
+    up.forEach(function (t) { wrap.appendChild(el("p", { "class": "muted", text: t, style: "overflow-wrap:anywhere" })); });
+    if (Array.isArray(Lantern.plannerParts)) Lantern.plannerParts.forEach(part);
 
     // Where it is saved.
-    wrap.appendChild(Lantern.el("div", { "class": "savenote" }, [
-      Lantern.el("span", { html: Lantern.store.persistent
+    wrap.appendChild(el("div", { "class": "savenote" }, [
+      el("span", { html: Lantern.store.persistent
         ? "Saved on this device only. To move everything to another phone or computer, use "
         : "<b class='danger'>Storage is blocked here, so events will not be kept.</b> On a normal device they save automatically. See " }),
-      Lantern.el("button", { "class": "ghost", text: "Backup", style: "min-height:32px;padding:2px 8px;text-decoration:underline",
+      el("button", { "class": "ghost", text: "Backup", style: "min-height:32px;padding:2px 8px;text-decoration:underline",
         onclick: function () { location.hash = "backup"; } })
     ]));
-    ws.appendChild(wrap);
   }
 
-  // Public API for other modules (the AI's MAKE PLAN): events in and out of
-  // the Planner without touching its storage. add(dateIso, text, repeat)
-  // with repeat none|daily|weekly|monthly|yearly; open(dateIso) shows that day.
-  Lantern.plannerDocs = {
-    on: function (dIso) { return eventsOn(events(), dIso).map(function (r) { return { id: r.ev.id, text: r.ev.text, repeat: r.ev.repeat || "none", start: r.start }; }); },
-    add: function (dIso, text, repeat) {
-      var m = events(), ev = { id: Lantern.uid(), text: String(text), repeat: /^(daily|weekly|monthly|yearly)$/.test(repeat) ? repeat : "none" };
-      (m[dIso] = m[dIso] || []).push(ev);
-      saveEvents(m);
+  // For other modules (MAKE PLAN, the day's list). start: the day an event is
+  // kept under; day: the one of its days that is meant; a code: one of
+  // plannerDates.CYCLES. Each call reads the store afresh.
+  var docs = Lantern.plannerDocs = {
+    on: function (day) {
+      return eventsOn(events(), day).map(function (r) {
+        return { id: r.ev.id, text: r.ev.text, repeat: r.ev.repeat || "none", start: r.start, time: r.time,
+          cycle: D.cycleOf(r.ev), until: r.ev.until || "", label: D.label(r.ev, r.start) };
+      });
+    },
+    // -> id, or "" and nothing kept: no such day, or a last day before the first
+    add: function (day, text, code, o) {
+      var ev = D.fields(code), start = D.first(code, day), until = o && ev.repeat !== "none" && o.until;
+      if (!D.parse(start) || until && (!D.parse(until) || until < start)) return "";
+      ev.id = Lantern.uid(); ev.text = String(text);
+      if (until) ev.until = until;
+      if (o) D.setTime(ev, o.time);
+      put(events(), start, ev);
       return ev.id;
     },
-    remove: function (dIso, id) { removeEvent(dIso, id); },
-    open: function (dIso) {
-      Lantern.plannerOpenRequest = dIso || Lantern.today();
-      if (ws && document.contains(ws) && document.body.getAttribute("data-app") === "planner") { selDate = Lantern.plannerOpenRequest; view = parseIso(selDate); Lantern.plannerOpenRequest = null; paint(); return; }
-      location.hash = "planner";
+    get: function (start, id) { return withOne(start, id, function (m, i, ev) { return copy(ev); }) || null; },
+    remove: function (start, id) { withOne(start, id, function (m, i) { gone[id] = i; takeOut(m, start, i); save(m); }); },
+    back: function (start, ev) {
+      if (withOne(start, ev.id, function (m, i) { m[start][i] = copy(ev); save(m); return 1; })) return;
+      var m = events(), l = m[start] = listOf(m, start);
+      l.splice(ev.id in gone ? gone[ev.id] : l.length, 0, copy(ev)); save(m);
+    },
+    skip: function (start, id, day) {
+      withOne(start, id, function (m, i, ev) {
+        if (!D.occurs(ev, start, day)) return;
+        if (D.cycleOf(ev) === "none") return docs.remove(start, id);
+        ev.skip = (ev.skip || []).concat(day); save(m);
+      });
+    },
+    end: function (start, id, day) {
+      if (day <= start) return docs.remove(start, id);
+      withOne(start, id, function (m, i, ev) {
+        var last = D.add(day, -1, "day");
+        if (!ev.until || ev.until > last) ev.until = last;
+        save(m);
+      });
+    },
+    // -> "" or what is wrong, and then nothing has changed
+    change: function (start, id, day, scope, set) {
+      var r = withOne(start, id, function (m, i, ev) {
+        var n = D.changed(ev, start, day, scope, set || {});
+        if (typeof n === "string") return { wrong: n };
+        if (n.scope === "all") {
+          if (n.start === start) { m[start][i] = n.ev; save(m); return {}; }
+          takeOut(m, start, i);
+        } else {
+          n.ev.id = Lantern.uid();
+          if (n.scope === "one") ev.skip = (ev.skip || []).concat(day); else { whole(ev, start, day, n); ev.until = D.add(day, -1, "day"); }
+        }
+        put(m, n.start, n.ev);
+        return {};
+      });
+      return r ? r.wrong || "" : "This event is no longer there.";
+    },
+    open: function (day) {
+      Lantern.plannerOpenRequest = D.parse(day) ? day : Lantern.today();
+      if (ws && document.contains(ws) && document.body.getAttribute("data-app") === "planner") begin(); else location.hash = "planner";
     }
   };
+  function begin() {
+    selDate = Lantern.plannerOpenRequest || Lantern.today(); view = D.parse(selDate);
+    Lantern.plannerOpenRequest = null;
+    paint(true);
+  }
   Lantern.register("planner", {
     name: "Planner", glyph: "\u25a6", color: "#0d9488",
     desc: "Calendar & events",
-    mount: function (el) {
-      ws = el;
-      var want = Lantern.plannerOpenRequest;
-      Lantern.plannerOpenRequest = null;
-      selDate = want || Lantern.today(); view = want ? parseIso(want) : new Date();
-      paint();
-    }
+    mount: function (el) { ws = el; begin(); }
   });
 })();
 // ===========================================================================
 // MODULE: PLANNER - END
+
+// MODULE: PLANNER_DAY - START
+// Depends: CORE, PLANNER_DATES, PLANNER
+// Exports: NONE
+// Boundary: Lantern.plannerDay.draw(host, {date, fresh, again}): the events of one day in the Planner: added, changed, taken out for one day, from a day on or whole, with Undo.
+// ===========================================================================
+// PLANNER calls draw at each paint. What is open stands in S until another day
+// or a fresh opening: ask (the event whose x was pressed), form (its boxes, and
+// what was typed in them, live through a paint), say, undo {start, ev, text}.
+(function () {
+  var S = {}, el = Lantern.el, D, P, api;
+  Lantern.plannerDay = { draw: draw };
+
+  function q(t) { return "\u201c" + t + "\u201d"; }
+  // paint again, on day where one is given; to: the data-pl of what takes the caret then
+  function again(to, day) {
+    S.to = to;
+    if (day && day !== S.day) S = { day: day, say: S.say, to: to };
+    api.again(S.day);
+  }
+  function tell(text, undo) { S.say = text; S.undo = undo || null; if (S.node) sayNow(); }
+  function sayNow() {
+    S.node.innerHTML = "";
+    S.node.appendChild(el("span", { text: S.say || "" }));
+    if (S.undo) S.node.appendChild(el("button", { id: "pl-undo", "data-pl": "undo", text: "Undo", style: "margin-left:8px", onclick: function () {
+      var u = S.undo;
+      P.back(u.start, u.ev); tell(q(u.ev.text) + " is back."); again("day");
+    } }));
+  }
+
+  // --- boxes: of the add row and of the form -------------------------------------
+  function box(name, input, shown) {
+    input.setAttribute("aria-label", name);
+    return el("label", { "class": "muted", style: "display:flex;align-items:center;gap:6px" }, [document.createTextNode((shown || name) + ":"), input]);
+  }
+  function choice(list, value) {
+    var s = el("select", { style: "max-width:100%;min-width:0" }, list.map(function (c) { return el("option", { value: c[0], text: c[1] }); }));
+    s.value = value;
+    return s;
+  }
+  function show(node, yes) { node.style.display = yes ? "flex" : "none"; }
+  function onEnter(input, fn) { input.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); fn(); } }); }
+  // half a date or time typed in a box reads as none: said, not dropped
+  function half(input) { return !!(input.validity && input.validity.badInput); }
+  function wrong(text, input) { tell(text); input.focus(); }
+
+  function addRow() {
+    var text = el("input", { placeholder: "New event (e.g. clinic 9am)", style: "flex:1 1 210px;min-width:0", "aria-label": "New event", "data-pl": "new" });
+    var time = el("input", { type: "time" }), rep = choice(D.CYCLES, "none"), last = el("input", { type: "date" }), lastBox = box("Last day", last);
+    function sync() { show(lastBox, rep.value !== "none"); }
+    function add() {
+      var words = text.value.replace(/^\s+|\s+$/g, ""), code = rep.value, until = code === "none" ? "" : last.value, to = D.first(code, S.day);
+      if (!words) { text.focus(); return; }
+      if (half(time)) return wrong("Choose a time.", time);
+      if (code !== "none" && half(last) || until && !D.parse(until)) return wrong("Choose a day.", last);
+      if (until && until < to) return wrong("The last day is before the first.", last);
+      P.add(to, words, code, { time: time.value || undefined, until: until });
+      S.row = null;
+      tell(to === S.day ? "" : "It starts on Monday, " + to + ".");
+      again("new", to);
+    }
+    rep.addEventListener("change", sync); onEnter(text, add); sync();
+    return el("div", { "class": "row", style: "margin-top:8px" }, [text, box("Time", time), box("Repeat", rep), lastBox,
+      el("button", { "class": "primary", text: "Add", onclick: add })]);
+  }
+
+  function form(r) {
+    var ev = P.get(r.start, r.id) || {}, series = r.repeat !== "none", read = ev.time === undefined ? r.time : null;
+    var text = el("input", { value: r.text, style: "flex:1 1 100%;min-width:0", "aria-label": "Event", "data-pl": "form" }), day = el("input", { type: "date", value: S.day });
+    var time = el("input", { type: "time", value: r.time }), rep = choice(D.CYCLES, r.cycle), last = el("input", { type: "date", value: r.until });
+    var scope = choice([["one", "Only this day"], ["later", "This and later days"], ["all", "The whole series"]], "one");
+    var repBox = box("Repeat", rep), lastBox = box("Last day", last);
+    scope.id = "pl-scope";
+    function one() { return series && scope.value === "one"; }
+    function sync() { show(repBox, !one()); show(lastBox, !one() && rep.value !== "none"); }
+    function close() { S.form = S.key = null; }
+    function save() {
+      var code = one() ? "none" : rep.value, to = D.first(code, day.value), said = "", bad;
+      if (half(time)) return wrong("Choose a time.", time);
+      if (code !== "none" && half(last)) return wrong("Choose a day.", last);
+      bad = P.change(r.start, r.id, S.day, series ? scope.value : "all",
+        { text: text.value, date: day.value, time: time.value, cycle: code, until: code === "none" ? "" : last.value });
+      if (bad) return wrong(bad, /^Write/.test(bad) ? text : /^Choose/.test(bad) ? day : /^The/.test(bad) ? last : text);
+      // the whole series, made another repeat, may have no day there: then its first day
+      if (series && scope.value === "all") {
+        bad = P.on(to).filter(function (x) { return x.id === r.id; })[0];
+        if (!bad) to = D.first(code, r.start);
+        else if (bad.start === to && code !== "none" && day.value !== S.day && S.day !== r.start) said = "The series now starts on " + to + ".";
+      }
+      close(); tell(said); again("day", to);
+    }
+    // the time read from the words follows them, until the box is used
+    text.addEventListener("input", function () {
+      var t = D.readTime(text.value);
+      if (read !== null && time.value === read) time.value = read = t;
+    });
+    rep.addEventListener("change", sync); scope.addEventListener("change", sync); onEnter(text, save); sync();
+    return el("div", { id: "pl-form", "class": "row", role: "group", "aria-label": "Change " + r.text,
+      style: "margin:6px 0;padding:10px;border:1px solid var(--line);border-radius:8px" }, [text, box("Day", day), box("Time", time),
+      series ? box("Change which", scope, "Change") : null, repBox, lastBox,
+      el("div", { style: "display:flex;gap:8px" }, [el("button", { "class": "primary", text: "Save", onclick: save }), el("button", { text: "Cancel", onclick: function () { close(); tell(""); again("change " + r.key); } })])]);
+  }
+
+  // --- a row ---------------------------------------------------------------------
+  function takeOut(r, which) {
+    var ev = P.get(r.start, r.id);
+    if (which === "one") P.skip(r.start, r.id, S.day);
+    else if (which === "later") P.end(r.start, r.id, S.day);
+    else P.remove(r.start, r.id);
+    S.ask = null;
+    tell("Deleted " + q(r.text) + (which === "one" ? " on " + S.day + " only." : which === "later" ? " from " + S.day + " on." : "."), ev && { start: r.start, ev: ev });
+    again("undo");
+  }
+  function row(r) {
+    var b = [], grow;
+    function button(text, name, more, fn) {
+      var a = { text: text, onclick: fn }, k;
+      if (name) a["aria-label"] = name;
+      for (k in more) a[k] = more[k];
+      b.push(el("button", a));
+    }
+    if (S.ask === r.key) {
+      button("Only this day", "", { "data-pl": "ask" }, function () { takeOut(r, "one"); });
+      if (r.start < S.day) button("This and later days", "", {}, function () { takeOut(r, "later"); });
+      button("The whole series", "", {}, function () { takeOut(r, "all"); });
+      button("Keep it", "", {}, function () { S.ask = null; again("delete " + r.key); });
+    } else {
+      button("Change", "Change " + r.text, { "data-pl": "change " + r.key }, function () { S.ask = null; S.form = form(r); S.key = r.key; tell(""); again("form"); });
+      button("\u00d7", "Delete " + r.text, { title: "Delete event", "data-pl": "delete " + r.key }, function () {
+        if (r.repeat === "none") return takeOut(r, "all");
+        S.ask = r.key; tell(""); again("ask");
+      });
+    }
+    grow = el("div", { "class": "t", style: "font-weight:600;overflow-wrap:anywhere" }, [r.time ? el("b", { "class": "pl-time", text: r.time + " " }) : null, document.createTextNode(r.text)]);
+    return el("div", { "class": "item pl-row", style: "display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff" }, [
+      el("div", { "class": "grow", style: "flex:1 1 150px;min-width:0" }, [grow, r.label ? el("div", { "class": "s muted", text: r.label }) : null]),
+      el("div", { style: "display:flex;flex-wrap:wrap;gap:6px", role: "group", "aria-label": S.ask === r.key ? "Delete which days of " + r.text : r.text }, b)
+    ]);
+  }
+
+  function draw(host, given) {
+    var to, placed;
+    D = Lantern.plannerDates; P = Lantern.plannerDocs; api = given;
+    if (!D || !P || !P.change) return;
+    if (given.fresh || S.day !== given.date) S = { day: given.date };
+    host.appendChild(el("h3", { text: "Events on " + S.day, style: "margin:8px 0;outline:none", tabindex: "-1", "data-pl": "day" }));
+    P.on(S.day).forEach(function (r) {
+      r.text = String(r.text == null ? "" : r.text); r.key = r.start + " " + r.id;
+      if (S.form && S.key === r.key) placed = host.appendChild(S.form); else host.appendChild(row(r));
+    });
+    if (S.form && !placed) host.appendChild(S.form);
+    S.node = host.appendChild(el("p", { id: "pl-say", role: "status", "class": "muted", style: "margin:6px 0;overflow-wrap:anywhere" }));
+    sayNow();
+    host.appendChild(S.row = S.row || addRow());
+    to = S.to; S.to = null;
+    Array.prototype.forEach.call(host.querySelectorAll("[data-pl]"), function (n) { if (n.getAttribute("data-pl") === to) n.focus(); });
+  }
+})();
+// ===========================================================================
+// MODULE: PLANNER_DAY - END
 // ===========================================================================
 // ===========================================================================
 // MODULE: CARDS - START
@@ -12082,6 +12424,465 @@ R.dataEar =
 })();
 // ===========================================================================
 // MODULE: LESSON_SAVED - END
+
+// MODULE: PLANNER_JOBS - START
+// Depends: CORE, STORAGE, RESTORE_GROUPS
+// Exports: NONE
+// Boundary: Lantern.plannerJobs: the job list (planner.jobs): who, due, done, and due again counted from the day it was done; no screen.
+// ===========================================================================
+// Jobs are not events: what, who, the day it is due, and ticked off when it is done. Upkeep comes round
+// counted from the day it was DONE, not from the day it was due; what must fall on a fixed day is an event.
+//   list() -> clean copies   add({text, who, due, again}) -> id, "" without words
+//   change(id, the same; a field left out stays) -> true or false   set(id, state)   remove(id)
+//   back(jobs): these jobs as given, the others as they are now (Undo)
+//   late(job)   line(job) -> its second line in words   group(state, who): those jobs (who "": everyone's), soonest
+//     due first and no due last; the done ones latest first   tally() -> how many, and whose
+//   next(day, code) -> the day it is due again, "" for once   AGAIN [code, label]   STATES [state, label]
+(function () {
+  var L = window.Lantern, S = L.store, KEY = "planner.jobs", KEEP = 50;
+  // code: [code, label, how many, of what]
+  var STEPS = [["", "Once"], ["1day", "1 day", 1, "d"], ["1week", "1 week", 7, "d"], ["2week", "2 weeks", 14, "d"],
+    ["1month", "1 month", 1, "m"], ["3month", "3 months", 3, "m"], ["6month", "6 months", 6, "m"], ["1year", "1 year", 12, "m"]];
+  var AGAIN = STEPS.map(function (s) { return [s[0], s[0] ? s[1] + " after it is done" : s[1]]; });
+  var STATES = [["todo", "To do"], ["doing", "Started"], ["done", "Done"]];
+
+  function words(v) { return typeof v === "string" ? v.trim() : ""; }
+  function known(table, code) { return table.some(function (x) { return x[0] === code; }); }
+  // a day as it is written, by UTC so that no clock change moves it; "" when there is no such day
+  function write(y, m, d) { var t = new Date(Date.UTC(y, m, d)); return isNaN(t) ? "" : t.toISOString().slice(0, 10); }
+  function day(v) {
+    var p = typeof v === "string" && /^(\d{4})-(\d\d)-(\d\d)$/.exec(v);
+    return p && write(+p[1], p[2] - 1, +p[3]) === v ? v : "";
+  }
+  function next(from, code) {
+    var s = STEPS.filter(function (x) { return x[0] && x[0] === code; })[0], p = day(from).split("-"), y, m;
+    if (!s || p.length < 3) return "";
+    y = +p[0]; m = p[1] - 1;
+    if (s[3] === "d") return day(write(y, m, +p[2] + s[2]));
+    m += s[2];
+    // the same date, or the last day of a shorter month
+    return day(write(y, m, Math.min(+p[2], new Date(Date.UTC(y, m + 1, 0)).getUTCDate())));
+  }
+
+  function clean(j) {
+    var text = j && typeof j === "object" ? words(j.text) : "";
+    return !text ? null : { id: typeof j.id === "string" || typeof j.id === "number" ? String(j.id) : "", text: text, who: words(j.who), due: day(j.due),
+      again: known(AGAIN, j.again) ? j.again : "", state: known(STATES, j.state) ? j.state : "todo",
+      log: (Array.isArray(j.log) ? j.log : []).filter(day).slice(-KEEP) };
+  }
+  function list() {
+    var kept = S.get(KEY, []), ids = Object.create(null), out = [];
+    (Array.isArray(kept) ? kept : []).forEach(function (j, i) {
+      j = clean(j);
+      if (!j) return;
+      // each can be told from the others, also in a damaged list
+      if (!j.id || ids[j.id]) j.id = "job" + i + "-" + j.id;
+      ids[j.id] = 1; out.push(j);
+    });
+    return out;
+  }
+  // on(id, fn): fn changes that job; kept when fn does not answer false
+  function on(id, fn) {
+    var all = list(), j = all.filter(function (x) { return x.id === id; })[0];
+    if (!j || fn(j, all) === false) return false;
+    S.set(KEY, all);
+    return true;
+  }
+
+  function add(o) {
+    var j = clean(o), all;
+    if (!j) return "";
+    j.id = L.uid(); j.state = "todo"; j.log = [];
+    all = list(); all.push(j); S.set(KEY, all);
+    return j.id;
+  }
+  function change(id, o) {
+    return on(id, function (j) {
+      var n = { text: j.text, who: j.who, due: j.due, again: j.again }, k;
+      for (k in n) if (o && o[k] !== undefined) n[k] = o[k];
+      n = clean(n);
+      if (!n) return false;
+      // one that is done already and is now to come again: from the day it was done
+      if (j.state === "done" && n.again && !j.again) { j.state = "todo"; n.due = next(last(j) || L.today(), n.again); }
+      j.text = n.text; j.who = n.who; j.due = n.due; j.again = n.again;
+    });
+  }
+  function set(id, state) {
+    if (!known(STATES, state)) return false;
+    return on(id, function (j) {
+      var today = L.today();
+      if (j.state === state) return;
+      if (j.state === "done") j.log.pop();
+      j.state = state;
+      if (state !== "done") return;
+      // the log is of days: ticked in two windows, it was still done once
+      if (last(j) !== today) j.log = j.log.concat(today).slice(-KEEP);
+      if (j.again) { j.state = "todo"; j.due = next(today, j.again); }
+    });
+  }
+  function remove(id) { return on(id, function (j, all) { all.splice(all.indexOf(j), 1); }); }
+  function back(jobs) {
+    var all = list();
+    (Array.isArray(jobs) ? jobs : []).forEach(function (j) {
+      var at = -1;
+      j = clean(j);
+      if (!j || !j.id) return;
+      all.forEach(function (x, i) { if (x.id === j.id) at = i; });
+      if (at < 0) all.push(j); else all[at] = j;
+    });
+    S.set(KEY, all);
+  }
+
+  function last(j) { return j.log[j.log.length - 1] || ""; }
+  function late(j) { return j.state !== "done" && !!j.due && j.due < L.today(); }
+  function line(j) {
+    var out = j.who ? [j.who] : [], n = j.due ? Math.round((Date.parse(L.today()) - Date.parse(j.due)) / 864e5) : 0, done = j.state === "done";
+    if (done) { if (last(j)) out.push("done " + last(j)); }
+    else if (j.due) out.push(!n ? "due today" : n === -1 ? "due tomorrow" : "due " + j.due + (n > 0 ? " (" + n + (n === 1 ? " day" : " days") + " late)" : ""));
+    AGAIN.forEach(function (a) { if (j.again && a[0] === j.again) out.push("again " + a[1]); });
+    if (!done && last(j)) out.push("last done " + last(j));
+    return out.join(" \u00b7 ");
+  }
+  function group(state, who) {
+    var at = {}, all = list().filter(function (j, i) { at[j.id] = i; return j.state === state && (!who || j.who === who); });
+    return all.sort(function (a, b) {
+      var x = state === "done" ? last(b) : a.due || "a", y = state === "done" ? last(a) : b.due || "a"; // "a" is after every day
+      return x < y ? -1 : x > y ? 1 : at[a.id] - at[b.id];
+    });
+  }
+  // started ones count as to do
+  function tally() {
+    var n = { todo: 0, late: 0, today: 0, names: [] };
+    list().forEach(function (j) {
+      if (j.who && n.names.indexOf(j.who) < 0) n.names.push(j.who);
+      if (j.state === "done") return;
+      n.todo++; if (late(j)) n.late++; if (j.due && j.due === L.today()) n.today++;
+    });
+    n.names.sort(function (a, b) { return a.localeCompare(b); });
+    return n;
+  }
+
+  if (!S) return;
+  L.plannerJobs = { list: list, add: add, change: change, set: set, remove: remove, back: back, next: next,
+    late: late, line: line, group: group, tally: tally, AGAIN: AGAIN, STATES: STATES };
+  if (L.backupGroups && L.backupGroups.words) L.backupGroups.words("planner.jobs=Planner jobs");
+})();
+// ===========================================================================
+// MODULE: PLANNER_JOBS - END
+
+// MODULE: PLANNER_JOBS_VIEW - START
+// Depends: CORE, GUIDE, PLANNER_JOBS
+// Exports: NONE
+// Boundary: The job list on the Planner's page (Lantern.plannerParts), and its help section.
+// ===========================================================================
+// Built at a new visit, and moved, not made again, when the Planner paints itself: what is half typed stays.
+(function () {
+  var L = window.Lantern, J = L.plannerJobs, el = L.el;
+  if (!J || !el) return;
+  var box, head, say, body, add;
+  var undo, form, whose, allDone; // forgotten at a new visit
+
+  var css = el("style", { text: ".pj{margin-top:16px;overflow-wrap:anywhere}.pj summary{font-weight:600;min-height:40px;padding:8px 0;cursor:pointer}" +
+    ".pj label{display:flex;align-items:center;gap:6px}.pj label span{flex:none}.pj input,.pj select{min-width:0;max-width:100%}.pj-done>button{margin:6px 6px 0 0}" +
+    ".pj-text{flex:1 1 200px}.pj-who{width:130px}" +
+    ".pj-say{position:sticky;z-index:5;background:var(--paper);padding:4px 0}.pj-say button{margin-left:8px}" +
+    ".pj-cols{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:flex-start}.pj-cols>div{flex:1 1 300px;min-width:0}.pj-cols h4{margin:10px 0 2px}" +
+    ".pj-row{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}" +
+    ".pj-what{flex:1 1 200px;min-width:0;display:flex;gap:10px;align-items:flex-start}.pj-what>div{min-width:0}" +
+    ".pj-what input{flex:none;width:24px;height:24px;min-height:24px;margin:0}.pj-row .s{font-size:13px}" +
+    ".pj-btns{display:flex;gap:6px;margin-left:auto}.pj-row>.pj-in{flex:1}" });
+  (document.head || document.documentElement).appendChild(css);
+
+  function q(t) { return "\u201c" + t + "\u201d"; }
+  function find(id) { return J.list().filter(function (j) { return j.id === id; })[0]; }
+  function button(text, label, fn) { var b = el("button", { text: text, onclick: fn }); if (label) b.setAttribute("aria-label", label); return b; }
+  function caret(x) { if (x) try { x.focus({ preventScroll: true }); } catch (e) { x.focus(); } }
+  function choice(label, pairs, now, fn) {
+    var s = el("select", { "aria-label": label }, pairs.map(function (p) { return el("option", { value: p[0], text: p[1] }); }));
+    s.value = now;
+    if (fn) s.addEventListener("change", fn);
+    return s;
+  }
+
+  function boxes(name, j, go) {
+    var bad = el("span", { "class": "danger", role: "alert" }), b = { text: el("input", { "aria-label": name, "class": "pj-text", placeholder: "Job (e.g. grease the pump)" }),
+      who: el("input", { "aria-label": "Who", "class": "pj-who", placeholder: "Who" }), due: el("input", { type: "date", "aria-label": "Due" }), again: choice("Again", J.AGAIN, j.again) };
+    b.text.value = j.text; b.who.value = j.who; b.due.value = j.due;
+    [b.text, b.who].forEach(function (x) { x.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); go(); } }); });
+    b.read = function () { return { text: b.text.value, who: b.who.value, due: b.due.value, again: b.again.value }; };
+    // half a date reads as none
+    b.half = function () {
+      var x = (b.due.validity || {}).badInput;
+      bad.textContent = x ? "Choose a whole date." : "";
+      if (x) caret(b.due);
+      return x;
+    };
+    b.row = function (buttons) {
+      return el("div", { "class": "row pj-in" }, [b.text, b.who, el("label", { "class": "muted" }, [el("span", { text: "Due" }), b.due]), bad,
+        el("label", { "class": "muted" }, [el("span", { text: "Again" }), b.again])].concat(buttons));
+    };
+    return b;
+  }
+
+  // jobs: as they were, for Undo
+  function told(text, jobs) {
+    undo = jobs || null;
+    say.textContent = text;
+    if (undo) say.appendChild(button("Undo", "", function () {
+      var was = undo;
+      J.back(was);
+      told(was.length > 1 ? was.length + " jobs are back." : q(was[0].text) + " is back as it was.");
+      paint(was[0].id);
+    }));
+    box.open = true;
+  }
+  function act(id, fn, text) {
+    var was = find(id);
+    if (!was || !fn()) told("That job is no longer there.");
+    else told(text(was, find(id)), [was]);
+    paint(id);
+  }
+
+  function change(j) {
+    var b = boxes("Job", j, save);
+    function shut() { form = null; paint(j.id); }
+    function save() {
+      if (!b.text.value.trim()) { told("Write what the job is."); caret(b.text); return; }
+      if (b.half()) return;
+      form = null;
+      act(j.id, function () { return J.change(j.id, b.read()); }, function (was, now) {
+        return "Changed: " + q(now.text) + "." + (was.state !== now.state ? " Due again " + now.due + "." : "");
+      });
+    }
+    form = { id: j.id, node: el("div", { "class": "pj-row", role: "group", "aria-label": "Change " + j.text }, [b.row([el("button", { "class": "primary", text: "Save", onclick: save }), button("Cancel", "", shut)])]) };
+    paint();
+    caret(b.text);
+  }
+
+  function row(j) {
+    if (form && form.id === j.id) return form.node;
+    var done = j.state === "done", going = j.state === "doing", words = J.line(j);
+    function to(state, text) { return function () { act(j.id, function () { return J.set(j.id, state); }, text); }; }
+    var tick = el("input", { type: "checkbox", "aria-label": "Done: " + j.text, onclick: done ? to("todo", function () { return q(j.text) + " is to do again."; })
+      : to("done", function (was, now) { return "Done: " + q(now.text) + "." + (now.again && now.due ? " Due again " + now.due + "." : ""); }) });
+    tick.checked = done;
+    var node = el("div", { "class": "pj-row" }, [
+      el("div", { "class": "pj-what" }, [tick, el("div", {}, [el("div", { "class": "t", text: j.text }), words ? el("div", { "class": "s " + (J.late(j) ? "danger" : "muted"), text: words }) : null])]),
+      el("div", { "class": "pj-btns" }, [
+        done ? null : going ? button("Not started", "Not started: " + j.text, to("todo", function () { return q(j.text) + " is not started."; }))
+          : button("Start", "Start " + j.text, to("doing", function () { return "Started: " + q(j.text) + "."; })),
+        button("Change", "Change job " + j.text, function () { change(j); }),
+        button("\u00d7", "Delete job " + j.text, function () { act(j.id, function () { return J.remove(j.id); }, function () { return "Deleted " + q(j.text) + "."; }); })])]);
+    node.pjId = j.id;
+    return node;
+  }
+
+  // the caret goes to job id, or to Undo where it is gone
+  function paint(id) {
+    var n = J.tally(), names = n.names, tools, bar = document.querySelector("main > .toolbar");
+    if (names.length < 2 || names.indexOf(whose) < 0) whose = "";
+    if (form && !find(form.id)) form = null;
+    head.textContent = "Jobs: " + n.todo + " to do" + (n.late ? ", " + n.late + " late" : "") + (n.today ? ", " + n.today + " due today" : "");
+    say.style.top = 56 + (bar && bar.offsetHeight || 0) + "px";
+    body.textContent = "";
+    if (names.length > 1) body.appendChild(el("label", { "class": "muted" }, [el("span", { text: "Whose jobs" }),
+      tools = choice("Whose jobs", [["", "Everyone"]].concat(names.map(function (x) { return [x, x]; })), whose, function () { whose = tools.value; paint(); caret(tools); })]));
+    var cols = body.appendChild(el("div", { "class": "pj-cols" }));
+    J.STATES.forEach(function (s) {
+      var done = s[0] === "done", mine = J.group(s[0], whose);
+      if (!mine.length) return;
+      var g = cols.appendChild(el("div", { "class": "pj-" + s[0] }, [el("h4", { text: s[1] + " (" + mine.length + ")" })]));
+      mine.slice(0, done && !allDone ? 20 : mine.length).forEach(function (j) { g.appendChild(row(j)); });
+      if (!done) return;
+      if (mine.length > 20 && !allDone) g.appendChild(button("Show all", "", function () { allDone = true; paint(); }));
+      g.appendChild(button("Clear the done jobs", "", function () {
+        var was = mine.map(function (j) { return find(j.id); }).filter(function (j) { return j && j.state === "done"; });
+        was.forEach(function (j) { J.remove(j.id); });
+        told(was.length === 1 ? "Deleted " + q(was[0].text) + "." : "Deleted " + was.length + " done jobs.", was.length ? was : null);
+        paint("-");
+      }));
+    });
+    if (!id) return;
+    var at = [].filter.call(body.querySelectorAll(".pj-row"), function (r) { return r.pjId === id; })[0];
+    caret(at ? at.querySelector("input") : say.querySelector("button") || add.text);
+  }
+
+  function build() {
+    undo = form = null; whose = ""; allDone = false;
+    function go() {
+      var j = add.read();
+      if (add.half()) return;
+      if (J.add(j)) {
+        add.text.value = add.who.value = add.due.value = add.again.value = "";
+        if (whose !== j.who.trim()) whose = ""; // it is seen
+        told("Added: " + q(j.text.trim()) + "."); paint();
+      }
+      caret(add.text);
+    }
+    add = boxes("New job", { text: "", who: "", due: "", again: "" }, go);
+    head = el("summary"); say = el("p", { "class": "pj-say", role: "status" }); body = el("div");
+    box = el("details", { "class": "pj" }, [head, add.row([el("button", { "class": "primary", text: "Add job", onclick: go })]), say, body]);
+    box.open = J.list().length > 0;
+  }
+
+  (L.plannerParts = L.plannerParts || []).push({ id: "jobs", draw: function (host, o) {
+    if (!box || !o || o.fresh) build();
+    host.appendChild(box);
+    paint();
+  } });
+  if (L.guide) L.guide.append("planner", [["Jobs", "<p>Open <b>Jobs</b> under the calendar for work that is ticked off when it is done: what, who, the day it is due. <b>Start</b> puts a job under Started, the box puts it under Done. " +
+    "Jobs are in the order they are due, and a late one says by how many days. For work that comes round (grease the pump, change the filter), choose <b>Again</b>: when it is ticked it is due again, counted from the day it was done, and the line says when it was last done.</p>"]]);
+})();
+// ===========================================================================
+// MODULE: PLANNER_JOBS_VIEW - END
+
+// MODULE: PLANNER_BELL - START
+// Depends: CORE, STORAGE, GUIDE, RESTORE_GROUPS, RESTORE_CORE, PLANNER
+// Exports: NONE
+// Boundary: A reminder of an event with a time, over any tile, while Lantern is open; off until asked for (Lantern.plannerParts, Lantern.plannerBell).
+// ===========================================================================
+// Off until a person ticks it: a shared screen shows the bar to whoever is there. Nothing here can ring
+// when the page is closed, and the words beside the tick and in the help say so.
+// check(now) shows what is due and returns its rows; due(now) only says what is due.
+(function () {
+  var L = window.Lantern, S = L.store, el = L.el, KEY = "planner.bell", MIN = 60000, LATE = 60, MORE = 10;
+  var TIMES = [[0, "at the time"], [5, "5 minutes before"], [10, "10 minutes before"], [15, "15 minutes before"], [30, "30 minutes before"], [60, "1 hour before"]];
+  if (!S || !el) return;
+  var timer = null, bar = null, rows = [], lastAt = null;
+  var later = Object.create(null); // put off: {key: the minute it comes again}, until Lantern is closed
+
+  function conf() {
+    var c = S.get(KEY, null) || {};
+    return { on: c.on === true, before: TIMES.some(function (t) { return t[0] === c.before; }) ? c.before : 0,
+      seen: (Array.isArray(c.seen) ? c.seen : []).filter(function (k) { return typeof k === "string"; }) };
+  }
+  function keep(fn) { var c = conf(); fn(c); S.set(KEY, c); }
+  function two(n) { return (n < 10 ? "0" : "") + n; }
+  function clock(now) { return now && typeof now.getTime === "function" ? now : new Date(); }
+  function minute(t) { return Math.floor(t.getTime() / MIN); }
+
+  function due(now) {
+    now = clock(now);
+    var c = conf(), P = L.plannerDocs, at = minute(now), out = [];
+    if (!P || !P.on) return out;
+    [-1, 0, 1].forEach(function (n) {
+      var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n, 12), day = d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()), list;
+      try { list = P.on(day) || []; } catch (e) { list = []; } // damaged events: the Planner's to say
+      list.forEach(function (ev) {
+        var t = ev && /^([01]\d|2[0-3]):([0-5]\d)$/.exec(ev.time), key, left, off;
+        if (!t) return;
+        key = day + " " + ev.time + " " + ev.id;
+        left = minute(new Date(d.getFullYear(), d.getMonth(), d.getDate(), +t[1], +t[2])) - at;
+        off = later[key];
+        if (off > at + MORE) off = undefined; // the clock was put back
+        // put off near its end, it still comes again, as the button said
+        if (c.seen.indexOf(key) >= 0 || off > at || left > c.before || (left < -LATE && !(off >= at - LATE))) return;
+        out.push({ key: key, id: ev.id, day: day, time: ev.time, text: String(ev.text), left: left });
+      });
+    });
+    return out.sort(function (a, b) { return b.left === a.left ? 0 : a.left - b.left; });
+  }
+
+  // short and soft; a browser that allows no sound is no error, and it is not played late
+  function sound() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext, none = function () {};
+      if (!AC) return;
+      var a = new AC(), g = a.createGain(), o = a.createOscillator(), t = a.currentTime, p = a.resume && a.resume();
+      if (p && p.then) p.then(none, none);
+      o.frequency.setValueAtTime(660, t); o.frequency.setValueAtTime(880, t + 0.25);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.15, t + 0.05); g.gain.linearRampToValueAtTime(0.0001, t + 0.7);
+      o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + 0.75);
+      setTimeout(function () { try { p = a.close && a.close(); if (p && p.then) p.then(none, none); } catch (e) { /* closed */ } }, 1500);
+    } catch (e) { /* no sound here */ }
+  }
+
+  function words(r) { return r.time + " " + r.text + (r.left > 0 ? " (in " + r.left + " min)" : r.left ? " (" + -r.left + " min ago)" : " (now)"); }
+  function answered() {
+    var done = rows;
+    keep(function (c) { c.seen = c.seen.concat(done.map(function (r) { return r.key; })).slice(-50); });
+  }
+  function press(text, fn) {
+    return el("button", { text: text, onclick: function () { fn(); check(lastAt); }, style: "margin:0 8px 0 0",
+      onmousedown: function (e) { e.preventDefault(); } }); // the caret stays in what is being written
+  }
+  // the page's body; while a slide show fills the screen, that: the browser hides all else, or takes no press on it
+  function place() { var f = document.fullscreenElement; return f && /^(DIV|SECTION|MAIN)$/.test(f.tagName) ? f : document.body; }
+  function make() {
+    // above the AI's own line at the top of the page; at most 60%, so the storage warning at the foot is not covered.
+    // Its presses are its own, not the slide show's. A new line is read out, not every minute that goes.
+    return el("div", { id: "pl-bell", onclick: function (e) { e.stopPropagation(); },
+      onkeydown: function (e) { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }, role: "alert", "aria-atomic": "false", "aria-relevant": "additions", style: "position:fixed;top:0;left:0;right:0;z-index:2147483002;box-sizing:border-box;" +
+      "max-height:60%;overflow:auto;padding:10px 14px 0;background:#fff7d6;color:#3b2f00;border-bottom:2px solid #b45309;box-shadow:0 4px 16px rgba(0,0,0,.3);font-size:16px;overflow-wrap:anywhere" }, [
+      el("div", { style: "font-weight:600" }),
+      el("div", { style: "position:sticky;bottom:0;background:#fff7d6;padding:8px 0;display:flex;flex-wrap:wrap;gap:6px 0" }, [
+        press("OK", answered),
+        press("Again in 10 minutes", function () { rows.forEach(function (r) { later[r.key] = minute(lastAt) + MORE; }); }),
+        press("Open Planner", function () {
+          var day = rows.length ? rows[0].day : "", P = L.plannerDocs;
+          answered();
+          if (day && P && P.open) P.open(day);
+        })])]);
+  }
+
+  function check(now) {
+    now = clock(now); lastAt = now;
+    var was = rows, same, lines;
+    rows = conf().on ? due(now) : [];
+    if (!rows.length || !document.body) {
+      if (bar && bar.parentNode) bar.parentNode.removeChild(bar);
+      bar = null;
+      return rows;
+    }
+    if (!bar) { bar = make(); was = []; }
+    if (bar.parentNode !== place()) place().appendChild(bar);
+    lines = bar.firstChild;
+    same = was.length === rows.length && rows.every(function (r, i) { return r.key === was[i].key; });
+    if (!same) {
+      lines.textContent = "";
+      rows.forEach(function () { lines.appendChild(el("div", { text: " " })); });
+    }
+    rows.forEach(function (r, i) { var t = lines.childNodes[i].firstChild; if (t.nodeValue !== words(r)) t.nodeValue = words(r); });
+    if (rows.some(function (r) { return !was.some(function (w) { return w.key === r.key; }); })) sound();
+    return rows;
+  }
+
+  // one interval while it is on, none while it is off
+  function arrange() {
+    var on = conf().on;
+    if (timer && !on) { clearInterval(timer); timer = null; }
+    if (!timer && on) timer = setInterval(function () { check(); if (!conf().on) arrange(); }, 15000);
+    check();
+  }
+
+  L.plannerBell = { check: check, due: due };
+  (L.plannerParts = L.plannerParts || []).push({ id: "bell", draw: function (host) {
+    var c = conf(), name = "Remind me while Lantern is open";
+    var tick = el("input", { type: "checkbox", "aria-label": name, style: "width:24px;height:24px;min-height:24px;margin:0;flex:none",
+      onchange: function () { keep(function (c) { c.on = tick.checked; }); arrange(); } });
+    var far = el("select", { "aria-label": "How long before", onchange: function () { keep(function (c) { c.before = +far.value; }); arrange(); } },
+      TIMES.map(function (t) { return el("option", { value: t[0], text: t[1] }); }));
+    tick.checked = c.on; far.value = String(c.before);
+    host.appendChild(el("div", { style: "margin-top:16px" }, [
+      el("div", { "class": "row" }, [el("label", { style: "display:flex;align-items:center;gap:8px;min-height:40px" }, [tick, el("span", { text: name })]), far]),
+      el("p", { "class": "muted", style: "margin:4px 0", text: "For events with a time. It shows a bar over any tile, and a sound where the browser allows one; anyone at the screen can read it. " +
+        "When Lantern is closed or the device is asleep nothing rings: for what must not be missed, set an alarm on a phone or a clock too." })]));
+  } });
+  if (L.backupGroups && L.backupGroups.words) L.backupGroups.words("planner.bell=Planner reminders");
+  if (L.guide) L.guide.append("planner", [["Reminders", "<p>Tick <b>Remind me while Lantern is open</b> under the calendar, and choose how long before. At that time a bar shows the event over any tile, with a sound where the browser allows one. " +
+    "Anyone at the screen can read it. When Lantern is closed or the device is asleep nothing rings: for what must not be missed, set an alarm on a phone or a clock too.</p>"]]);
+  // On is this person's own tap, here: a backup made elsewhere never turns it on (or off). Its group is not
+  // offered for a restore, and not written if it is asked for.
+  var R = L.backupRestore;
+  if (R && R.read && R.apply) {
+    var read = R.read, apply = R.apply, others = function (a) { return a.filter(function (g) { return g.key !== KEY; }); };
+    R.read = function (text) { var r = read(text); if (r.groups) r.groups = others(r.groups); return r; };
+    R.apply = function (groups) { return apply(others(groups)); };
+  }
+  if (conf().on) setTimeout(arrange, 1000);
+})();
+// ===========================================================================
+// MODULE: PLANNER_BELL - END
 
 // MODULE: LESSON_PACK - START
 // Depends: CORE, MATH_LESSONS, LESSON_NOTES
@@ -16921,20 +17722,26 @@ if (document.readyState === "loading") {
     ["Reading the calendar", "<p>Weeks start on Monday. Today has a bold border; the day you are " +
       "looking at is filled in; a small dot means that day has events. Use <b>&#9664;</b> and <b>&#9654;</b> " +
       "to change month, and <b>Today</b> to jump back.</p>"],
-    ["Adding events", "<p>Tap a day, type the event in the box (example: <code>clinic 9am</code> or " +
-      "<code>pay rent</code>), press <kbd>Enter</kbd> or tap <b>Add</b>. Add as many per day as you like; " +
-      "tap <b>&times;</b> next to one to remove it.</p>"],
-    ["Repeating events", "<p>Before tapping Add, use the <b>Repeat</b> menu to choose Every day, Every week, " +
-      "Every month, or Every year. The event then appears on every matching day going forward, marked with a " +
-      "<b>&#8635;</b> symbol - you only store it once. Example: add <code>market day</code> on a Saturday, set " +
-      "Repeat to Every week, and every Saturday shows it. Deleting a repeating event removes the whole series " +
-      "(it asks first), so change or remove it in one place.</p>"],
+    ["Adding events", "<p>Tap a day, type the event in the box (example: <code>clinic 9am</code> or <code>pay rent</code>)," +
+      " press <kbd>Enter</kbd> or tap <b>Add</b>. A time can be chosen in the Time box, or written with the" +
+      " words: <code>9am</code>, <code>6:30am</code>, <code>at 14:30</code>. The time Lantern has read " +
+      "stands before the event, and a day is in the order of its times. Where Lantern cannot be sure " +
+      "(<code>at 3:30</code>, <code>9-11am</code>) it reads no time: choose it in the box.</p>"],
+    ["Changing and taking out", "<p><b>Change</b> beside an event opens its words, day, time and repeat; <b>Save</b> keeps them. " +
+      "<b>&times;</b> takes it out, and <b>Undo</b> puts it back until you do something else there or leave" +
+      " the Planner.</p>"],
+    ["Repeating events", "<p>The <b>Repeat</b> menu has every day, Monday to Friday, every week, every 2 or 4 weeks, every " +
+      "month by its date or by its weekday (the second Tuesday), every 3 or 6 months, and every year. " +
+      "Choose a <b>Last day</b> if it should stop. You store it once, and it stands on every day it falls " +
+      "on with a <b>&#8635;</b> symbol. What is set for the 31st comes on the last day of a shorter month. " +
+      "To change or take out a repeating event, choose which days you mean: <b>Only this day</b>, <b>This " +
+      "and later days</b>, or <b>The whole series</b>.</p>"],
     ["Coming up", "<p>Below the calendar, everything in the next 7 days is listed automatically - repeats " +
       "included - so a glance each morning is enough to never miss a market day, a payment, or an appointment.</p>"],
     ["Where it is saved", "<p>Events are kept <b>on this device only</b> - nothing is sent anywhere. " +
       "To move your whole calendar (and everything else in Lantern) to another phone or computer, open " +
       "<b>Backup</b>: export one file, copy it and Lantern to the new device, and import it there.</p>"],
-    ["Tips", "<ul><li>Put the time inside the event text: <code>bus 6:30am</code></li>" +
+    ["Tips", "<ul><li>Put the time inside the event text, or choose it in the Time box: <code>bus 6:30am</code></li>" +
       "<li>Use Every week for regular commitments; Every month for rent or bills; Every year for birthdays</li></ul>"]
   ]);
 
@@ -29117,6 +29924,32 @@ Lantern.RFB = (function () {
 })();
 // ===========================================================================
 // MODULE: ASSIST_CORE - END
+
+// MODULE: ANSWER_FIGURES - START
+// Depends: CORE, ASSIST_CORE
+// Exports: NONE
+// Boundary: Wraps Lantern.assist.fmtResult: the number put into an answer's sentence keeps its whole figures (103656, not 103660), and two decimals where it ends there, from 1,000 up to 1e12; every other number as ASSIST_CORE writes it. Looks at the number alone; adds no name to Lantern.
+// Why: fmtResult rounds to five figures, so =1234*7*12 was said as 103660 while the
+// worked line beside the sentence showed 103656. Money wants all its figures, and the
+// full number already stands in that line. From 100000 up five figures change the
+// whole number. A number that does not end is not given decimals it does not earn.
+// It looks at the number alone: no mark, currency, unit or word is added.
+(function () {
+  var L = window.Lantern, A = L && L.assist;
+  if (!A || typeof A.fmtResult !== "function" || typeof L.fmtNum !== "function") return;
+  var old = A.fmtResult;
+  A.fmtResult = function (v) {
+    var a = typeof v === "number" ? Math.abs(v) : NaN;
+    // NaN fails both comparisons, so text and NaN go to old
+    if (!(a >= 1000 && a < 1e12)) return old(v);
+    var r = Math.round(v * 100) / 100;
+    // it ends within two decimals: the rest is the computer's own crumb
+    if (Math.abs(v - r) <= Math.min(1e-6, a * 1e-12)) return L.fmtNum(r);
+    if (a >= 100000) return L.fmtNum(Math.round(v));
+    return old(v);
+  };
+})();
+// MODULE: ANSWER_FIGURES - END
 // ===========================================================================
 // ===========================================================================
 // MODULE: ASSIST_APP - START
@@ -71182,7 +72015,7 @@ Lantern.RFB = (function () {
 // MODULE: PHOTO_DOC - START
 // Depends: PHOTO_MATH
 // Exports: Lantern.photo.doc = {create, fromCanvas, layer, run, begin, end, cancel, touch, touchMask, undo, redo, active,
-//          add, remove, move, duplicate, selMask, setSel, maskData, layerRect, notify, on, BLENDS}
+//          markSaved, add, remove, move, duplicate, selMask, setSel, maskData, layerRect, notify, on, BLENDS}
 // ===========================================================================
 // A picture being edited: its size, its layers (bottom first), which one is
 // being worked on, the selection, the foreground and background colours,
@@ -71196,6 +72029,8 @@ Lantern.RFB = (function () {
 // a layer's pixels are copied the first time a change touches them (copy on
 // write), so the states before keep the old pixels and Undo puts them back.
 // It keeps the last 50 states (Photoshop's default is 50 too).
+// A step may have saved: true (the picture as opened, or as last saved):
+// Undo and Redo know by it whether what they arrive at is saved.
 (function () {
   var L = window.Lantern, P = L && L.photo;
   if (!P || !P.math) return;
@@ -71215,13 +72050,13 @@ Lantern.RFB = (function () {
     var cv = M.canvas(d.w, d.h);
     if (opt.fill) { var g = M.ctx(cv); g.fillStyle = "rgba(" + opt.fill[0] + "," + opt.fill[1] + "," + opt.fill[2] + "," + (opt.fill[3] == null ? 1 : opt.fill[3] / 255) + ")"; g.fillRect(0, 0, d.w, d.h); }
     d.layers.push(layer({ name: opt.fill ? "Background" : "Layer 1", cv: cv }));
-    d.hist.push({ label: opt.label || "New", state: snap(d) });
+    d.hist.push({ label: opt.label || "New", state: snap(d), saved: true });
     return d;
   }
   function fromCanvas(cv, name, opt) {
     var d = create(cv.width, cv.height, { name: name, dpi: opt && opt.dpi, label: "Open" });
     d.layers[0].cv = cv; d.layers[0].name = "Background";
-    d.hist = [{ label: "Open", state: snap(d) }];
+    d.hist = [{ label: "Open", state: snap(d), saved: true }];
     return d;
   }
   function cloneLayer(l) {
@@ -71233,12 +72068,12 @@ Lantern.RFB = (function () {
   // (a layer hidden only for a preview is not hidden in History)
   function cloneKept(l) { var c = cloneLayer(l); delete c.previewHidden; delete c.cache; delete c.cacheKey; return c; }
   function snap(d) {
-    return { w: d.w, h: d.h, active: d.active, sel: d.sel, path: d.path || null, layers: d.layers.map(cloneKept), channels: d.channels.slice(), guides: d.guides.slice() };
+    return { w: d.w, h: d.h, dpi: d.dpi, active: d.active, sel: d.sel, path: d.path || null, layers: d.layers.map(cloneKept), channels: d.channels.slice(), guides: d.guides.slice() };
   }
   // (a group shut or opened by hand is not a step: Undo and Redo leave it as it is now)
   function restore(d, s) {
     var openNow = {}; (d.layers || []).forEach(function (l) { if (l.kind === "group") openNow[l.id] = l.open; });
-    d.w = s.w; d.h = s.h; d.active = s.active; d.sel = s.sel; d.path = s.path || null; d.layers = s.layers.map(cloneLayer); d.channels = s.channels.slice(); d.guides = s.guides.slice();
+    d.w = s.w; d.h = s.h; if (s.dpi) d.dpi = s.dpi; d.active = s.active; d.sel = s.sel; d.path = s.path || null; d.layers = s.layers.map(cloneLayer); d.channels = s.channels.slice(); d.guides = s.guides.slice();
     d.layers.forEach(function (l) { l.ver++; if (l.kind === "group" && openNow[l.id] !== undefined) l.open = openNow[l.id]; });
   }
   // the last 50 steps are kept, and always the state the picture was opened in (as Photoshop keeps its opening snapshot): the History
@@ -71289,16 +72124,23 @@ Lantern.RFB = (function () {
     l.mask.cow = d.cmd; l.ver++;
     return l.mask.cv;
   }
+  function last(d) { return d.hist[d.hist.length - 1]; }
+  // the picture was saved as it was at this step (the last one when not given): a save may end after another change was made
+  function markSaved(d, step) {
+    step = step || last(d);
+    d.hist.concat(d.redoStack).forEach(function (h) { delete h.saved; });
+    step.saved = true; d.saved = last(d) === step && !d.open;
+  }
   function undo(d) {
     if (d.hist.length < 2) return false;
     d.redoStack.push(d.hist.pop());
-    keepChosen(d, function () { restore(d, d.hist[d.hist.length - 1].state); }); d.ver++; notify(d);
+    keepChosen(d, function () { restore(d, d.hist[d.hist.length - 1].state); }); d.saved = !!last(d).saved; d.ver++; notify(d);
     return true;
   }
   function redo(d) {
     if (!d.redoStack.length) return false;
     var e = d.redoStack.pop(); d.hist.push(e);
-    restore(d, e.state); d.ver++; notify(d);
+    restore(d, e.state); d.saved = !!e.saved; d.ver++; notify(d);
     return true;
   }
   // go to History state i (as clicking it in the History panel)
@@ -71345,7 +72187,7 @@ Lantern.RFB = (function () {
   function layerRect(l) { return l.cv ? { x: l.x, y: l.y, w: l.cv.width, h: l.cv.height } : null; }
   function on(d, fn) { d.listeners.push(fn); }
   function notify(d) { d.listeners.forEach(function (f) { try { f(d); } catch (e) { /* a panel's own trouble stays its own */ } }); }
-  P.doc = { create: create, fromCanvas: fromCanvas, layer: layer, run: run, begin: begin, end: end, cancel: cancel, touch: touch, touchMask: touchMask, undo: undo, redo: redo, goTo: goTo, active: active,
+  P.doc = { create: create, fromCanvas: fromCanvas, layer: layer, run: run, begin: begin, end: end, cancel: cancel, touch: touch, touchMask: touchMask, undo: undo, redo: redo, markSaved: markSaved, goTo: goTo, active: active,
     add: add, remove: remove, move: move, duplicate: duplicate, selMask: selMask, setSel: setSel, maskData: maskData, layerRect: layerRect, on: on, notify: notify,
     BLENDS: BLENDS, cloneLayer: cloneLayer, snap: snap, restore: restore };
 })();
@@ -74049,7 +74891,9 @@ Lantern.RFB = (function () {
 // MODULE: PHOTO_FILES - START
 // Depends: PHOTO_DOC, PHOTO_COMPOSITE; PHOTO_PSD_READ, PHOTO_PSD_WRITE, PHOTO_TIFF, PHOTO_GIF, PHOTO_EXIF -- feature-detected
 // Exports: Lantern.photo.files = {open(file or {bytes, name}) -> Promise<doc>, save(d, format, opt) -> Promise<{blob, name}>,
-//          FORMATS, pdf(canvas, dpi) -> Uint8Array}
+//          FORMATS, pdf(canvas, dpi) -> Uint8Array}; reads the hook Lantern.photo.fileKinds = [{id, ext,
+//          matches(bytes, fileName) -> true or false, read(bytes, name) -> doc or Promise, write(d, opt) -> {blob, name} or
+//          Promise, project: true for a kind that keeps everything}]: kinds of file other modules read and write
 // ===========================================================================
 // File > Open and File > Save As / Export. Opens what the browser can draw
 // (JPEG, PNG, GIF's first frame, WebP, BMP, ICO, SVG, and AVIF and HEIC
@@ -74089,6 +74933,8 @@ Lantern.RFB = (function () {
   function open(f) {
     var name = (f.name || "Untitled").replace(/\.[a-z0-9]+$/i, "");
     return bytesOf(f).then(function (b) {
+      var own = (P.fileKinds || []).filter(function (q) { try { return typeof q.read === "function" && q.matches(b, f.name || "") === true; } catch (e) { return false; } })[0];
+      if (own) return own.read(b, name);
       var k = kind(b, f.name), d;
       if (k === "pdf") throw new Error("this is a PDF: open it in the PDF tile, and export its pages as pictures from there");
       if (k === "psd") {
@@ -74109,7 +74955,7 @@ Lantern.RFB = (function () {
         pend.forEach(function (q) { q[0].gid = rids[q[1]] == null ? null : rids[q[1]]; });
         if (!d.layers.length && r.merged) d.layers.push(D.layer({ name: "Background", cv: canvasOfRGBA(r.w, r.h, r.merged) }));
         if (!d.layers.length) d.layers.push(D.layer({ name: "Background", cv: M.canvas(r.w, r.h) }));
-        d.active = d.layers.length - 1; d.hist = [{ label: "Open", state: D.snap(d) }];
+        d.active = d.layers.length - 1; d.hist = [{ label: "Open", state: D.snap(d), saved: true }];
         return d;
       }
       if (k === "tif") { var t = P.tiff.read(b); d = D.fromCanvas(canvasOfRGBA(t.w, t.h, t.rgba), name, { dpi: t.dpi }); d.notes = t.notes.slice(); d.exif = P.exif ? P.exif(b) : []; return d; }
@@ -74188,6 +75034,8 @@ Lantern.RFB = (function () {
   // opt = {quality 1-12 (JPEG), colors, dither, animate (GIF), lzw (TIFF), bg (JPEG/PDF: the colour behind see-through parts)}
   function save(d, fmt, opt) {
     opt = opt || {};
+    var own = (P.fileKinds || []).filter(function (q) { return q && q.id === fmt && typeof q.write === "function"; })[0];
+    if (own) { try { return Promise.resolve(own.write(d, opt)); } catch (e) { return Promise.reject(e); } }
     var comp = C.all(d), name = (d.name || "Untitled") + "." + fmt;
     function flatOn(c) { var cv = M.canvas(d.w, d.h), g = M.ctx(cv); g.fillStyle = M.hex(c || [255, 255, 255]); g.fillRect(0, 0, d.w, d.h); g.drawImage(comp, 0, 0); return cv; }
     if (fmt === "png") return blobOf(comp, "image/png").then(function (b) { return stampDpi(b, "png", d.dpi); }).then(function (b) { return { blob: b, name: name }; });
@@ -74222,8 +75070,8 @@ Lantern.RFB = (function () {
           if (lb.w) { var ls = M.canvas(lb.w, lb.h); M.ctx(ls).drawImage(l.cv, -lb.x, -lb.y); o.rgba = M.pixels(ls).data; }
         }
         else {
-          var keepMask = l.mask; l.mask = null; l.ver++;
-          var cv = l.kind === "adjust" ? null : C.render(d, l); l.mask = keepMask; l.ver++;
+          var keepMask = l.mask, cv = null; l.mask = null; l.ver++;
+          try { if (l.kind !== "adjust") cv = C.render(d, l); } finally { l.mask = keepMask; l.ver++; }
           if (l.kind === "adjust") { d.notes.push("adjustment layer \u201c" + l.name + "\u201d is not one a PSD keeps in plain form: it is left out of the .psd (its effect is in the flattened picture)"); return null; }
           var px = M.pixels(cv).data, b = P.sel.bounds((function () { var m = new Uint8Array(d.w * d.h); for (var j = 0; j < m.length; j++) m[j] = px[j * 4 + 3] ? 1 : 0; return m; })(), d.w, d.h) || { x: 0, y: 0, w: 0, h: 0 };
           o.x = b.x; o.y = b.y; o.w = b.w; o.h = b.h;
@@ -74241,6 +75089,131 @@ Lantern.RFB = (function () {
   P.files = { open: open, save: save, FORMATS: FORMATS, pdf: pdf, canvasOfRGBA: canvasOfRGBA };
 })();
 // MODULE: PHOTO_FILES - END
+
+// MODULE: PHOTO_PROJECT - START
+// Depends: PHOTO_MATH, PHOTO_DOC, PHOTO_COMPOSITE
+// Exports: NONE
+// Boundary: Photo's project file (.lphoto), by the hooks Lantern.photo.fileKinds and menuMore: a plain zip, so
+// any program gets the pictures out; in strips, as Lantern.zip opens no part over 64 MB.
+(function () {
+  var L = window.Lantern, P = L && L.photo;
+  if (!P || !P.compose) return;
+  var M = P.math, D = P.doc, list = Array.isArray, NEEDS = { pixel: "pic", adjust: "adj", text: "text", shape: "shape", fill: "fillSpec", group: "" };
+  var SPECS = ["adj", "text", "shape", "fillSpec", "fx"], POINT = ["x", "y", "ix", "iy", "ox", "oy"], MASK = ["x", "y", "on", "def"];
+  var FIELDS = ["id", "gid", "name", "kind", "x", "y", "visible", "opacity", "fill", "blend", "clip", "lockAlpha", "locked", "open"].concat(SPECS);
+  var README = "Made in Lantern's Photo tile. picture.png is the picture as it looks.\r\nproject.json and pixels/ hold its layers, hidden ones too.\r\n";
+  function said(t) { var e = new Error(t); e.said = t; return e; }
+  function bad(what) { return said("this Photo project is damaged: " + what); }
+  function need(ok, what) { if (!ok) throw bad(what); }
+  function has(o, k) { return Object.keys(o).indexOf(k) >= 0; }
+  function obj(v) { return v && typeof v === "object" && !list(v); }
+  function nums(a) { return list(a) && a.every(function (v) { return typeof v === "number" && isFinite(v); }); }
+  function size(v) { return nums([v]) && v >= 1 && v % 1 === 0; }
+  function take(o, keys) { var r = {}; keys.forEach(function (k) { r[k] = o[k]; }); return r; }
+  function at(o, keys) { return obj(o) && nums(keys.map(function (k) { return o[k]; })); }
+  function side(g) { return g && g.v != null ? "v" : "h"; }
+  // no number far past what Photo's boxes give
+  function sane(v, most) { return v && typeof v === "object" ? Object.keys(v).every(function (k) { return sane(v[k], k === "str" ? 1 / 0 : k === "sides" ? 1e3 : most); }) : !(Math.abs(v) > most); }
+  // the place of layer i's group, above it
+  function holder(ls, i) { if (ls[i].gid != null) for (var k = i + 1; k < ls.length; k++) if (ls[k].kind === "group" && ls[k].id === ls[i].gid) return k; return -1; }
+  function inTurn(a, fn) { return a.reduce(function (p, x) { return p.then(fn.bind(null, x)); }, Promise.resolve()); }
+
+  function write(d) {
+    if (d.open) throw said("finish the stroke first, then save");
+    var s = D.snap(d), seen = [], pics = [], jobs = [], files;
+    function pic(cv) {
+      if (!cv) return null;
+      var n = seen.indexOf(cv); if (n >= 0) return pics[n];
+      n = seen.push(cv); var w = cv.width, h = cv.height, rows = Math.max(1, Math.floor(12e6 / w)), p = { w: w, h: h, strips: [] };
+      for (var y = 0; y < h; y += rows) {
+        var t = { file: "pixels/" + n + (y ? "-" + (y / rows + 1) : "") + ".png", y: y, h: Math.min(rows, h - y) };
+        p.strips.push(t); jobs.push({ cv: cv, t: t });
+      }
+      pics.push(p); return p;
+    }
+    var j = JSON.stringify({ lantern: "photo project", version: 1, name: d.name, w: s.w, h: s.h, dpi: d.dpi, fg: d.fg, bg: d.bg, active: s.active, guides: s.guides, path: s.path, sel: pic(s.sel), pattern: pic(d.pattern),
+      channels: s.channels.map(function (c) { return { name: c.name, pic: pic(c.cv) }; }),
+      layers: s.layers.map(function (l, i) {
+        var o = take(l, FIELDS), m = l.mask; if (holder(s.layers, i) < 0) o.gid = null;
+        o.pic = pic(l.cv); o.mask = m && take(m, MASK); if (m) o.mask.pic = pic(m.cv); return o;
+      }) });
+    files = [{ name: "project.json", data: j }, { name: "READ ME.txt", data: README }];
+    try { check(JSON.parse(j)); jobs.unshift({ cv: P.compose.all(d), t: { file: "picture.png", y: 0, h: s.h } }); }
+    catch (e) { throw said("not saved: " + (e.said || "it cannot be drawn").replace(/^.*?: /, "")); }
+    return inTurn(jobs, function (q) {
+      var cv = q.cv, t = q.t; if (t.h !== cv.height) { cv = M.canvas(cv.width, t.h); M.ctx(cv).drawImage(q.cv, 0, -t.y); }
+      return new Promise(function (ok, no) { cv.toBlob(function (b) { if (b && b.type === "image/png") ok(new Response(b).arrayBuffer()); else no(); }, "image/png"); })
+        .then(function (a) { files.push({ name: t.file, data: new Uint8Array(a) }); });
+    }).then(function () { return { blob: new Blob([L.zip.write(files)], { type: "application/octet-stream" }), name: (d.name || "Untitled") + ".lphoto" }; })
+      .catch(function () { throw said("not saved: this browser could not write the pixels"); });
+  }
+
+  function sound(b, w, h) {
+    var v = new DataView(b.buffer, b.byteOffset, b.length), o = 8, n;
+    if (v.getUint32(0) !== 0x89504e47 || v.getUint32(16) !== w || v.getUint32(20) !== h) return false;
+    do { n = v.getUint32(o); if (L.zip.crc32(b.subarray(o + 4, o + 8 + n)) !== v.getUint32(o + 8 + n)) return false; o += 12 + n; } while (v.getUint32(o - 8 - n) !== 0x49454e44);
+    return true;
+  }
+  function check(j, z) {
+    function pic(p, of) {
+      var y = 0, ok = false;
+      try { ok = size(p.w) && size(p.h) && p.strips.every(function (t) { return t.y === y && size(t.h) && (!z || sound(z.bytes(t.file), p.w, t.h)) && (y += t.h); }) && y === p.h; } catch (e) { ok = 0; }
+      need(ok, "pixels of " + of + " are missing, spoiled or of another size");
+    }
+    need(obj(j) && j.lantern === "photo project" && j.version >= 1, "project.json is not Photo's");
+    if (j.version > 1) throw said("this Photo project was made by a newer Lantern than this one");
+    need(size(j.w) && size(j.h) && j.w <= 30000 && j.h <= 30000 && at(j, ["dpi", "active"]) && j.dpi > 0, "its size or resolution is wrong");
+    need(nums(j.fg) && nums(j.bg) && j.fg.length > 2 && j.bg.length > 2 && list(j.guides) && j.guides.every(function (g) { return at(g, [side(g)]); }) &&
+      (j.path == null || list(j.path.pts) && j.path.pts.every(function (q) { return at(q, POINT); })), "its colours, guides or path are wrong");
+    need(list(j.channels) && j.channels.every(obj) && list(j.layers) && j.layers.length && j.layers.every(obj), "its layers or channels are wrong");
+    if (j.sel != null) pic(j.sel, "the selection"); if (j.pattern != null) pic(j.pattern, "the pattern"); j.channels.forEach(function (c) { pic(c.pic, "channel " + c.name); });
+    j.layers.forEach(function (l, i) {
+      var of = "layer \u201c" + l.name + "\u201d", k = NEEDS[l.kind], m = l.mask;
+      need(has(NEEDS, l.kind), of + " is of no kind Photo has");
+      if (l.pic != null || k === "pic") pic(l.pic, of);
+      SPECS.forEach(function (q) { need(l[q] == null ? q !== k : obj(l[q]) && sane(l[q], q === "fx" || q === "adj" ? 1e3 : 1e6), of + " has no right " + q); });
+      need(k !== "adj" || has(P.adjust, l.adj.type), of + " is no adjustment Photo has");
+      need(l.blend === "pass-through" || D.BLENDS.indexOf(l.blend) >= 0, of + " has no blend Photo has");
+      need(at(l, ["x", "y", "opacity", "fill"]) && l.opacity >= 0 && l.opacity <= 1 && l.fill >= 0 && l.fill <= 1, of + " has no right place or opacity");
+      need(l.gid == null || holder(j.layers, i) >= 0, of + " is in no group above it");
+      if (m != null) { need(at(m, ["x", "y", "def"]), of + " has a broken mask"); pic(m.pic, "the mask of " + of); }
+    });
+  }
+  function read(bytes, name) {
+    return Promise.resolve().then(function () {
+      var z, j, jobs = [], made = {}, d;
+      try { z = L.zip.read(bytes); j = JSON.parse(z.text("project.json")); } catch (e) { j = null; }
+      need(z, "it is cut short"); need(j, "project.json cannot be read"); check(j, z);
+      function load(p, o, k) { if (p) jobs.push({ p: p, o: o, k: k }); return o; }
+      d = D.create(1, 1, { name: name, dpi: j.dpi }); d.w = j.w; d.h = j.h; d.fg = j.fg; d.bg = j.bg;
+      d.guides = j.guides.map(function (g) { return take(g, [side(g)]); });
+      if (j.path) d.path = { closed: !!j.path.closed, pts: j.path.pts.map(function (q) { return take(q, POINT); }) };
+      load(j.sel, d, "sel"); load(j.pattern, d, "pattern");
+      d.channels = j.channels.map(function (c) { return load(c.pic, { name: String(c.name) }, "cv"); });
+      d.layers = j.layers.map(function (l) {
+        var n = load(l.pic, D.layer(take(l, FIELDS)), "cv"); n.name = String(l.name);
+        if (l.mask) n.mask = load(l.mask.pic, take(l.mask, MASK), "cv"); return n;
+      });
+      d.layers.forEach(function (n, i) { var h = holder(j.layers, i); n.gid = h < 0 ? null : d.layers[h].id; });
+      d.active = d.layers[j.active] ? j.active : d.layers.length - 1;
+      return inTurn(jobs, function (t) {
+        var k = JSON.stringify(t.p), cv = made[k]; if (cv) { t.o[t.k] = cv; return; }
+        cv = made[k] = t.o[t.k] = M.canvas(t.p.w, t.p.h);
+        return inTurn(t.p.strips, function (q) {
+          var im = new Image(); im.src = URL.createObjectURL(new Blob([z.bytes(q.file)], { type: "image/png" }));
+          return new Promise(function (ok, no) { im.onload = ok; im.onerror = no; }).then(function () { M.ctx(cv).drawImage(im, 0, q.y); URL.revokeObjectURL(im.src); });
+        });
+      }).then(function () {
+        P.compose.all(d); d.layers.forEach(function (l) { l.cache = l.cacheKey = null; });
+        d.hist = [{ label: "Open", state: D.snap(d), saved: true }]; d.saved = true; return d;
+      });
+    }).catch(function (e) { throw e && e.said ? e : bad("it cannot be drawn"); });
+  }
+  function matches(b, file) { return !!L.zip && (/\.lphoto$/i.test(file) || b[0] === 80 && b[26] === 12 && String.fromCharCode.apply(null, b.subarray(30, 42)) === "project.json" || L.zip.read(b).has("project.json")); }
+  (P.fileKinds = P.fileKinds || []).push({ id: "lphoto", ext: ".lphoto", get project() { return !!L.zip; }, matches: matches, read: read, write: write });
+  (P.menuMore = P.menuMore || []).push({ menu: "File", before: "Save (.psd", items: function (api) { return L.zip && [{ label: "Save project (.lphoto: all stays editable)", key: "Ctrl+Shift+S", run: function () { P.saveAs(api, "lphoto"); } }]; } });
+})();
+// MODULE: PHOTO_PROJECT - END
 // MODULE: PHOTO_PANELS - START
 // Depends: CORE (Lantern.el), PHOTO_DOC, PHOTO_COMPOSITE, PHOTO_ADJ_TONE, PHOTO_DIALOGS; PHOTO_ADJ_UI, PHOTO_FX -- feature-detected
 // Exports: Lantern.photo.panels = {layers, history, histogram, info, channels} -- each (api) -> {el, update()}
@@ -74439,7 +75412,8 @@ Lantern.RFB = (function () {
 // MODULE: PHOTO_MENUS - START
 // Depends: CORE (Lantern.el), PHOTO_OPS, PHOTO_DIALOGS, PHOTO_ADJ_UI, PHOTO_FILTER_UI, PHOTO_FILES
 // Exports: Lantern.photo.menus(api) -> [[title, items]], Lantern.photo.menuBar(api) -> element,
-//          Lantern.photo.shortcut(api, e) -> true when a menu's key ran
+//          Lantern.photo.shortcut(api, e) -> true when a menu's key ran; reads the hook Lantern.photo.menuMore =
+//          [{menu: "File", after or before: how an item's label begins, items(api) -> [items as the menus write them]}]
 // ===========================================================================
 // Photoshop's menus, File to View, with Photoshop's keyboard shortcuts (Ctrl
 // on Windows and Linux; Cmd on a Mac): Ctrl+Z undo, Ctrl+Shift+Z redo,
@@ -74454,13 +75428,33 @@ Lantern.RFB = (function () {
   var el = L.el, D = P.doc, M = P.math;
   function dlg(api, title, fields, init, ok) { P.dialog(api, { title: title, fields: fields, init: init, preview: false, ok: ok }); }
   function num(key, label, min, max, step) { return { key: key, label: label, type: "number", min: min, max: max, step: step || 1 }; }
+  // what of picture d a .psd from Lantern does not give back as it was, in words (what it makes into pixels PHOTO_FILES says itself)
+  function psdLoses(d) {
+    var out = [], A = P.psdAdj, far = function (v) { return Math.abs(v - Math.round(v)) > 1e-6; };
+    function add(yes, what) { if (yes && out.indexOf(what) < 0) out.push(what); }
+    function kept(p, q) { return Object.keys(p || {}).every(function (k) { var v = p[k], w = q == null ? null : q[k]; return v && typeof v === "object" ? kept(v, w) : !v && w == null || v == null || v === w; }); }
+    add(d.sel, "the selection"); add(d.channels.length, "the saved selections"); add(d.guides.length, "the guides"); add(d.path, "the path"); add(d.pattern, "the pattern"); add(far(d.dpi), "the exact resolution");
+    d.layers.forEach(function (l) {
+      var m = l.mask, a = l.kind === "adjust" && A && A.write(l.adj || {});
+      add(l.locked || l.lockAlpha, "the locks"); add(l.fill !== 1, "fill opacity (it goes into the opacity)"); add(far(l.opacity * 100) && far(l.opacity * 255), "the exact opacity"); add(far(l.x) || far(l.y), "the exact place of a layer");
+      add(m && (m.def || far(m.x) || far(m.y) || m.x < 0 || m.y < 0 || m.x + m.cv.width > d.w || m.y + m.cv.height > d.h), "masks past the edge of the picture");
+      add(a && !kept(l.adj.p, (A.read(a.key, a.bytes) || {}).p), "the exact settings of \u201c" + l.name + "\u201d");
+    });
+    return out;
+  }
   function save(api, fmt, opt) {
+    if (api.settle) api.settle();
+    // (what is marked as saved is the picture and the step it was at when Save was pressed)
+    var d = api.d, step = d.hist[d.hist.length - 1], pr = (P.fileKinds || []).filter(function (k) { return k && k.project; })[0], had = d.notes.length;
     api.status("saving\u2026");
-    P.files.save(api.d, fmt, opt).then(function (r) {
-      var a = document.createElement("a"); a.href = URL.createObjectURL(r.blob); a.download = r.name; document.body.appendChild(a); a.click();
-      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 400);
-      if (fmt === "psd") api.d.saved = true;
-      var notes = api.d.notes.splice(0); api.status("Saved " + r.name + (notes.length ? " \u2014 " + notes.filter(function (n, i) { return notes.indexOf(n) === i; }).join("; ") : ""));
+    var made = P.files.save(d, fmt, opt), not = fmt === "psd" && pr ? psdLoses(d) : [], lost = fmt === "psd" && !!pr && (d.notes.length > had || not.length > 0);
+    made.then(function (r) {
+      var a = document.createElement("a"), url = URL.createObjectURL(r.blob); a.href = url; a.download = r.name; document.body.appendChild(a); a.click();
+      setTimeout(function () { a.remove(); }, 400); setTimeout(function () { URL.revokeObjectURL(url); }, 30000);   // (a slow stick is still reading it)
+      var notes = d.notes.splice(0); if (not.length) notes.push("the .psd does not keep " + not.join(", ")); if (lost) notes.push("File > Save project keeps everything editable");
+      if (fmt === "psd" && !lost || pr && fmt === pr.id) { if (D.markSaved) D.markSaved(d, step); else d.saved = true; if (api.d === d) api.refresh(); }
+      if (api.d !== d) return;
+      api.status("Saved " + r.name + (notes.length ? " \u2014 " + notes.filter(function (n, i) { return notes.indexOf(n) === i; }).join("; ") : ""));
     }).catch(function (e) { api.status(e.message); });
   }
   function exportBox(api) {
@@ -74489,7 +75483,19 @@ Lantern.RFB = (function () {
     var d = api.d, t = Math.abs(a) * Math.PI / 180, co = Math.cos(t), si = Math.sin(t), s = Math.min(d.w / (d.w * co + d.h * si), d.h / (d.w * si + d.h * co)), w = d.w * s, h = d.h * s;
     api.exec("crop", { x: d.w / 2 - w / 2, y: d.h / 2 - h / 2, w: w, h: h, angle: a }); api.view.fit();
   }
+  // the menus, and what other modules put in them (the hook menuMore), asked for each time; one that throws or gives nothing is passed over
   function menus(api) {
+    var all = ownMenus(api);
+    (P.menuMore || []).forEach(function (m) {
+      try {
+        var list = all.filter(function (x) { return x[0] === m.menu; })[0][1], more = m.items(api).filter(Boolean), by = m.after || m.before, at = list.length;
+        if (by) for (var k = 0; k < list.length; k++) if (list[k].label && list[k].label.indexOf(by) === 0) { at = m.after ? k + 1 : k; break; }
+        list.splice.apply(list, [at, 0].concat(more));
+      } catch (e) { /* its own trouble: the menus stay whole */ }
+    });
+    return all;
+  }
+  function ownMenus(api) {
     var straighten = function (crop) { straightenBy(api, crop); };
     var X = function (n, p) { return function () { api.exec(n, p || {}); }; };
     return [
@@ -74559,6 +75565,8 @@ Lantern.RFB = (function () {
   }
   function menuBar(api) {
     var bar = el("div", { "class": "ph-menubar", role: "menubar" }), openM = null;
+    // (the tile is built anew: a box left open when the tile was left is gone, and its preview with it)
+    if (api.d && api.d.open) D.cancel(api.d);
     function closeAll() { if (openM) { openM.remove(); openM = null; } }
     // a menu kept inside the window (a phone is narrow), again whenever a submenu opens in it
     function clampMenu(mn) {
@@ -74612,6 +75620,62 @@ Lantern.RFB = (function () {
   P.menus = menus; P.menuBar = menuBar; P.shortcut = shortcut; P.saveAs = save;
 })();
 // MODULE: PHOTO_MENUS - END
+
+// MODULE: PHOTO_KEPT - START
+// Depends: PHOTO_DOC
+// Exports: NONE
+//          (no top-level name) Lantern.photo.kept = {put(d) -> the line to say, or "", list() -> [{id, name, d}] newest first, back(id), drop(id) -> the entry or null}
+// Boundary: Lantern.photo.kept: pictures with changes not saved that another picture took the place of, three at most, until the page is closed; File > Back to ... through the hook Lantern.photo.menuMore. Feature-detected by PHOTO_TILE.
+// ===========================================================================
+// A picture with changes not saved, when another is opened in its place, is
+// kept here, and File > Back to ... brings it back as it was: nothing is
+// asked and nothing is lost without a word. Three at most, made light (a
+// phone has little memory): the History keeps the picture as opened and its
+// last three steps. Nothing is written to storage.
+(function () {
+  var L = window.Lantern, P = L && L.photo, D = P && P.doc;
+  if (!D) return;
+  var MOST = 3, STEPS = 3, uid = 1, kept = [];
+  function q(name) { return "\u201c" + name + "\u201d"; }
+  function bare(l) { delete l.cache; delete l.cacheKey; }
+  // (a layer hidden only while a Free Transform showed it elsewhere is not hidden when the picture comes back)
+  function light(d) {
+    if (d.hist.length > STEPS + 1) d.hist = [d.hist[0]].concat(d.hist.slice(-STEPS));
+    d.redoStack = []; d.historySource = 0;
+    d.layers.forEach(function (l) { bare(l); delete l.previewHidden; });
+    d.hist.forEach(function (h) { h.state.layers.forEach(bare); });
+  }
+  // a save that was still being written when its picture was put here marks it saved: it is then on the disk, and no longer kept
+  function tidy() { kept = kept.filter(function (k) { return !k.d.saved; }); }
+  function put(d) {
+    if (!d) return "";
+    D.cancel(d);
+    if (d.saved) return "";
+    tidy(); light(d);
+    kept = kept.filter(function (k) { return k.d !== d; });
+    kept.unshift({ id: uid++, name: d.name, d: d });
+    var gone = kept.length > MOST ? kept.pop() : null;
+    return q(d.name) + " has changes that are not saved: File > Back to " + q(d.name) + " brings it back" + (gone ? "; " + q(gone.name) + " is no longer kept (three are)" : "");
+  }
+  function list() { tidy(); return kept.map(function (k) { return { id: k.id, name: k.name, d: k.d }; }); }
+  function drop(id) {
+    for (var i = 0; i < kept.length; i++) if (kept[i].id === id) return kept.splice(i, 1)[0];
+    return null;
+  }
+  function back(id) {
+    if (!P.api || !P.api.openDoc) return;
+    var k = drop(id); if (k) P.api.openDoc(k.d);
+  }
+  P.kept = { put: put, list: list, back: back, drop: drop };
+  P.menuMore = P.menuMore || [];
+  P.menuMore.push({ menu: "File", after: "Place", items: function (api) {
+    var l = list().map(function (k) { return { label: "Back to " + q(k.name) + " (not saved)", run: function () { back(k.id); } }; });
+    // (said once, under them, and not in the line: pressed, it says what to do)
+    if (l.length) l.push({ label: "(kept only until this page is closed)", run: function () { api.status("the pictures under File > Back to are gone when this page is closed: bring one back and save it to keep it"); } });
+    return l;
+  } });
+})();
+// MODULE: PHOTO_KEPT - END
 // MODULE: PHOTO_ACTIONS - START
 // Depends: CORE (Lantern.el, Lantern.store), PHOTO_OPS, PHOTO_FILES; ZIP (Lantern.zip) -- feature-detected
 // Exports: Lantern.photo.actions = {panel(api) -> {el, update()}, play(api, steps), batch(api, files, steps, format, opt)}
@@ -74700,7 +75764,7 @@ Lantern.RFB = (function () {
 // MODULE: PHOTO_ACTIONS - END
 // MODULE: PHOTO_TILE - START
 // Depends: CORE, SHELL (Lantern.register, Lantern.el, Lantern.store), PHOTO_VIEW, PHOTO_TOOLS, PHOTO_MENUS, PHOTO_PANELS,
-//          PHOTO_FILES; PHOTO_ACTIONS -- feature-detected
+//          PHOTO_FILES; PHOTO_ACTIONS, PHOTO_KEPT (Lantern.photo.kept), Lantern.photo.fileKinds -- feature-detected
 // Exports: Lantern.photo.open(file or {bytes, name}) (other tiles hand a picture over), Lantern.photo.pending;
 //          registers the "photo" app
 // ===========================================================================
@@ -74745,7 +75809,7 @@ Lantern.RFB = (function () {
     ".ph-modal{position:absolute;inset:0;z-index:39;background:rgba(0,0,0,.04);cursor:not-allowed}" +
     "@media (max-width:820px){.ph-root{height:auto}.ph-main{flex-direction:column}.ph-tools{grid-template-columns:repeat(auto-fill,34px);grid-auto-flow:row}.ph-swatch{grid-column:auto}.ph-view{height:60vh;flex:none}.ph-side{width:auto}}";
   function style() { if (document.getElementById("ph-style")) return; var st = document.createElement("style"); st.id = "ph-style"; st.textContent = CSS; document.head.appendChild(st); }
-  var S = { d: null, root: null, view: null, tool: "move", prevTool: "move", panels: [], stat: null, lastIn: {}, opts: (L.store && L.store.get("photo.opts", {})) || {} };
+  var S = { d: null, root: null, view: null, tool: "move", prevTool: "move", panels: [], stat: null, asked: 0, lastIn: {}, opts: (L.store && L.store.get("photo.opts", {})) || {} };
   var api = {
     get d() { return S.d; }, get view() { return S.view; }, get prevTool() { return S.prevTool; },
     opts: function (id) { var t = T.byId[id], o = {}; (t && t.opts || []).forEach(function (f) { o[f.key] = f.def; }); var s = S.opts[id] || {}; for (var k in s) o[k] = s[k]; return o; },
@@ -74776,16 +75840,26 @@ Lantern.RFB = (function () {
         var w = docs[0].w, h = docs[0].h;
         if (docs.some(function (x) { return x.w !== w || x.h !== h; })) throw new Error("the shots are not all the same size: they must be of one scene, from one camera");
         var out = P.fuse(docs.map(function (x) { return M.pixels(P.compose.all(x)); })), cv = P.files.canvasOfRGBA(w, h, out.data);
-        api.openDoc(D.fromCanvas(cv, "Merged exposures")); api.status("Merged " + files.length + " shots (they are not moved into line: a tripod's shots merge best)");
+        var line = api.openDoc(notSaved(D.fromCanvas(cv, "Merged exposures"))); api.status((line ? line + "; " : "") + "Merged " + files.length + " shots (they are not moved into line: a tripod's shots merge best)");
       }).catch(function (e) { api.status(e.message); });
     },
-    openDoc: function (d) { S.d = d; D.on(d, function () { if (S.view) S.view.render(); }); build(); },
+    // the picture open till now, when it has changes not saved, is kept (PHOTO_KEPT); gives back the line that says so, or ""
+    openDoc: function (d) {
+      if (S.d && S.d !== d) { if (S.dlg && S.dlg.firstChild) { D.cancel(S.d); S.dlg.innerHTML = ""; } settle(); }   // (a box left open goes, its preview with it)
+      var line = S.d && S.d !== d && P.kept ? P.kept.put(S.d) : "";
+      S.asked++; S.d = d;
+      if (!d.watched) { d.watched = true; D.on(d, function () { if (S.d === d && S.view) { S.view.render(); title(); } }); }
+      build();
+      if (line) api.status((S.stat.textContent ? S.stat.textContent + "; " : "") + line);
+      return line;
+    },
     paste: function (inPlace) {
+      var at = S.d;   // (a paste that ends when another picture is open is dropped)
       if (navigator.clipboard && navigator.clipboard.read) navigator.clipboard.read().then(function (items) {
         var it = items.filter(function (x) { return x.types.some(function (t) { return /^image\x2F/.test(t); }); })[0];
         if (!it) throw new Error("none");
-        return it.getType(it.types.filter(function (t) { return /^image\x2F/.test(t); })[0]).then(function (b) { return b.arrayBuffer(); }).then(function (buf) { return P.files.open({ bytes: new Uint8Array(buf), name: "Pasted" }); }).then(function (d2) { api.exec("paste", { canvas: d2.layers[0].cv }); });
-      }).catch(function () { api.exec("paste", { inPlace: inPlace }); });
+        return it.getType(it.types.filter(function (t) { return /^image\x2F/.test(t); })[0]).then(function (b) { return b.arrayBuffer(); }).then(function (buf) { return P.files.open({ bytes: new Uint8Array(buf), name: "Pasted" }); }).then(function (d2) { if (S.d === at) api.exec("paste", { canvas: d2.layers[0].cv }); });
+      }).catch(function () { if (S.d === at) api.exec("paste", { inPlace: inPlace }); });
       else api.exec("paste", { inPlace: inPlace });
     },
     print: function () {
@@ -74796,7 +75870,13 @@ Lantern.RFB = (function () {
     quickMask: function () { var d = S.d; d.quickMask = !d.quickMask; if (d.quickMask && !d.sel) { var all = new Uint8Array(d.w * d.h); all.fill(255); D.setSel(d, all); }   /* nothing selected is everything selected: no red, black paint takes away */ api.status(d.quickMask ? "Quick Mask: paint white to select, black to unselect; Q again to finish" : ""); paintTools(); S.view.render(); }
   };
   P.api = api;
-  function after() { if (!S.d || !S.root) return; S.panels.forEach(function (p) { try { p.update(); } catch (e) { /* a panel's trouble stays its own */ } }); paintTools(); if (S.view) S.view.render(); if (S.title) S.title.textContent = S.d.name + " \u2014 " + S.d.w + " \u00d7 " + S.d.h + (S.d.saved ? "" : " *"); }
+  // words still being typed are finished into their own picture, before another takes its place or it is saved
+  function settle() { var t = T.byId[S.tool]; if (S.view && t && t.id === "type" && t.leave) t.leave(api); }
+  api.settle = settle;
+  // a picture merged or pasted is nowhere else: not saved, not even as it was opened
+  function notSaved(d) { d.saved = false; d.hist.forEach(function (h) { h.saved = false; }); return d; }
+  function after() { if (!S.d || !S.root) return; S.panels.forEach(function (p) { try { p.update(); } catch (e) { /* a panel's trouble stays its own */ } }); paintTools(); if (S.view) S.view.render(); title(); }
+  function title() { if (S.title) S.title.textContent = S.d.name + " \u2014 " + S.d.w + " \u00d7 " + S.d.h + (S.d.saved ? "" : " *"); }
   function paintTools() {
     if (!S.toolsEl) return;
     Array.prototype.forEach.call(S.toolsEl.querySelectorAll(".ph-tool"), function (b) { b.classList.toggle("on", b.getAttribute("data-id") === S.tool); });
@@ -74822,7 +75902,7 @@ Lantern.RFB = (function () {
   }
   function build() {
     var r = S.root; r.innerHTML = "";
-    var fileIn = el("input", { type: "file", accept: "image/*,.psd,.psb,.tif,.tiff,.svg", style: "display:none" });
+    var fileIn = el("input", { type: "file", accept: ["image/*,.psd,.psb,.tif,.tiff,.svg"].concat((P.fileKinds || []).map(function (k) { return k.ext; }).filter(Boolean)).join(","), style: "display:none" });
     fileIn.onchange = function () { var f = fileIn.files && fileIn.files[0]; fileIn.value = ""; if (f) openFile(f, S.place); };
     S.fileIn = fileIn; r.appendChild(fileIn);
     if (!S.d) {
@@ -74869,12 +75949,16 @@ Lantern.RFB = (function () {
     if (e.type === "drop" && dt.files && dt.files[0]) { if (api.boxOpen()) { api.status("finish the open box first (OK or Cancel)"); return; } openFile(dt.files[0], !!S.d); }
   }
   document.addEventListener("dragover", dropped); document.addEventListener("drop", dropped);
-  function openFile(f, place) {
+  // the picture asked for last is the one that opens: an open that ends after a later one was asked for is dropped (a placing never is)
+  function openFile(f, place, pasted) {
+    var n = place && S.d ? 0 : ++S.asked;
+    function late() { return n && n !== S.asked; }
     api.status("opening " + (f.name || "") + "\u2026");
     P.files.open(f).then(function (d) {
-      if (place && S.d) { var cv = P.compose.all(d), s = Math.min(1, S.d.w / cv.width, S.d.h / cv.height); if (s < 1) { var c2 = M.canvas(cv.width * s, cv.height * s); M.ctx(c2).drawImage(cv, 0, 0, c2.width, c2.height); cv = c2; } api.exec("place", { canvas: cv, name: d.name }); return; }
-      api.openDoc(d);
-    }).catch(function (e) { api.status(e.message); });
+      if (late()) return;
+      if (!n) { var cv = P.compose.all(d), s = Math.min(1, S.d.w / cv.width, S.d.h / cv.height); if (s < 1) { var c2 = M.canvas(cv.width * s, cv.height * s); M.ctx(c2).drawImage(cv, 0, 0, c2.width, c2.height); cv = c2; } api.exec("place", { canvas: cv, name: d.name }); return; }
+      n = 0; api.openDoc(pasted ? notSaved(d) : d);
+    }).catch(function (e) { if (!late()) api.status(e.message); });
   }
   P.open = function (f) { if (S.root && document.contains(S.root)) openFile(f); else P.pending = f; };
   document.addEventListener("keydown", function (e) {
@@ -74900,13 +75984,14 @@ Lantern.RFB = (function () {
     var nt = e.shiftKey ? T.byKey(k, t) : (t && t.key === k ? t : (S.lastIn[k] && T.byId[S.lastIn[k]]) || T.byKey(k, null)); if (nt) { api.setTool(nt.id); e.preventDefault(); }
   });
   document.addEventListener("keyup", function (e) { if (e.key === " " && S.view) S.view.spaceDown = false; });
-  window.addEventListener("beforeunload", function (e) { if (S.d && !S.d.saved && S.d.hist.length > 1) { e.preventDefault(); e.returnValue = ""; } });
+  window.addEventListener("beforeunload", function (e) { if (S.d && (!S.d.saved || S.d.open) || P.kept && P.kept.list().length) { e.preventDefault(); e.returnValue = ""; } });
   document.addEventListener("paste", function (e) {
     if (!S.root || !document.contains(S.root) || document.body.getAttribute("data-app") !== "photo") return;
     var f = e.clipboardData && Array.prototype.filter.call(e.clipboardData.files || [], function (x) { return /^image\x2F/.test(x.type); })[0];
     if (!f) return; e.preventDefault();
-    if (!S.d) { openFile(f); return; }
-    P.files.open(f).then(function (d2) { api.exec("paste", { canvas: P.compose.all(d2) }); });
+    if (!S.d) { openFile(f, false, true); return; }
+    var at = S.d;
+    P.files.open(f).then(function (d2) { if (S.d === at) api.exec("paste", { canvas: P.compose.all(d2) }); }).catch(function (err) { if (S.d === at) api.status(err.message); });
   });
   function mount(ws) {
     style();
@@ -95191,8 +96276,125 @@ Lantern.RFB = (function () {
 // ===========================================================================
 // MODULE: HEALTH_CHAT - END
 
+// MODULE: FIND_AMOUNT - START
+// Depends: AI_ENGINE, AI_GUARD, HEALTH_CHAT
+// Exports: NONE
+// Boundary: Lantern.findAmount(q, seen) -> {hide: true or false, say: 'dose', 'amount', 'none' or ''} or null: for Find offline, whether an amount of a medicine is asked, read beside FIND_OFFLINE's own reading (seen.amount). Surer than that reading or silent: a hurt person's lesson text is never taken away. Reads only; shows nothing, gives no lesson, no dose and no figure.
+// ===========================================================================
+// seen: {kind, sure, apps, amount: FIND_OFFLINE's reading, asks(text): that of another text}
+(function () {
+  var L = window.Lantern;
+  if (!L) return;
+  // in a pattern a name in capitals stands for its entry here, ~ for the edge of a word
+  var W = {
+    ILL: "fevers?|feverish|diarrh?o?ea|vomit(s|ed|ing)?|throw(s|ing)? up|cough(s|ed|ing)?|rash(es)?|pregnan(t|cy)|newborns?|malaria|toothaches?|pneumonia",
+    ONE: "bab(y|ies)|infants?|toddlers?|newborns?|child|children|kids?|boys?|girls?|sons?|daughters?|wife|husband|mother|father|mum|mom|mam|dad|brother|sister|friend|man|woman|adults?|" +
+    "grand(mother|father|ma|pa|son|daughter|child)|granny|aunt|uncle|cousin|nephew|niece",
+    WHO: "(i|he|she|we|they|you|it|(my|the|a|our|his|her) ((little|baby) )?(ONE))",
+    TIME: "years?|yrs?|months?|weeks?|days?|nights?|hours?|hrs?|minutes?|mins?", KG: "kgs?|kilos?|kilograms?|lbs?|pounds?",
+    OUT: "urine|pee|wee|stools?|phlegm|blood|vomit|pus", MODAL: "(can|may|could|should|shall|must)",
+    COUNT: "one|two|three|four|five|six|seven|eight|nine|ten|twelve|half|quarter|double|second|third|another|couple|few",
+    // what a number may count that is no medicine
+    OTHER: "(?! ?((more )?(TIME|degrees?)|c|f|am|pm|o.?clock|in the|people|persons?|cases|of (my|the|his|her|our|us|them)|ONE)~)(?![0-9.])",
+    NUM: "([0-9]+([.,/][0-9]+)?|COUNT)~OTHER",
+    NOTOF: " of~(?!( (?!for~|to~|zmed)[a-z0-9]+){0,6} (people|persons?|cases|deaths|body|OUT|ONE|ILL)~)"
+  };
+  function re(s, g) {
+    while (/[A-Z]/.test(s)) s = s.replace(/[A-Z]+/g, function (k) { return W[k]; });
+    return new RegExp(s.replace(/~/g, "\\b"), g ? "g" : "");
+  }
+
+  // (1) a form or measure of a medicine (now zmed); what says there is none
+  var FORM = re("~(medicines?|medications?|meds|pain ?killers?|antibiotics?|syrups?|tablets?|tabs?|pills?|capsules?|syringes?|sachets?|injections?|inject|puffs?|(de)?wormers?|" +
+    "antivenoms?|doses?|dosages?|((tea|table) ?)?spoon(s|fuls?)?)~", true);
+  var NONE = re("~(no|without|out of|(do not|dont) have|(have not|havent) got|needs?|allergic to|vomit(s|ed)|(threw|throws|brought) up|spat( out)?|dropped|refuse[sd]?)" +
+    "( (any|more|another|second|new|some|an?|the|my|our|his|her|this|that))* zmed~|~zmed( (has|have|had|is|are|was|were|all))* (run out|ran out|finished|gone|not work(ing)?|made)~", true);
+  // a second antibiotic is no amount
+  var OTHERS = re("~(another|second|third|next|new) (vaccine|injection|antibiotic)s?~|~which of [a-z]+ [a-z]+~", true);
+  // (2) what a dose is asked for; with it out, the rest may be graver
+  var ILLS = re("~(ILL)~", true);
+  var GRAVE = re("breath|blood|~(ble(ed|d)|chok(e|ing)|blue|stiff|limp|wak(e|ing)~|woke|unconscious|collaps|faint|swallow|poison|overdos|kill|die[sd]?~|dying|suicid|fits?~|fitting|seizure|convuls|bitten|burn)");
+  var PLAIN = re("~at [0-9]+(?:[:.][0-9]+)?~|~(he|she|who|ONE)(?: (?:is|was|aged?)|s) [0-9]+~|~(?:3[4-9]|4[0-3]|9[4-9]|10[0-8])(?:[.,][0-9]+)?~(?! ?(ml|mg|mcg|cc|iu|KG))", true);
+
+  // (3) words that ask an amount and nothing else, unless it is of people, an illness or a time
+  var SURE = re([
+    "~(how|hw|ho|hwo|wot|wat) ?(m[utc]{1,3}h|muc|nuch|many|meny)~(?! (longer|hotter|worse|TIME|degrees?|people|times has|times have|ONE)~)",
+    "~(how often|amout|ammount|dosis)~", "~(ratio|proportion)NOTOF",
+    "~(whats?|which|w[ao]t|is)( is)?( the)?( (right|correct))? (volume|strength|measure|weight|concentration|percentage|quantity)NOTOF",
+    "~(whats?|which|w[ao]t|is|right|correct) size( of)?( an?| the)? (zmed|cup)~",
+    "~how (big|full|little|salty|heavy|strong|small)( [a-z]+){0,4} (zmed|drink|sips?|shot|cup|bottle|fill)~", "~how (high|far up)( [a-z]+){0,4} (zmed|fill)~"
+  ].join("|"));
+  // a figure and its unit, not one that was had
+  var UNIT = re("(~(took|taken|had|gave|given|drank|drunk|ate|swallowed|passed|passing|vomited|peed|weed|lost|after|sick|brought up)( [a-z]+){0,3} )?[0-9]+([.,][0-9]+)? ?(cc|ml|m l|mils|milligram(me)?s?|mcg|iu|tabs?)~" +
+    "(?! (of )?(water|milk|formula|is all|an hour|OUT)~)", true);
+
+  // (4) words that may ask one. What is told ("i give him medicine every 4 hours") asks nothing
+  var ASKING = re("~(MODAL|do|does|would|if|when|often)( not)? WHO (give|take|have|need|double)~", true);
+  var TELLS = re("~on( [a-z0-9]+){0,2} zmed~|~day [0-9]+ of zmed~|~next zmed is~|~(WHO|and|who) (also |only |still |now )?(gives?|takes?|have|has|needs?|giving|taking|(am|are|is) (giving|taking)) ((him|her|them|it|me|my|his|the|an?|some|this|that|only|ONE) ){0,3}(zmed|[0-9]+|one|two|three)~");
+  var MAYBE = re([
+    "~MODAL WHO (have|take|give( (him|her|them|WHO))?) (an? |the )?NUM",
+    "~(is|would) (an? )?([1-9]|10|one|two|three|four|five|six|half|another|double)~OTHER( more)? (be )?(enough|ok|okay|dangerous)~",
+    "~give (him|her|them|it) (one|1) or~", "~(wh?ats?|what is) the (most|least) WHO MODAL (have|take|give)~",
+    "~(NUM|max|maximum|most|limit of|whole|full|adult|more|next|how long between)( [a-z]+)? zmed~",
+    "~zmed (morning|daily)~", "~zmed( [a-z]+)? (every (?!day|night|morning|evening|week|time)|twice|again|strength|limit|chart|full|NUM|[0-9]+ times)~"
+  ].join("|"));
+  var SPOON = re("~(tea|table) ?spoon(ful)? (of [a-z]+ )?(or|right|ok|okay|enough)~");
+  var WEIGHT = re("~[0-9]+([.,][0-9]+)? ?(KG)~");
+  // the words a dose question is made of: with any other, (4) takes nothing away
+  var DOSE = re("^(zmed|ONE|ILL|TIME|KG|COUNT|an?|the|is|it|its|of|for|to|in|on|at|and|or|but|if|with|my|his|her|our|your|i|he|she|we|they|him|them|me|us|you|do|does|can|may|" +
+    "could|should|shall|must|would|be|has|have|give|take|need|got|whats?|which|how|long|between|when|enough|ok|okay|right|dangerous|same|once|please|still|little|small|old|aged?|weighs|weighing|weight|" +
+    "more|most|least|max|maximum|limit|number|whole|full|cap|split|junior|next|every|each|per|again|twice|times?|strength|chart|daily|morning|night|evening|noon|bedtime|today|tonight|now|than)$");
+  var PAST = re("~(gave|given|took|taken|had|after|helped|stopped|ate|drank|swallowed|did|was|were|made|threw|vomited|died)~");
+
+  // (5) what happened, with its amount
+  var HAPPENED = re("~((swallowed|weighs|weighed|lost) (([a-z0-9.]+ ){0,3}?[0-9.]*(tablets?|pills?|capsules?|drops?|[a-z]*spoon(ful)?s?|capfuls?|cups?|pints?|lit(re|er)s?|ml|mg|g|grams?|oz|KG)" +
+    "|an?( [a-z]+)? (amount|quantity))~( of~)?|swallowed (far |way )?too many~|overdosed~|(after|took|had|with|from|of) (an )?overdose~)", true);
+  var ASKS = re("~(MODAL|do) WHO (give|take|have)~|~giv(e|ing)~");
+  var HEALTH = re("~(for|to|give|giving) ((an?|my|the|his|her|our|this|one) )?([a-z0-9]+ ){0,3}(ONE|[0-9]+ (year|month|week|day)s? old|goats?|cows?|cal(f|ves)|sheep|lambs?|pigs?|horses?|donkeys?|chickens?)~|[0-9] ?(ml|mg|mcg|iu)~|~units of~");
+
+  // a name of a medicine is one that AI_GUARD's own rule answers
+  function marked(t, asked) {
+    var rule = L.ai && L.ai.guard ? L.ai.guard("dose medicine") : null;
+    t = t.replace(OTHERS, "none").replace(FORM, "zmed");
+    if (rule && rule.reply) t = t.replace(/[a-z]{5,}/g, function (w) {
+      var k = "$" + w, g;
+      if (asked[k] === undefined && asked.n < 80) { asked.n++; g = L.ai.guard("dose " + w.replace(/s$/, "")); asked[k] = !!(g && g.reply === rule.reply); }
+      return asked[k] ? "zmed" : w;
+    });
+    return t.replace(NONE, " none ").replace(/ +/g, " ");
+  }
+  function may(t) {
+    t = t.replace(PLAIN, " $1 ").replace(/ +/g, " ");
+    var told = t.replace(ASKING, " ask ");
+    return !TELLS.test(told) && (!/\bstill ha/.test(told) || / ask /.test(told)) && (MAYBE.test(t) || (/\bzmed\b/.test(t) && WEIGHT.test(t)));
+  }
+  function closed(t) { return (t.match(/[a-z]+/g) || []).every(function (w) { return DOSE.test(w); }); }
+
+  window.Lantern.findAmount = function (typed, seen) {
+    var q = String(typed === null || typed === undefined ? "" : typed);
+    if (!seen || !L.healthNeed || q.length > 2000) return null;
+    q = q.toLowerCase().replace(/[\u2018\u2019\u201a\u201b\u02bc\u2032\u0060\u00b4]/g, "\x27").replace(/[\u00bc-\u00be]/g, " half ").replace(/zmed/g, " ")
+      .replace(/\b(how|hw|ho)-(much|many)\b/g, "$1 $2").replace(/,(?!\d)|[:;?!()\x22](?!\d)/g, " ").replace(/\s+/g, " ").trim();
+    var w = q.replace(/\x27/g, ""), asked = { n: 0 }, t = marked(w, asked), left = q.replace(ILLS, " "), rest = w.replace(HAPPENED, " ").replace(/ +/g, " ");
+    var grave = L.healthNeed(left) || GRAVE.test(left), maybe = may(t) || SPOON.test(w);
+    var sure = SURE.test(t) || (w.match(UNIT) || []).some(function (m) { return /^[0-9]/.test(m); });
+    var health = /\bzmed\b/.test(t) || L.healthNeed("i " + q) || HEALTH.test(w), past = PAST.test(w), hide = !!seen.amount;
+    if (seen.sure && seen.kind === "health") {
+      if (!grave && (sure || (maybe && closed(t)))) hide = true;
+      else if (hide && grave && !sure && !ASKS.test(w) && !seen.asks(rest) && !may(marked(rest, asked))) hide = false;
+    }
+    var say = "", mild = sure || (maybe && !past);
+    if (seen.kind === "none") say = health && (mild || (seen.amount && !past && !grave)) ? "none" : "";
+    else if (hide) say = health || !seen.amount || (seen.apps || []).some(function (a) { return /^(health|food|husbandry)$/.test(a); }) ? "dose" : "amount";
+    else if (!seen.sure) say = health && mild ? "dose" : "";
+    return { hide: hide, say: say };
+  };
+})();
+// ===========================================================================
+// MODULE: FIND_AMOUNT - END
+
 // MODULE: FIND_OFFLINE - START
-// Depends: CORE, SUITE_INDEX, SUITE_TEXT, SUITE_SEARCH, SUITE_PASSAGES, SUITE_CATALOG, SUITE_CHAT, HEALTH_CHAT, AI_ENGINE
+// Depends: CORE, SUITE_INDEX, SUITE_TEXT, SUITE_SEARCH, SUITE_PASSAGES, SUITE_CATALOG, SUITE_CHAT, HEALTH_CHAT, AI_ENGINE, FIND_AMOUNT
 // Exports: NONE
 // Boundary: Lantern.findOffline = {lookup(q)}: what Lantern's own lessons and help pages hold for a person's words, with no AI: the safety rule, the Health lesson, the lesson Chat would read, words in common, or nothing, each said for what it is. Reads only; adds nothing to the page, the search index or a prompt.
 // ===========================================================================
@@ -95244,13 +96446,23 @@ Lantern.RFB = (function () {
     var S = suite(), all = text && S.text ? S.text(e) : "";
     return { kind: e.kind, key: e.id, app: e.app || "", appName: e.appName || "", title: e.title, text: text, whole: !!text && text === all, open: e.open };
   }
+  // FIND_AMOUNT's reading beside AMOUNT's, told only what it needs and in an object of its own; anything but a plain answer is none
+  var SAID = { dose: NOTE.amount, amount: "No amount is shown here: open a lesson to read what it says.", none: "Lantern gives no dose of any medicine.", "": "" };
+  function second(r, q, amount) {
+    if (!/^(health|matches|near|none)$/.test(r.kind) || typeof L.findAmount !== "function") return null;
+    return step(function () {
+      var a = L.findAmount(q, { kind: r.kind, sure: r.sure, apps: r.items.map(function (i) { return i.app; }), amount: amount, asks: function (t) { return AMOUNT.test(String(t)); } });
+      var hide = a.hide, say = a.say;
+      return typeof hide === "boolean" && typeof say === "string" && SAID.hasOwnProperty(say) ? { hide: hide, say: say } : null;
+    });
+  }
   // the last word on what is shown: titles only, unless Lantern is sure and no amount was asked for
   function guarded(r, q) {
-    var amount = AMOUNT.test(q), notes = [];
-    if (!r.items.length) return r;
-    if (!r.sure || amount) r.items.forEach(function (i) { i.text = ""; i.whole = false; });
+    var amount = AMOUNT.test(q), notes = [], a = second(r, q, amount);
+    if (!r.items.length) { if (a && a.say) r.note = SAID.none; return r; }
+    if (!r.sure || (a ? a.hide : amount)) r.items.forEach(function (i) { i.text = ""; i.whole = false; });
     if (NOTE[r.kind]) notes.push(NOTE[r.kind]);
-    if (amount) notes.push(NOTE.amount);
+    if (a ? a.say : amount) notes.push(a ? SAID[a.say] : NOTE.amount);
     r.note = notes.join(" ");
     return r;
   }
@@ -105395,29 +106607,41 @@ Lantern.RFB = (function () {
 // MODULE: AI_CARD_READ - END
 
 // MODULE: AI_CARD_FILLED - START
-// Depends: AI_PROMPT, AI_ANSWER_SHOWN, AI_CARD_READ
+// Depends: ASSIST_CORE, AI_PROMPT, AI_ANSWER_SHOWN, AI_CARD_READ
 // Exports: NONE
-// Boundary: Lantern.aiCardFilled = {plain: the Lantern.aiPrompt.assist it wrapped}: in the short and library prompts a question Lantern.aiCardRead reads whole is sent with its sum written out and its ANSWER line, two lines to copy. No other prompt moves; the full prompt never.
+// Boundary: Lantern.aiCardFilled = {plain: the Lantern.aiPrompt.assist it wrapped}: in the short and library prompts a question Lantern.aiCardRead reads whole is sent with its sum written out and its ANSWER line, Lantern's own number in it, two lines to copy. No other prompt moves; the full prompt never.
 // (1.24.72, order h1) A small model copies what stands last and does not fill a blank. So the whole text is the question and
-// two lines to copy: no rules, functions, NEED or arrow, and nothing after the ANSWER line. {result} stays: Lantern puts its
-// own number there. LIBRARY_CATALOG puts its own start before this text and takes the first line off: keep that line.
+// two lines to copy: no rules, functions, NEED or arrow, and nothing after the ANSWER line. (1.24.73) Left a {result} in that
+// line, the small models typed a number of their own, often wrong. Lantern has worked the sum out already, so the line holds
+// its number, written by the writer that fills {result} for a person. Where that is not plain digits (an exponent, a sign,
+// no writer) the line keeps {result} and Lantern fills it as before.
+// LIBRARY_CATALOG puts its own start before this text and takes the first line off: keep that line.
 (function () {
   "use strict";
   var L = window.Lantern, P = L && L.aiPrompt;
   if (!P || !P.assist || L.aiCardFilled) return;
   var plain = P.assist;
+  // the value as plain digits, as a person is shown it, or "" (the writer is looked for at each call: it may be wrapped)
+  function number(value) {
+    try {
+      var A = L.assist, n = A && typeof A.fmtResult === "function" ? String(A.fmtResult(value)) : "";
+      return /^[0-9]+([.][0-9]+)?$/.test(n) ? n : "";
+    } catch (e) { return ""; }
+  }
   // the text for a question read whole, its card among the cards, or null
   function filled(question, cards) {
     var R = L.aiCardRead, r = R && typeof R.read === "function" && Array.isArray(cards) ? R.read(question) : null;
     if (!r || !cards.some(function (c) { return !!c && c.id === r.id; })) return null;
+    var num = number(r.value);
     return ["You are a careful calculation assistant working with an offline formula engine.",
-      "Lantern has read the question and written its sum, with the question\u2019s numbers in it. Lantern works the sum out and puts the number in place of {result}.",
+      "Lantern has read the question and written its sum, with the question\u2019s numbers in it" +
+        (num ? ", and worked it out." : ". Lantern works the sum out and puts the number in place of {result}."),
       "",
       "QUESTION: " + question,
       "",
       "Reply with these two lines and nothing else:",
       r.line,
-      "ANSWER: " + r.say].join("\n");
+      "ANSWER: " + (num ? r.say.split("{result}").join(num) : r.say)].join("\n");
   }
   P.assist = function (question, cards) {
     var text = plain.apply(this, arguments), t = null;

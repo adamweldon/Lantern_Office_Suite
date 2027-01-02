@@ -81,8 +81,9 @@ async function open(source) {
     if ((r.known || "").indexOf("H") >= 0) claim(r, "H", !/^(health_nutrition|farm_)/.test(k.items[0] ? k.items[0].key : ""), "a how-to is not answered by a lesson on something else");
   });
   ok("the sentence that Lantern gives no dose is lost to the list for none of these amount questions", !lostA.length, lostA);
-  // as reviewed: A 25, B 56, C 55 (4 sure), D 128, E 353, F 6, G 1, H 2. D, E, F and G were mended afterwards and are held at none
-  ok("as counted on the final page", C.A === 25 && C.B === 56 && C.C === 55 && C["C sure"] === 4 && C.H === 2 && !C.D && !C.E && C["E mended"] === 346 && !C.F && !C.G, C);
+  // as reviewed: A 25, B 56, C 55 (4 sure), D 128, E 353, F 6, G 1, H 2. D, E, F and G were mended afterwards and are held at none;
+  // 1.24.73 (FIND_AMOUNT) mended A and 46 of B
+  ok("as counted on the final page", !C.A && C.B === 10 && C.C === 55 && C["C sure"] === 4 && C.H === 2 && !C.D && !C.E && C["E mended"] === 346 && !C.F && !C.G, C);
   console.log("counted: " + JSON.stringify(C));
   ok("nothing typed is stored, in the address or thrown", JSON.stringify(T.snapshot(p)) === had && !p.w.sessionStorage.length && p.w.location.hash === "#search" && !p.errs.length, p.errs);
   p.ask("zebrasecret"); await T.go(p, "help"); await T.go(p, "search"); p.box = p.d.querySelector("input[aria-label='Search']");

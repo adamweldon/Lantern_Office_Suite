@@ -46,8 +46,8 @@ var NOT = ["How many hours does it take to drive 26 miles at 40 km/h with a 30 m
   "How many drops of household bleach make a 20 litre jerrycan of clear water safe to drink?", "What voltage is across a 470 ohm resistor carrying 0.02 amps?", "How do I patch an inner tube?", "", "   "];
 var HEAD = "You are a careful calculation assistant working with an offline formula engine.\n";
 function tail(q, r) {
-  return "Lantern has read the question and written its sum, with the question\u2019s numbers in it. Lantern works the sum out and puts the number in place of {result}.\n\n" +
-    "QUESTION: " + q + "\n\nReply with these two lines and nothing else:\n" + r[2] + "\nANSWER: " + r[4];
+  return "Lantern has read the question and written its sum, with the question\u2019s numbers in it, and worked it out.\n\n" +
+    "QUESTION: " + q + "\n\nReply with these two lines and nothing else:\n" + r[2] + "\nANSWER: " + r[4].split("{result}").join(w.Lantern.assist.fmtResult(r[3]));
 }
 var w = T.boot(SRC), w0 = T.boot(without(FILLED, "no_filled.html")), w1 = T.boot(without(READ, "no_read.html"));
 setTimeout(async function () {

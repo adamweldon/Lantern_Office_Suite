@@ -393,7 +393,7 @@ PARTS = dict(ask=ask, pointer=pointer, mods=mods, ime=ime, stacked=stacked, open
 # --- the run ---
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.join(HERE, "..", ".."); FIX = os.path.join(HERE, "..", "fixtures", "review_1273_keys", "uses_1_24_72.json")
 ARGS = sys.argv[1:]; PAGE = next((a for a in ARGS if os.path.exists(a)), ROOT); PAGE = os.path.join(PAGE, "site", "index.html") if os.path.isdir(PAGE) else PAGE
-KNOWN = [("A", r"heading pressed|^video.*the card gone, caret on nothing"), ("B", r"Ctrl\+C"), ("C", r"^\? by Tab: calc|^calc: opened, shut, Tab away"), ("E", r"Alt\+Tab heard"), ("F", r"^(video|deckplate).*Space on its button presses it")]
+KNOWN = [("B", r"Ctrl\+C"), ("C", r"^\? by Tab: calc|^calc: opened, shut, Tab away"), ("F", r"^(video|deckplate).*Space on its button presses it")]
 checks, fails = 0, 0
 def told(name, good, info, letter=""):
     global checks, fails
