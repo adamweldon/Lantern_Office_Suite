@@ -30,15 +30,30 @@
   var el = L.el, D = P.doc, M = P.math;
   function dlg(api, title, fields, init, ok) { P.dialog(api, { title: title, fields: fields, init: init, preview: false, ok: ok }); }
   function num(key, label, min, max, step) { return { key: key, label: label, type: "number", min: min, max: max, step: step || 1 }; }
+  // what of picture d a .psd from Lantern does not give back as it was, in words (what it makes into pixels PHOTO_FILES says itself)
+  function psdLoses(d) {
+    var out = [], A = P.psdAdj, far = function (v) { return Math.abs(v - Math.round(v)) > 1e-6; };
+    function add(yes, what) { if (yes && out.indexOf(what) < 0) out.push(what); }
+    function kept(p, q) { return Object.keys(p || {}).every(function (k) { var v = p[k], w = q == null ? null : q[k]; return v && typeof v === "object" ? kept(v, w) : !v && w == null || v == null || v === w; }); }
+    add(d.sel, "the selection"); add(d.channels.length, "the saved selections"); add(d.guides.length, "the guides"); add(d.path, "the path"); add(d.pattern, "the pattern"); add(far(d.dpi), "the exact resolution");
+    d.layers.forEach(function (l) {
+      var m = l.mask, a = l.kind === "adjust" && A && A.write(l.adj || {});
+      add(l.locked || l.lockAlpha, "the locks"); add(l.fill !== 1, "fill opacity (it goes into the opacity)"); add(far(l.opacity * 100) && far(l.opacity * 255), "the exact opacity"); add(far(l.x) || far(l.y), "the exact place of a layer");
+      add(m && (m.def || far(m.x) || far(m.y) || m.x < 0 || m.y < 0 || m.x + m.cv.width > d.w || m.y + m.cv.height > d.h), "masks past the edge of the picture");
+      add(a && !kept(l.adj.p, (A.read(a.key, a.bytes) || {}).p), "the exact settings of \u201c" + l.name + "\u201d");
+    });
+    return out;
+  }
   function save(api, fmt, opt) {
+    if (api.settle) api.settle();
     // (what is marked as saved is the picture and the step it was at when Save was pressed)
     var d = api.d, step = d.hist[d.hist.length - 1], pr = (P.fileKinds || []).filter(function (k) { return k && k.project; })[0], had = d.notes.length;
     api.status("saving\u2026");
-    var made = P.files.save(d, fmt, opt), lost = fmt === "psd" && !!pr && (d.notes.length > had || d.channels.length > 0 || d.guides.length > 0 || !!d.path);
+    var made = P.files.save(d, fmt, opt), not = fmt === "psd" && pr ? psdLoses(d) : [], lost = fmt === "psd" && !!pr && (d.notes.length > had || not.length > 0);
     made.then(function (r) {
       var a = document.createElement("a"), url = URL.createObjectURL(r.blob); a.href = url; a.download = r.name; document.body.appendChild(a); a.click();
       setTimeout(function () { a.remove(); }, 400); setTimeout(function () { URL.revokeObjectURL(url); }, 30000);   // (a slow stick is still reading it)
-      var notes = d.notes.splice(0); if (lost) notes.push("File > Save project keeps everything editable");
+      var notes = d.notes.splice(0); if (not.length) notes.push("the .psd does not keep " + not.join(", ")); if (lost) notes.push("File > Save project keeps everything editable");
       if (fmt === "psd" && !lost || pr && fmt === pr.id) { if (D.markSaved) D.markSaved(d, step); else d.saved = true; if (api.d === d) api.refresh(); }
       if (api.d !== d) return;
       api.status("Saved " + r.name + (notes.length ? " \u2014 " + notes.filter(function (n, i) { return notes.indexOf(n) === i; }).join("; ") : ""));
@@ -152,6 +167,8 @@
   }
   function menuBar(api) {
     var bar = el("div", { "class": "ph-menubar", role: "menubar" }), openM = null;
+    // (the tile is built anew: a box left open when the tile was left is gone, and its preview with it)
+    if (api.d && api.d.open) D.cancel(api.d);
     function closeAll() { if (openM) { openM.remove(); openM = null; } }
     // a menu kept inside the window (a phone is narrow), again whenever a submenu opens in it
     function clampMenu(mn) {

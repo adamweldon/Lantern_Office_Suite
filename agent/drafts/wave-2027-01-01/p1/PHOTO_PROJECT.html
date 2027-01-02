@@ -14,8 +14,8 @@
 // MODULE: PHOTO_PROJECT - START
 // Depends: PHOTO_MATH, PHOTO_DOC, PHOTO_COMPOSITE
 // Exports: NONE
-// Boundary: Photo's project file (.lphoto), by the hooks Lantern.photo.fileKinds and menuMore (File > Save project): a plain zip, so
-// any program gets the pictures out. A big canvas goes in as strips: Lantern.zip (later in the page) opens no part over 64 MB.
+// Boundary: Photo's project file (.lphoto), by the hooks Lantern.photo.fileKinds and menuMore: a plain zip, so
+// any program gets the pictures out; in strips, as Lantern.zip opens no part over 64 MB.
 (function () {
   var L = window.Lantern, P = L && L.photo;
   if (!P || !P.compose) return;
@@ -33,7 +33,9 @@
   function take(o, keys) { var r = {}; keys.forEach(function (k) { r[k] = o[k]; }); return r; }
   function at(o, keys) { return obj(o) && nums(keys.map(function (k) { return o[k]; })); }
   function side(g) { return g && g.v != null ? "v" : "h"; }
-  // the place of layer i's group: above it, so none can hold itself
+  // no number far past what Photo's boxes give
+  function sane(v, most) { return v && typeof v === "object" ? Object.keys(v).every(function (k) { return sane(v[k], k === "str" ? 1 / 0 : k === "sides" ? 1e3 : most); }) : !(Math.abs(v) > most); }
+  // the place of layer i's group, above it
   function holder(ls, i) { if (ls[i].gid != null) for (var k = i + 1; k < ls.length; k++) if (ls[k].kind === "group" && ls[k].id === ls[i].gid) return k; return -1; }
   function inTurn(a, fn) { return a.reduce(function (p, x) { return p.then(fn.bind(null, x)); }, Promise.resolve()); }
 
@@ -57,8 +59,7 @@
         o.pic = pic(l.cv); o.mask = m && take(m, MASK); if (m) o.mask.pic = pic(m.cv); return o;
       }) });
     files = [{ name: "project.json", data: j }, { name: "READ ME.txt", data: README }];
-    try { check(JSON.parse(j)); // (what would not open again is not saved)
-      jobs.unshift({ cv: P.compose.all(d), t: { file: "picture.png", y: 0, h: s.h } }); }
+    try { check(JSON.parse(j)); jobs.unshift({ cv: P.compose.all(d), t: { file: "picture.png", y: 0, h: s.h } }); }
     catch (e) { throw said("not saved: " + (e.said || "it cannot be drawn").replace(/^.*?: /, "")); }
     return inTurn(jobs, function (q) {
       var cv = q.cv, t = q.t; if (t.h !== cv.height) { cv = M.canvas(cv.width, t.h); M.ctx(cv).drawImage(q.cv, 0, -t.y); }
@@ -68,14 +69,12 @@
       .catch(function () { throw said("not saved: this browser could not write the pixels"); });
   }
 
-  // a whole PNG of this size, every chunk checked
   function sound(b, w, h) {
     var v = new DataView(b.buffer, b.byteOffset, b.length), o = 8, n;
     if (v.getUint32(0) !== 0x89504e47 || v.getUint32(16) !== w || v.getUint32(20) !== h) return false;
     do { n = v.getUint32(o); if (L.zip.crc32(b.subarray(o + 4, o + 8 + n)) !== v.getUint32(o + 8 + n)) return false; o += 12 + n; } while (v.getUint32(o - 8 - n) !== 0x49454e44);
     return true;
   }
-  // what project.json says; with a zip, its PNGs
   function check(j, z) {
     function pic(p, of) {
       var y = 0, ok = false;
@@ -93,7 +92,7 @@
       var of = "layer \u201c" + l.name + "\u201d", k = NEEDS[l.kind], m = l.mask;
       need(has(NEEDS, l.kind), of + " is of no kind Photo has");
       if (l.pic != null || k === "pic") pic(l.pic, of);
-      SPECS.forEach(function (q) { need(l[q] == null ? q !== k : obj(l[q]), of + " has lost its " + q); });
+      SPECS.forEach(function (q) { need(l[q] == null ? q !== k : obj(l[q]) && sane(l[q], q === "fx" || q === "adj" ? 1e3 : 1e6), of + " has no right " + q); });
       need(k !== "adj" || has(P.adjust, l.adj.type), of + " is no adjustment Photo has");
       need(l.blend === "pass-through" || D.BLENDS.indexOf(l.blend) >= 0, of + " has no blend Photo has");
       need(at(l, ["x", "y", "opacity", "fill"]) && l.opacity >= 0 && l.opacity <= 1 && l.fill >= 0 && l.fill <= 1, of + " has no right place or opacity");
@@ -131,7 +130,6 @@
       });
     }).catch(function (e) { throw e && e.said ? e : bad("it cannot be drawn"); });
   }
-  // (a throw is no match; with no zip writer a .psd counts as saved)
   function matches(b, file) { return !!L.zip && (/\.lphoto$/i.test(file) || b[0] === 80 && b[26] === 12 && String.fromCharCode.apply(null, b.subarray(30, 42)) === "project.json" || L.zip.read(b).has("project.json")); }
   (P.fileKinds = P.fileKinds || []).push({ id: "lphoto", ext: ".lphoto", get project() { return !!L.zip; }, matches: matches, read: read, write: write });
   (P.menuMore = P.menuMore || []).push({ menu: "File", before: "Save (.psd", items: function (api) { return L.zip && [{ label: "Save project (.lphoto: all stays editable)", key: "Ctrl+Shift+S", run: function () { P.saveAs(api, "lphoto"); } }]; } });

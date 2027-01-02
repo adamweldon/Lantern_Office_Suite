@@ -15,14 +15,10 @@
 // Depends: CORE
 // Exports: NONE
 // Boundary: Lantern.plannerDates: on which days an event falls, how its repeat is said, and the time its words give where that is sure; pure, no store, no screen.
-// ===========================================================================
-// An event: {id, text, repeat: none|daily|weekly|monthly|yearly} and, only
-// where needed, time 'HH:MM' ('' = none, do not read the words), every (2:
-// every second), only '12345' (week days, 0 is Sunday), nth (the second
-// Tuesday), until (last day, included), skip [days taken out]. Days are
-// counted in UTC: no clock change moves one.
+// An event: {id, text, repeat: none|daily|weekly|monthly|yearly} and, where needed, time 'HH:MM' ('' = none, do not read
+// the words), every (2: every second), only '12345' (0 is Sunday), nth (the second Tuesday), until (included), skip [days].
 Lantern.plannerDates = (function () {
-  var DAY = 86400000, NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  var DAY = 86400000, NAMES = "Sunday Monday Tuesday Wednesday Thursday Friday Saturday".split(" ");
   var CYCLES = [["none", "Does not repeat"], ["daily", "Every day"], ["weekdays", "Monday to Friday"], ["weekly", "Every week"],
     ["weekly2", "Every 2 weeks"], ["weekly4", "Every 4 weeks"], ["monthly", "Every month, same date"],
     ["monthlyday", "Every month, same weekday"], ["monthly3", "Every 3 months"], ["monthly6", "Every 6 months"], ["yearly", "Every year"]];
@@ -79,76 +75,76 @@ Lantern.plannerDates = (function () {
     var n = every(ev), u = utc(start), at = u && u.getUTCDate(), t = { daily: "day", weekly: "week", monthly: "month", yearly: "year" }[ev.repeat];
     if (!t) return "";
     t = cycleOf(ev) === "weekdays" ? "Monday to Friday" : n > 1 ? "every " + n + " " + t + "s" : "every " + t;
-    if (ev.nth && at) t += " on the " + (at > 28 ? "last" : ["first", "second", "third", "fourth"][Math.ceil(at / 7) - 1]) + " " + NAMES[u.getUTCDay()];
+    if (ev.nth && at) t += " on the " + (at > 28 ? "last" : " first second third fourth".split(" ")[Math.ceil(at / 7)]) + " " + NAMES[u.getUTCDay()];
     return "\u21bb " + t + (utc(ev.until) ? ", until " + ev.until : "");
   }
   function first(code, day) {
     var u = utc(day), w = u ? u.getUTCDay() : 1;
     return code === "weekdays" && w % 6 === 0 ? add(day, w ? 2 : 1) : day;
   }
-  // changed(ev, start, day, scope, set) -> what is wrong, or {scope, start, ev}, for plannerDocs.change
   function changed(ev, start, day, scope, set) {
     var n = JSON.parse(JSON.stringify(ev)), now = cycleOf(ev), date = set.date === undefined ? day : set.date, code, until, to, move, k;
     if (!occurs(ev, start, day)) return "This event is no longer there.";
-    if (now === "none" || scope === "later" && day <= start) scope = "all";
-    else if (scope !== "later" && scope !== "all") scope = "one";
+    scope = now === "none" || scope === "later" && day <= start ? "all" : scope === "later" || scope === "all" ? scope : "one";
     n.text = String(set.text === undefined ? ev.text : set.text).replace(/^\s+|\s+$/g, "");
     if (!n.text) return "Write what the event is.";
     if (!utc(date)) return "Choose a day.";
     code = scope === "one" ? "none" : set.cycle === undefined ? now : cycleOf(fields(set.cycle));
     until = code === "none" ? "" : set.until === undefined ? ev.until : set.until;
     move = diff(day, date);
-    to = first(code, scope === "all" ? add(start, move) : date);
+    k = n.skip; delete n.skip; delete n.until;
+    if (code !== now) { delete n.every; delete n.only; delete n.nth; for (to in fields(code)) n[to] = fields(code)[to]; }
+    // a whole series moves by as many days, or is made anew where it would miss the day chosen
+    to = scope === "all" && code !== "none" ? first(code, add(start, move)) : "";
+    if (to && move && !occurs(n, to, date)) to = k = "";
+    to = to || first(code, date);
     if (!utc(to) || until && !utc(until)) return "Choose a day.";
     if (until && until < to) return "The last day is before the first.";
-    n.skip = code === now && Array.isArray(ev.skip) ? ev.skip.filter(function (d) { return scope === "all" || d >= day; })
-      .map(function (d) { return add(d, move); }) : [];
-    if (code !== now) { delete n.every; delete n.only; delete n.nth; now = fields(code); for (k in now) n[k] = now[k]; }
-    if (!n.skip.length) delete n.skip;
-    if (until) n.until = until; else delete n.until;
+    k = code === now && Array.isArray(k) ? k.filter(function (d) { return scope === "all" || d >= day; }) : [];
+    if (k.length) n.skip = k.map(function (d) { return add(d, move); });
+    if (until) n.until = until;
     setTime(n, set.time);
     return { scope: scope, start: to, ev: n };
   }
   function isTime(t) { return typeof t === "string" && /^(?:|(?:[01]\d|2[0-3]):[0-5]\d)$/.test(t); }
   function timeOf(ev) { return isTime(ev.time) ? ev.time : readTime(ev.text); }
-  // a time is kept beside the words only where it is not what they say
   function setTime(ev, t) { if (isTime(t)) { if (t === readTime(ev.text)) delete ev.time; else ev.time = t; } }
 
   // readTime(words) -> 'HH:MM' or '': a rule that reads, only where the words can be nothing else
   var MENTION = /(\d{1,2})(?:[:.](\d\d))?(\s*)([ap])(?:m|\.m\.?)(?![a-z0-9_\u00c0-\u024f])|(\d{1,2}):(\d\d)|(\b(?:noon|midday)\b)|\bmidnight\b|\d\s?o.?clock\b/gi;
   var AT = /(?:^|[\s\x28,;])(?:at|from)\s+$|@\s*$/i;
-  // until about 5pm, by Friday 5pm
-  var BETWEEN = /(?:^|[\s\x28,;])(?:at|from|the|about|around|least|longer|only|this|next|today|tomorrow|tonight|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?)[\s,]+$|@\s*$/i;
-  var NOTSO = /(?:^|[\s\x28,;\x27\u2019])(?:until|till?|before|after|by|not|no|never|to|than|past|since|of|except|was|thru|through|half|(?:is|was|are|do|does|did|wo|ca)n[\x27\u2019]?t)\s*$/i;
-  // 9 - 11am, 9 or 10am: the number before shares the am
-  var PAIR = /(?:^|\D)(?:1[0-2]|0?\d)(?:[:.]\d\d)?\s*(?:[-\u2013\u2014,&\/+]|and|or)\s*$/i;
-  // May 5 am, Ward 3 pm, take 2 am: the number is no hour
-  var COUNTED = /(?:^|[\s\x28,;])(?:jan|feb|mar|apr|aug|sept?|oct|nov|dec|january|february|march|april|may|june?|july?|august|(?:sept|nov|dec)ember|october|room|ward|grade|class|group|bed|house|block|gate|number|platform|team|year|level|floor|page|step|part|day|week|take|give|x)\.?\s*$/i;
-  var DOSE = /\b(?:tab(?:let)?s?|pills?|cap(?:sule)?s?|doses?|drops?|puffs?|units?|ml|mg)\b/i;
-  var RATIO = /\b(?:ratio|mix|dilut|scale|bleach|score|odds)/i;
-  var MOVED = /\b(?:mov|chang|reschedul|postpon|switch|shifted|delay)/i;
+  // anywhere; before it
+  var DENY = /\b(?:no|not|never|nobody|none|nothing|nor|cannot|cancel\w*|called off|without|except\w*|instead|skip|avoid|missed|moved|changed|delayed|postponed|rescheduled|clos(?:ed|es|ing)|latest|was|(?:do|wo|ca|is)nt)\b|n[\x27\u2019]t\b/i;
+  var PRIOR = /\b(?:before|after|until|till?|by|within|than|past|since|half|quarter|thru|through)\b|\bto\s+(?:the\s+)?$/i;
+  var MONTH = "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Oct(?:ober)?|(?:Sept?|Nov|Dec)(?:ember)?)";
+  // May 5 am, Ward 3 pm: no hour
+  var COUNTED = new RegExp("(?:^|[\\s\\x28,;])(?:" + MONTH + "|room|ward|flat|hall|seat|grade|class|group|bed|bay|bus|shift|house|gate|number|platform|year|level|floor|day|week|take|give|tab(?:let)?s?|pills?|capsules?|doses?|drops?|puffs?|x)\\.?\\s*$", "i");
+  var RATIO = /\b(?:ratio|mix|dilut|scale|bleach|score|odds|fertili|vision|screen|cricket|euro|dollar)/i;
+  // surely no time; what may be a second one
+  var SURE = new RegExp("\\b\\d{1,2} " + MONTH + "\\b(?: \\d{4}\\b)?|\\b" + MONTH + " \\d{1,2}\\b|\\b(?:[Ww]ard|[Rr]oom|[Hh]all|[Ss]eat|[Pp]latform|[Cc]hannel|[Ff]loor|[Ff]lat|[Gg]ate) \\d+\\b", "g");
+  var OTHER = /(?:^|[^a-z\d])(?:(?:[01]?\d|2[0-3])(?:[0-5]\d)?(?!\d|(?!h\b|hrs?\b|ish|[ap]\b)[a-z])|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b)/i;
   function readTime(words) {
-    var t = String(words == null ? "" : words).replace(/^\s+/, ""), all = [], m, a, pre, post, to = null, at, h, min;
+    var t = String(words == null ? "" : words).replace(/^\s+/, ""), all = [], m, a, pre, post, to, at, h, min;
     MENTION.lastIndex = 0;
     while (all.length < 3 && (m = MENTION.exec(t))) all.push(m);
     a = all[0];
-    if (!a || all.length > 2) return "";
+    if (!a || all.length > 2 || DENY.test(t)) return "";
     pre = t.slice(0, a.index); post = t.slice(a.index + a[0].length);
-    if (all[1] && !(to = /^\s*(-|\u2013|to|until|till)\s*$/i.exec(post.slice(0, all[1].index - t.length + post.length)))) return "";
+    if ((m = all[1])) {
+      if (!(to = /^\s*(-|\u2013|to|until|till)\s*$/i.exec(t.slice(a.index + a[0].length, m.index)))) return "";
+      post = t.slice(m.index + m[0].length);
+    }
     at = !pre || AT.test(pre);
-    if (!/(?:^|[\s\x28,;@])$/.test(pre) || PAIR.test(pre) || /^\s*(?:or|and|&|\/)\s*\d/i.test(post)) return "";
-    if (MOVED.test(t) && (/from\s+$/i.test(pre) || to && /to/i.test(to[1]))) return "";
-    for (m = pre; BETWEEN.test(m);) m = m.replace(BETWEEN, " ");
-    if (NOTSO.test(m)) return "";
-    if (a[7]) return at && (to || /^(?:$|[\s,;.\x29!:])/.test(post)) ? "12:00" : "";
+    if (!/(?:^|[\s\x28,;@])$/.test(pre) || !/^(?:$|[\s,;\x29!:]|\.(?![a-z\d]))/i.test(post) || PRIOR.test(pre) || OTHER.test((pre + " ; " + post).replace(SURE, " "))) return "";
+    if (/\b(?:mov|chang|switch)/i.test(t) && (/from\s+$/i.test(pre) || to && /to/i.test(to[1]))) return "";
+    if (/\d\s*(?:[-\u2013\u2014&\/+]|and|or)\s*$/i.test(pre) || a[4] && !a[2] && a[1].length > 1 && /\d[\s:;.]+$/.test(pre)) return "";
+    if (a[7]) return at && (pre || to || !/^\s*[A-Z]/.test(post)) ? "12:00" : "";
     if (a[4]) {
       h = +a[1]; min = a[2] || "00";
-      if (h < 1 || h > 12 || !to && !/^(?:$|[\s,;.\x29!:]|[-\u2013]\s*\d)/.test(post)) return "";
-      if (a[3] && (a[2] ? RATIO.test(t) : !at && !to && !/^(?:\s*$|[,;.\x29])/.test(post) || COUNTED.test(pre) ||
-        DOSE.test(pre ? AT.test(pre) ? "" : t : post.slice(0, 12)))) return "";
+      if (h < 1 || h > 12 || a[3] && (a[2] ? RATIO.test(t) : !to && /^\s+(?:i|tablet|pill|dose|[a-z]+[a-rt-z]s)\b/i.test(post) || COUNTED.test(pre))) return "";
       h = h % 12 + (/p/i.test(a[4]) ? 12 : 0);
     } else {
-      if (!a[5] || a[5].length < 2 || !at || RATIO.test(t) || !to && !/^(?:$|[\s,;\x29!]|\.(?!\d))/.test(post)) return "";
+      if (!a[5] || a[5].length < 2 || !at || RATIO.test(t)) return "";
       h = +a[5]; min = a[6];
     }
     return h > 23 || min > 59 ? "" : pad(h) + ":" + min;
