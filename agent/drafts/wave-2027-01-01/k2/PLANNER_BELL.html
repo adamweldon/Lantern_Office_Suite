@@ -1,0 +1,152 @@
+/**
+ * @module PLANNER_BELL
+ * @source Lantern_Office_Suite_base
+ * @tokens ~100
+ * @scope leaf
+ * @parent none
+ * @children none
+ * @depends CORE, STORAGE, GUIDE, RESTORE_GROUPS, PLANNER
+ * @hooks none
+ * @exports NONE
+ * @extracted 2027-01-02
+ */
+
+// MODULE: PLANNER_BELL - START
+// Depends: CORE, STORAGE, GUIDE, RESTORE_GROUPS, PLANNER
+// Exports: NONE
+// Boundary: A reminder of an event with a time, over any tile, while Lantern is open; off until asked for (Lantern.plannerParts, Lantern.plannerBell).
+// ===========================================================================
+// Off until a person ticks it: a shared screen shows the bar to whoever is there. Nothing here can ring
+// when the page is closed, and the words beside the tick and in the help say so.
+// check(now) shows what is due and returns its rows; due(now) only says what is due.
+(function () {
+  var L = window.Lantern, S = L.store, el = L.el, KEY = "planner.bell", MIN = 60000, LATE = 60, MORE = 10;
+  var TIMES = [[0, "at the time"], [5, "5 minutes before"], [10, "10 minutes before"], [15, "15 minutes before"], [30, "30 minutes before"], [60, "1 hour before"]];
+  if (!S || !el) return;
+  var timer = null, bar = null, rows = [], lastAt = null;
+  var later = Object.create(null); // put off: {key: the minute it comes again}, until Lantern is closed
+
+  function conf() {
+    var c = S.get(KEY, null) || {};
+    return { on: c.on === true, before: TIMES.some(function (t) { return t[0] === c.before; }) ? c.before : 0,
+      seen: (Array.isArray(c.seen) ? c.seen : []).filter(function (k) { return typeof k === "string"; }) };
+  }
+  function keep(fn) { var c = conf(); fn(c); S.set(KEY, c); }
+  function two(n) { return (n < 10 ? "0" : "") + n; }
+  function clock(now) { return now && typeof now.getTime === "function" ? now : new Date(); }
+  function minute(t) { return Math.floor(t.getTime() / MIN); }
+
+  function due(now) {
+    now = clock(now);
+    var c = conf(), P = L.plannerDocs, at = minute(now), out = [];
+    if (!P || !P.on) return out;
+    [-1, 0, 1].forEach(function (n) {
+      var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n, 12), day = d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()), list;
+      try { list = P.on(day) || []; } catch (e) { list = []; } // damaged events: the Planner's to say
+      list.forEach(function (ev) {
+        var t = ev && /^([01]\d|2[0-3]):([0-5]\d)$/.exec(ev.time), key, left, off;
+        if (!t) return;
+        key = day + " " + ev.time + " " + ev.id;
+        left = minute(new Date(d.getFullYear(), d.getMonth(), d.getDate(), +t[1], +t[2])) - at;
+        off = later[key];
+        if (off > at + MORE) off = undefined; // the clock was put back
+        // put off near its end, it still comes again, as the button said
+        if (c.seen.indexOf(key) >= 0 || off > at || left > c.before || (left < -LATE && !(off >= at - LATE))) return;
+        out.push({ key: key, id: ev.id, day: day, time: ev.time, text: String(ev.text), left: left });
+      });
+    });
+    return out.sort(function (a, b) { return b.left === a.left ? 0 : a.left - b.left; });
+  }
+
+  // short and soft; a browser that allows no sound is no error, and it is not played late
+  function sound() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext, none = function () {};
+      if (!AC) return;
+      var a = new AC(), g = a.createGain(), o = a.createOscillator(), t = a.currentTime, p = a.resume && a.resume();
+      if (p && p.then) p.then(none, none);
+      o.frequency.setValueAtTime(660, t); o.frequency.setValueAtTime(880, t + 0.25);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.15, t + 0.05); g.gain.linearRampToValueAtTime(0.0001, t + 0.7);
+      o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + 0.75);
+      setTimeout(function () { try { p = a.close && a.close(); if (p && p.then) p.then(none, none); } catch (e) { /* closed */ } }, 1500);
+    } catch (e) { /* no sound here */ }
+  }
+
+  function words(r) { return r.time + " " + r.text + (r.left > 0 ? " (in " + r.left + " min)" : r.left ? " (" + -r.left + " min ago)" : " (now)"); }
+  function answered() {
+    var done = rows;
+    keep(function (c) { c.seen = c.seen.concat(done.map(function (r) { return r.key; })).slice(-50); });
+  }
+  function press(text, fn) {
+    return el("button", { text: text, onclick: function () { fn(); check(lastAt); }, style: "margin:0 8px 0 0",
+      onmousedown: function (e) { e.preventDefault(); } }); // the caret stays in what is being written
+  }
+  // the page's body; while a slide show fills the screen, that: the browser hides all else, or takes no press on it
+  function place() { var f = document.fullscreenElement; return f && /^(DIV|SECTION|MAIN)$/.test(f.tagName) ? f : document.body; }
+  function make() {
+    // above the AI's own line at the top of the page; at most 60%, so the storage warning at the foot is not covered.
+    // Its presses are its own, not the slide show's. A new line is read out, not every minute that goes.
+    return el("div", { id: "pl-bell", onclick: function (e) { e.stopPropagation(); },
+      onkeydown: function (e) { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }, role: "alert", "aria-atomic": "false", "aria-relevant": "additions", style: "position:fixed;top:0;left:0;right:0;z-index:2147483002;box-sizing:border-box;" +
+      "max-height:60%;overflow:auto;padding:10px 14px 0;background:#fff7d6;color:#3b2f00;border-bottom:2px solid #b45309;box-shadow:0 4px 16px rgba(0,0,0,.3);font-size:16px;overflow-wrap:anywhere" }, [
+      el("div", { style: "font-weight:600" }),
+      el("div", { style: "position:sticky;bottom:0;background:#fff7d6;padding:8px 0;display:flex;flex-wrap:wrap;gap:6px 0" }, [
+        press("OK", answered),
+        press("Again in 10 minutes", function () { rows.forEach(function (r) { later[r.key] = minute(lastAt) + MORE; }); }),
+        press("Open Planner", function () {
+          var day = rows.length ? rows[0].day : "", P = L.plannerDocs;
+          answered();
+          if (day && P && P.open) P.open(day);
+        })])]);
+  }
+
+  function check(now) {
+    now = clock(now); lastAt = now;
+    var was = rows, same, lines;
+    rows = conf().on ? due(now) : [];
+    if (!rows.length || !document.body) {
+      if (bar && bar.parentNode) bar.parentNode.removeChild(bar);
+      bar = null;
+      return rows;
+    }
+    if (!bar) { bar = make(); was = []; }
+    if (bar.parentNode !== place()) place().appendChild(bar);
+    lines = bar.firstChild;
+    same = was.length === rows.length && rows.every(function (r, i) { return r.key === was[i].key; });
+    if (!same) {
+      lines.textContent = "";
+      rows.forEach(function () { lines.appendChild(el("div", { text: " " })); });
+    }
+    rows.forEach(function (r, i) { var t = lines.childNodes[i].firstChild; if (t.nodeValue !== words(r)) t.nodeValue = words(r); });
+    if (rows.some(function (r) { return !was.some(function (w) { return w.key === r.key; }); })) sound();
+    return rows;
+  }
+
+  // one interval while it is on, none while it is off
+  function arrange() {
+    var on = conf().on;
+    if (timer && !on) { clearInterval(timer); timer = null; }
+    if (!timer && on) timer = setInterval(function () { check(); if (!conf().on) arrange(); }, 15000);
+    check();
+  }
+
+  L.plannerBell = { check: check, due: due };
+  (L.plannerParts = L.plannerParts || []).push({ id: "bell", draw: function (host) {
+    var c = conf(), name = "Remind me while Lantern is open";
+    var tick = el("input", { type: "checkbox", "aria-label": name, style: "width:24px;height:24px;min-height:24px;margin:0;flex:none",
+      onchange: function () { keep(function (c) { c.on = tick.checked; }); arrange(); } });
+    var far = el("select", { "aria-label": "How long before", onchange: function () { keep(function (c) { c.before = +far.value; }); arrange(); } },
+      TIMES.map(function (t) { return el("option", { value: t[0], text: t[1] }); }));
+    tick.checked = c.on; far.value = String(c.before);
+    host.appendChild(el("div", { style: "margin-top:16px" }, [
+      el("div", { "class": "row" }, [el("label", { style: "display:flex;align-items:center;gap:8px;min-height:40px" }, [tick, el("span", { text: name })]), far]),
+      el("p", { "class": "muted", style: "margin:4px 0", text: "For events with a time. It shows a bar over any tile, and a sound where the browser allows one; anyone at the screen can read it. " +
+        "When Lantern is closed or the device is asleep nothing rings: for what must not be missed, set an alarm on a phone or a clock too." })]));
+  } });
+  if (L.backupGroups && L.backupGroups.words) L.backupGroups.words("planner.bell=Planner reminders");
+  if (L.guide) L.guide.append("planner", [["Reminders", "<p>Tick <b>Remind me while Lantern is open</b> under the calendar, and choose how long before. At that time a bar shows the event over any tile, with a sound where the browser allows one. " +
+    "Anyone at the screen can read it. When Lantern is closed or the device is asleep nothing rings: for what must not be missed, set an alarm on a phone or a clock too.</p>"]]);
+  if (conf().on) setTimeout(arrange, 1000);
+})();
+// ===========================================================================
+// MODULE: PLANNER_BELL - END

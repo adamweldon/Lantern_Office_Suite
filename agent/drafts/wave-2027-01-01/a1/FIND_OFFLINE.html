@@ -1,0 +1,150 @@
+/**
+ * @module FIND_OFFLINE
+ * @source Lantern_Office_Suite_base
+ * @tokens ~1,990
+ * @scope leaf
+ * @parent none
+ * @children none
+ * @depends CORE, SUITE_INDEX, SUITE_TEXT, SUITE_SEARCH, SUITE_PASSAGES, SUITE_CATALOG, SUITE_CHAT, HEALTH_CHAT, AI_ENGINE
+ * @hooks none
+ * @exports NONE
+ * @extracted 2027-01-02
+ */
+
+// MODULE: FIND_OFFLINE - START
+// Depends: CORE, SUITE_INDEX, SUITE_TEXT, SUITE_SEARCH, SUITE_PASSAGES, SUITE_CATALOG, SUITE_CHAT, HEALTH_CHAT, AI_ENGINE, FIND_AMOUNT
+// Exports: NONE
+// Boundary: Lantern.findOffline = {lookup(q)}: what Lantern's own lessons and help pages hold for a person's words, with no AI: the safety rule, the Health lesson, the lesson Chat would read, words in common, or nothing, each said for what it is. Reads only; adds nothing to the page, the search index or a prompt.
+// ===========================================================================
+// lookup(q) -> {q, kind, sure, say, note, items, catalog}. The first that applies: hint (nothing typed), rule (AI_GUARD's own
+// words, alone), health (HEALTH_CHAT's lessons, whole), about (the catalog), matches (the passages Chat would give its AI),
+// near (words in common, titles only), none. An item: {kind, key, app, appName, title, text, whole, open}, each of them
+// the entry's own. Which lesson fits is decided by the readers Chat uses, never here: no word list, no ranking of its own.
+// A reader that is not there, or throws, is passed over and the next one is asked.
+// Text is given only when the lookup is sure and no amount was asked for; else an item is a title to open. (The review of
+// 1.24.71: "how many ml of calpol for a baby" was shown Feeding babies and children, with "120 to 240 ml" in it.) note:
+// one or two sentences more for the card to say after say, or "".
+(function () {
+  var L = window.Lantern;
+  if (!L) return;
+  var MOST = 5;
+  var SAY = {
+    hint: "Type a topic or a question in the box first, for example: inner tube.",
+    health: "From Lantern's own Health lessons. No AI was asked.",
+    matches: "Lantern's own lessons and help pages that fit your words best. No AI was asked, and this is not an answer: open one and read it.",
+    near: "Nothing in Lantern surely fits this. These have some of your words in them and may be about something else.",
+    none: "Lantern found nothing on this in its own lessons and help pages. Try fewer words, or another word for the same thing.",
+    about: "What Lantern has, read from its own list. No AI was asked."
+  };
+  // A letter or a figure of any script. An old browser that cannot ask that way: anything but signs and punctuation.
+  var LETTER;
+  try { LETTER = new RegExp("[\\p{L}\\p{N}]", "u"); }
+  catch (e) { LETTER = /[0-9A-Za-z\u00aa\u00b5\u00ba\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u1fff\u2c00-\u2dff\u3040-\ud7ff\uf900-\ufdff]/; }
+
+  var NOTE = {
+    health: "These are the Health lessons nearest your words, and the first may not be the one you need: check the title, then open it.",
+    near: "This is not an answer: open one and read it.",
+    amount: "Lantern gives no dose of any medicine, and no amount is shown here: open a lesson to read what it says."
+  };
+  // the question asks how much of something, as people type it ("hw much", "howmuch", "half a tablet", "2.5mls")
+  var AMOUNT = new RegExp("\\bho?w\\s*(much|mutch|many|often)\\b|\\b(amounts?|quantit(y|ies)|too many)\\b|\\b(over)?dos(e|es|ed|age|ages|ing)\\b|" +
+    "(^|[^a-z])(mls?|mgs?|millilit(re|er)s?|milligrams?)\\b|\\d\\s*g\\b|\\b(tablets?|pills?|capsules?) for\\b|" +
+    "(\\d|\\b(half|quarter|one|two|three|four|five|six))\\s*(an?\\s+|of an?\\s+)?(tablets?|pills?|capsules?|spoons?|spoonfuls?|teaspoons?|tablespoons?|drops?)\\b", "i");
+  // a phone types curly quotes, and some type an accent or a prime for an apostrophe; the safety rules and the health words are written with straight ones
+  function straight(q) { return q.replace(/[\u2018\u2019\u201a\u201b\u02bc\u2032\u0060\u00b4]/g, "\x27").replace(/[\u201c\u201d\u201e\u201f]/g, "\x22"); }
+
+  function suite() { return L.suite || {}; }
+  function step(fn) { try { return fn(); } catch (e) { return null; } }
+  function result(q, kind, sure, items, more) {
+    more = more || {};
+    return { q: q, kind: kind, sure: sure, say: more.say || SAY[kind], note: "", items: items || [], catalog: more.catalog || null };
+  }
+  // text "" -> the entry is only named; whole is said only of text that is all of the entry's
+  function item(e, text) {
+    var S = suite(), all = text && S.text ? S.text(e) : "";
+    return { kind: e.kind, key: e.id, app: e.app || "", appName: e.appName || "", title: e.title, text: text, whole: !!text && text === all, open: e.open };
+  }
+  // FIND_AMOUNT's reading beside AMOUNT's, told only what it needs and in an object of its own; anything but a plain answer is none
+  var SAID = { dose: NOTE.amount, amount: "No amount is shown here: open a lesson to read what it says.", none: "Lantern gives no dose of any medicine.", "": "" };
+  function second(r, q, amount) {
+    if (!/^(health|matches|near|none)$/.test(r.kind) || typeof L.findAmount !== "function") return null;
+    return step(function () {
+      var a = L.findAmount(q, { kind: r.kind, sure: r.sure, apps: r.items.map(function (i) { return i.app; }), amount: amount, asks: function (t) { return AMOUNT.test(String(t)); } });
+      var hide = a.hide, say = a.say;
+      return typeof hide === "boolean" && typeof say === "string" && SAID.hasOwnProperty(say) ? { hide: hide, say: say } : null;
+    });
+  }
+  // the last word on what is shown: titles only, unless Lantern is sure and no amount was asked for
+  function guarded(r, q) {
+    var amount = AMOUNT.test(q), notes = [], a = second(r, q, amount);
+    if (!r.items.length) { if (a && a.say) r.note = SAID.none; return r; }
+    if (!r.sure || (a ? a.hide : amount)) r.items.forEach(function (i) { i.text = ""; i.whole = false; });
+    if (NOTE[r.kind]) notes.push(NOTE[r.kind]);
+    if (a ? a.say : amount) notes.push(a ? SAID[a.say] : NOTE.amount);
+    r.note = notes.join(" ");
+    return r;
+  }
+  // the entry a passage was cut from
+  function entryOf(p) {
+    var es = suite().entries(), i;
+    for (i = 0; i < es.length; i++) if (es[i].kind === p.kind && es[i].id === p.key && es[i].open === p.open) return es[i];
+    return null;
+  }
+  // A Health lesson is given whole, or (with no SUITE_TEXT to read it) only named: a step left out is worse than none.
+  function fromPassages(list) {
+    var S = suite(), out = [];
+    (list || []).forEach(function (p) {
+      var e = entryOf(p);
+      if (!e || typeof e.open !== "function" || out.length >= MOST) return;
+      out.push(item(e, e.app === "health" && e.kind === "lesson" ? (S.text ? S.text(e) : "") : String(p.text || "")));
+    });
+    return out;
+  }
+
+  // --- the steps: each gives a result, or null when it has nothing to say ------
+  function rule(q) {
+    var g = L.ai && L.ai.guard ? L.ai.guard(straight(q)) : null;
+    return g && g.reply ? result(q, "rule", true, [], { say: String(g.reply).replace(/^ANSWER: /, "") }) : null;
+  }
+  // healthLessons is asked only of a health need: of a how-to it also takes a word in another sense ("dig a well")
+  function health(typed) {
+    var q = straight(typed);
+    if (!L.healthNeed || !L.healthLessons || !L.healthNeed(q)) return null;
+    var items = fromPassages(L.healthLessons(q));
+    return items.length ? result(typed, "health", true, items) : null;
+  }
+  function about(q) {
+    var S = suite(), c = S.chat && S.chat.about && S.catalog && S.chat.about(q) ? S.catalog(q) : null;
+    return c ? result(q, "about", false, [], { catalog: c }) : null;
+  }
+  // as SUITE_CHAT's own provider reads them: how long a food keeps is answered by the Food tile or not at all
+  function matches(q) {
+    var S = suite(), C = S.chat || {};
+    if (!S.passages) return null;
+    var how = !!(C.howTo && C.howTo(q)), keeps = !how && !!(C.keeps && C.keeps(q));
+    var src = S.passages(q, q, { detail: true, max: 3, strong: true });
+    if (keeps) src = src.length && src[0].app === "food" ? src.filter(function (p) { return p.app === "food"; }) : [];
+    var items = fromPassages(src);
+    return items.length ? result(q, "matches", how || keeps, items) : null;
+  }
+  function near(q) {
+    var S = suite();
+    if (!S.search) return null;
+    var hits = S.search(q, { max: 60, kinds: { lesson: 1, guide: 1, deck: 1, tile: 1 } }).filter(function (h) {
+      return typeof h.e.open === "function" && (h.exact || h.wcover > 0.99 || (h.rare && h.wcover >= 0.5));
+    });
+    return hits.length ? result(q, "near", false, hits.slice(0, MOST).map(function (h) { return item(h.e, ""); })) : null;
+  }
+
+  var STEPS = [rule, health, about, matches, near];
+  window.Lantern.findOffline = {
+    lookup: function (q) {
+      var t = step(function () { return String(q === null || q === undefined ? "" : q).trim(); }) || "", r = null, i;
+      if (!LETTER.test(t)) return result(t, "hint", false);
+      for (i = 0; i < STEPS.length && !r; i++) r = step(function () { return STEPS[i](t); });
+      return guarded(r || result(t, "none", false), t);
+    }
+  };
+})();
+// ===========================================================================
+// MODULE: FIND_OFFLINE - END

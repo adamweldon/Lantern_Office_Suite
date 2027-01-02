@@ -1,0 +1,160 @@
+/**
+ * @module PLANNER_DATES
+ * @source Lantern_Office_Suite_base
+ * @tokens ~93
+ * @scope leaf
+ * @parent none
+ * @children none
+ * @depends CORE
+ * @hooks none
+ * @exports NONE
+ * @extracted 2027-01-02
+ */
+
+// MODULE: PLANNER_DATES - START
+// Depends: CORE
+// Exports: NONE
+// Boundary: Lantern.plannerDates: on which days an event falls, how its repeat is said, and the time its words give where that is sure; pure, no store, no screen.
+// ===========================================================================
+// An event: {id, text, repeat: none|daily|weekly|monthly|yearly} and, only
+// where needed, time 'HH:MM' ('' = none, do not read the words), every (2:
+// every second), only '12345' (week days, 0 is Sunday), nth (the second
+// Tuesday), until (last day, included), skip [days taken out]. Days are
+// counted in UTC: no clock change moves one.
+Lantern.plannerDates = (function () {
+  var DAY = 86400000, NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  var CYCLES = [["none", "Does not repeat"], ["daily", "Every day"], ["weekdays", "Monday to Friday"], ["weekly", "Every week"],
+    ["weekly2", "Every 2 weeks"], ["weekly4", "Every 4 weeks"], ["monthly", "Every month, same date"],
+    ["monthlyday", "Every month, same weekday"], ["monthly3", "Every 3 months"], ["monthly6", "Every 6 months"], ["yearly", "Every year"]];
+  function pad(n) { return n < 10 ? "0" + n : String(n); }
+  function iso(d) { return ("000" + d.getFullYear()).slice(-4) + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  function text(u) { return u.toISOString().slice(0, 10); }
+  function utc(s) {
+    var u = typeof s === "string" && /^\d{4}-\d\d-\d\d$/.test(s) ? new Date(s + "T00:00:00Z") : NaN;
+    return !isNaN(u) && text(u) === s ? u : null;
+  }
+  function parse(s) {
+    var u = utc(s), d = new Date(2000, 0, 1, 12);
+    if (u) d.setFullYear(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate());
+    return u && d;
+  }
+  function diff(a, b) { return Math.round((utc(b) - utc(a)) / DAY); }
+  function monthOf(u) { return u.getUTCFullYear() * 12 + u.getUTCMonth(); }
+  function daysIn(months) { var u = new Date(0); u.setUTCFullYear(0, months + 1, 0); return u.getUTCDate(); }
+  function add(s, n, unit) {
+    var u = utc(s), m;
+    if (!u) return s;
+    if (unit === "month" || unit === "year") { m = monthOf(u) + n * (unit === "year" ? 12 : 1); u.setUTCFullYear(0, m, Math.min(u.getUTCDate(), daysIn(m))); }
+    else u = new Date(+u + n * (unit === "week" ? 7 : 1) * DAY);
+    return text(u);
+  }
+  function every(ev) { var n = ev.every; return typeof n === "number" && n > 1 && n % 1 === 0 ? n : 1; }
+
+  function occurs(ev, start, day) {
+    var s = utc(start), d = utc(day), r = ev && ev.repeat || "none", n, at, on, last;
+    if (!ev || !s || !d || d < s || Array.isArray(ev.skip) && ev.skip.indexOf(day) >= 0) return false;
+    if (r === "none") return start === day;
+    if (utc(ev.until) && day > ev.until) return false;
+    n = every(ev);
+    if (r === "daily") return diff(start, day) % n === 0 && (typeof ev.only !== "string" || ev.only.indexOf(d.getUTCDay()) >= 0);
+    if (r === "weekly") return diff(start, day) % (7 * n) === 0;
+    if (r !== "monthly" && r !== "yearly" || (monthOf(d) - monthOf(s)) % (r === "yearly" ? 12 * n : n)) return false;
+    at = s.getUTCDate(); on = d.getUTCDate(); last = daysIn(monthOf(d));
+    if (!ev.nth) return on === Math.min(at, last);
+    return s.getUTCDay() === d.getUTCDay() && (at > 28 ? on + 7 > last : Math.ceil(at / 7) === Math.ceil(on / 7));
+  }
+  function fields(code) {
+    var m = /^(daily|weekly|monthly|yearly)(\d|day)?$/.exec(code), o;
+    if (code === "weekdays") return { repeat: "daily", only: "12345" };
+    if (!m || !CYCLES.some(function (c) { return c[0] === code; })) return { repeat: "none" };
+    o = { repeat: m[1] };
+    if (m[2] === "day") o.nth = true; else if (m[2]) o.every = +m[2];
+    return o;
+  }
+  function cycleOf(ev) {
+    var r = ev.repeat, n = every(ev), c = r === "daily" && ev.only === "12345" ? "weekdays" : r + (ev.nth ? "day" : n > 1 ? n : "");
+    return fields(c).repeat !== "none" ? c : fields(r).repeat;
+  }
+  function label(ev, start) {
+    var n = every(ev), u = utc(start), at = u && u.getUTCDate(), t = { daily: "day", weekly: "week", monthly: "month", yearly: "year" }[ev.repeat];
+    if (!t) return "";
+    t = cycleOf(ev) === "weekdays" ? "Monday to Friday" : n > 1 ? "every " + n + " " + t + "s" : "every " + t;
+    if (ev.nth && at) t += " on the " + (at > 28 ? "last" : ["first", "second", "third", "fourth"][Math.ceil(at / 7) - 1]) + " " + NAMES[u.getUTCDay()];
+    return "\u21bb " + t + (utc(ev.until) ? ", until " + ev.until : "");
+  }
+  function first(code, day) {
+    var u = utc(day), w = u ? u.getUTCDay() : 1;
+    return code === "weekdays" && w % 6 === 0 ? add(day, w ? 2 : 1) : day;
+  }
+  // changed(ev, start, day, scope, set) -> what is wrong, or {scope, start, ev}, for plannerDocs.change
+  function changed(ev, start, day, scope, set) {
+    var n = JSON.parse(JSON.stringify(ev)), now = cycleOf(ev), date = set.date === undefined ? day : set.date, code, until, to, move, k;
+    if (!occurs(ev, start, day)) return "This event is no longer there.";
+    if (now === "none" || scope === "later" && day <= start) scope = "all";
+    else if (scope !== "later" && scope !== "all") scope = "one";
+    n.text = String(set.text === undefined ? ev.text : set.text).replace(/^\s+|\s+$/g, "");
+    if (!n.text) return "Write what the event is.";
+    if (!utc(date)) return "Choose a day.";
+    code = scope === "one" ? "none" : set.cycle === undefined ? now : cycleOf(fields(set.cycle));
+    until = code === "none" ? "" : set.until === undefined ? ev.until : set.until;
+    move = diff(day, date);
+    to = first(code, scope === "all" ? add(start, move) : date);
+    if (!utc(to) || until && !utc(until)) return "Choose a day.";
+    if (until && until < to) return "The last day is before the first.";
+    n.skip = code === now && Array.isArray(ev.skip) ? ev.skip.filter(function (d) { return scope === "all" || d >= day; })
+      .map(function (d) { return add(d, move); }) : [];
+    if (code !== now) { delete n.every; delete n.only; delete n.nth; now = fields(code); for (k in now) n[k] = now[k]; }
+    if (!n.skip.length) delete n.skip;
+    if (until) n.until = until; else delete n.until;
+    setTime(n, set.time);
+    return { scope: scope, start: to, ev: n };
+  }
+  function isTime(t) { return typeof t === "string" && /^(?:|(?:[01]\d|2[0-3]):[0-5]\d)$/.test(t); }
+  function timeOf(ev) { return isTime(ev.time) ? ev.time : readTime(ev.text); }
+  // a time is kept beside the words only where it is not what they say
+  function setTime(ev, t) { if (isTime(t)) { if (t === readTime(ev.text)) delete ev.time; else ev.time = t; } }
+
+  // readTime(words) -> 'HH:MM' or '': a rule that reads, only where the words can be nothing else
+  var MENTION = /(\d{1,2})(?:[:.](\d\d))?(\s*)([ap])(?:m|\.m\.?)(?![a-z0-9_\u00c0-\u024f])|(\d{1,2}):(\d\d)|(\b(?:noon|midday)\b)|\bmidnight\b|\d\s?o.?clock\b/gi;
+  var AT = /(?:^|[\s\x28,;])(?:at|from)\s+$|@\s*$/i;
+  // until about 5pm, by Friday 5pm
+  var BETWEEN = /(?:^|[\s\x28,;])(?:at|from|the|about|around|least|longer|only|this|next|today|tomorrow|tonight|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?)[\s,]+$|@\s*$/i;
+  var NOTSO = /(?:^|[\s\x28,;\x27\u2019])(?:until|till?|before|after|by|not|no|never|to|than|past|since|of|except|was|thru|through|half|(?:is|was|are|do|does|did|wo|ca)n[\x27\u2019]?t)\s*$/i;
+  // 9 - 11am, 9 or 10am: the number before shares the am
+  var PAIR = /(?:^|\D)(?:1[0-2]|0?\d)(?:[:.]\d\d)?\s*(?:[-\u2013\u2014,&\/+]|and|or)\s*$/i;
+  // May 5 am, Ward 3 pm, take 2 am: the number is no hour
+  var COUNTED = /(?:^|[\s\x28,;])(?:jan|feb|mar|apr|aug|sept?|oct|nov|dec|january|february|march|april|may|june?|july?|august|(?:sept|nov|dec)ember|october|room|ward|grade|class|group|bed|house|block|gate|number|platform|team|year|level|floor|page|step|part|day|week|take|give|x)\.?\s*$/i;
+  var DOSE = /\b(?:tab(?:let)?s?|pills?|cap(?:sule)?s?|doses?|drops?|puffs?|units?|ml|mg)\b/i;
+  var RATIO = /\b(?:ratio|mix|dilut|scale|bleach|score|odds)/i;
+  var MOVED = /\b(?:mov|chang|reschedul|postpon|switch|shifted|delay)/i;
+  function readTime(words) {
+    var t = String(words == null ? "" : words).replace(/^\s+/, ""), all = [], m, a, pre, post, to = null, at, h, min;
+    MENTION.lastIndex = 0;
+    while (all.length < 3 && (m = MENTION.exec(t))) all.push(m);
+    a = all[0];
+    if (!a || all.length > 2) return "";
+    pre = t.slice(0, a.index); post = t.slice(a.index + a[0].length);
+    if (all[1] && !(to = /^\s*(-|\u2013|to|until|till)\s*$/i.exec(post.slice(0, all[1].index - t.length + post.length)))) return "";
+    at = !pre || AT.test(pre);
+    if (!/(?:^|[\s\x28,;@])$/.test(pre) || PAIR.test(pre) || /^\s*(?:or|and|&|\/)\s*\d/i.test(post)) return "";
+    if (MOVED.test(t) && (/from\s+$/i.test(pre) || to && /to/i.test(to[1]))) return "";
+    for (m = pre; BETWEEN.test(m);) m = m.replace(BETWEEN, " ");
+    if (NOTSO.test(m)) return "";
+    if (a[7]) return at && (to || /^(?:$|[\s,;.\x29!:])/.test(post)) ? "12:00" : "";
+    if (a[4]) {
+      h = +a[1]; min = a[2] || "00";
+      if (h < 1 || h > 12 || !to && !/^(?:$|[\s,;.\x29!:]|[-\u2013]\s*\d)/.test(post)) return "";
+      if (a[3] && (a[2] ? RATIO.test(t) : !at && !to && !/^(?:\s*$|[,;.\x29])/.test(post) || COUNTED.test(pre) ||
+        DOSE.test(pre ? AT.test(pre) ? "" : t : post.slice(0, 12)))) return "";
+      h = h % 12 + (/p/i.test(a[4]) ? 12 : 0);
+    } else {
+      if (!a[5] || a[5].length < 2 || !at || RATIO.test(t) || !to && !/^(?:$|[\s,;\x29!]|\.(?!\d))/.test(post)) return "";
+      h = +a[5]; min = a[6];
+    }
+    return h > 23 || min > 59 ? "" : pad(h) + ":" + min;
+  }
+  return { CYCLES: CYCLES, iso: iso, parse: parse, diff: diff, add: add, occurs: occurs, fields: fields, cycleOf: cycleOf,
+    label: label, first: first, changed: changed, readTime: readTime, setTime: setTime, timeOf: timeOf };
+})();
+// ===========================================================================
+// MODULE: PLANNER_DATES - END

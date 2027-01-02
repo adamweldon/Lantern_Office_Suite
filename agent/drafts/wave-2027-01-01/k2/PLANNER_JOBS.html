@@ -1,0 +1,157 @@
+/**
+ * @module PLANNER_JOBS
+ * @source Lantern_Office_Suite_base
+ * @tokens ~92
+ * @scope leaf
+ * @parent none
+ * @children none
+ * @depends CORE, STORAGE, RESTORE_GROUPS
+ * @hooks none
+ * @exports NONE
+ * @extracted 2027-01-02
+ */
+
+// MODULE: PLANNER_JOBS - START
+// Depends: CORE, STORAGE, RESTORE_GROUPS
+// Exports: NONE
+// Boundary: Lantern.plannerJobs: the job list (planner.jobs): who, due, done, and due again counted from the day it was done; no screen.
+// ===========================================================================
+// Jobs are not events: what, who, the day it is due, and ticked off when it is done. Upkeep comes round
+// counted from the day it was DONE, not from the day it was due; what must fall on a fixed day is an event.
+//   list() -> clean copies   add({text, who, due, again}) -> id, "" without words
+//   change(id, the same; a field left out stays) -> true or false   set(id, state)   remove(id)
+//   back(jobs): these jobs as given, the others as they are now (Undo)
+//   late(job)   line(job) -> its second line in words   group(state, who): those jobs (who "": everyone's), soonest
+//     due first and no due last; the done ones latest first   tally() -> how many, and whose
+//   next(day, code) -> the day it is due again, "" for once   AGAIN [code, label]   STATES [state, label]
+(function () {
+  var L = window.Lantern, S = L.store, KEY = "planner.jobs", KEEP = 50;
+  // code: [code, label, how many, of what]
+  var STEPS = [["", "Once"], ["1day", "1 day", 1, "d"], ["1week", "1 week", 7, "d"], ["2week", "2 weeks", 14, "d"],
+    ["1month", "1 month", 1, "m"], ["3month", "3 months", 3, "m"], ["6month", "6 months", 6, "m"], ["1year", "1 year", 12, "m"]];
+  var AGAIN = STEPS.map(function (s) { return [s[0], s[0] ? s[1] + " after it is done" : s[1]]; });
+  var STATES = [["todo", "To do"], ["doing", "Started"], ["done", "Done"]];
+
+  function words(v) { return typeof v === "string" ? v.trim() : ""; }
+  function known(table, code) { return table.some(function (x) { return x[0] === code; }); }
+  // a day as it is written, by UTC so that no clock change moves it; "" when there is no such day
+  function write(y, m, d) { var t = new Date(Date.UTC(y, m, d)); return isNaN(t) ? "" : t.toISOString().slice(0, 10); }
+  function day(v) {
+    var p = typeof v === "string" && /^(\d{4})-(\d\d)-(\d\d)$/.exec(v);
+    return p && write(+p[1], p[2] - 1, +p[3]) === v ? v : "";
+  }
+  function next(from, code) {
+    var s = STEPS.filter(function (x) { return x[0] && x[0] === code; })[0], p = day(from).split("-"), y, m;
+    if (!s || p.length < 3) return "";
+    y = +p[0]; m = p[1] - 1;
+    if (s[3] === "d") return day(write(y, m, +p[2] + s[2]));
+    m += s[2];
+    // the same date, or the last day of a shorter month
+    return day(write(y, m, Math.min(+p[2], new Date(Date.UTC(y, m + 1, 0)).getUTCDate())));
+  }
+
+  function clean(j) {
+    var text = j && typeof j === "object" ? words(j.text) : "";
+    return !text ? null : { id: typeof j.id === "string" || typeof j.id === "number" ? String(j.id) : "", text: text, who: words(j.who), due: day(j.due),
+      again: known(AGAIN, j.again) ? j.again : "", state: known(STATES, j.state) ? j.state : "todo",
+      log: (Array.isArray(j.log) ? j.log : []).filter(day).slice(-KEEP) };
+  }
+  function list() {
+    var kept = S.get(KEY, []), ids = Object.create(null), out = [];
+    (Array.isArray(kept) ? kept : []).forEach(function (j, i) {
+      j = clean(j);
+      if (!j) return;
+      // each can be told from the others, also in a damaged list
+      if (!j.id || ids[j.id]) j.id = "job" + i + "-" + j.id;
+      ids[j.id] = 1; out.push(j);
+    });
+    return out;
+  }
+  // on(id, fn): fn changes that job; kept when fn does not answer false
+  function on(id, fn) {
+    var all = list(), j = all.filter(function (x) { return x.id === id; })[0];
+    if (!j || fn(j, all) === false) return false;
+    S.set(KEY, all);
+    return true;
+  }
+
+  function add(o) {
+    var j = clean(o), all;
+    if (!j) return "";
+    j.id = L.uid(); j.state = "todo"; j.log = [];
+    all = list(); all.push(j); S.set(KEY, all);
+    return j.id;
+  }
+  function change(id, o) {
+    return on(id, function (j) {
+      var n = { text: j.text, who: j.who, due: j.due, again: j.again }, k;
+      for (k in n) if (o && o[k] !== undefined) n[k] = o[k];
+      n = clean(n);
+      if (!n) return false;
+      // one that is done already and is now to come again: from the day it was done
+      if (j.state === "done" && n.again && !j.again) { j.state = "todo"; n.due = next(last(j) || L.today(), n.again); }
+      j.text = n.text; j.who = n.who; j.due = n.due; j.again = n.again;
+    });
+  }
+  function set(id, state) {
+    if (!known(STATES, state)) return false;
+    return on(id, function (j) {
+      var today = L.today();
+      if (j.state === state) return;
+      if (j.state === "done") j.log.pop();
+      j.state = state;
+      if (state !== "done") return;
+      // the log is of days: ticked in two windows, it was still done once
+      if (last(j) !== today) j.log = j.log.concat(today).slice(-KEEP);
+      if (j.again) { j.state = "todo"; j.due = next(today, j.again); }
+    });
+  }
+  function remove(id) { return on(id, function (j, all) { all.splice(all.indexOf(j), 1); }); }
+  function back(jobs) {
+    var all = list();
+    (Array.isArray(jobs) ? jobs : []).forEach(function (j) {
+      var at = -1;
+      j = clean(j);
+      if (!j || !j.id) return;
+      all.forEach(function (x, i) { if (x.id === j.id) at = i; });
+      if (at < 0) all.push(j); else all[at] = j;
+    });
+    S.set(KEY, all);
+  }
+
+  function last(j) { return j.log[j.log.length - 1] || ""; }
+  function late(j) { return j.state !== "done" && !!j.due && j.due < L.today(); }
+  function line(j) {
+    var out = j.who ? [j.who] : [], n = j.due ? Math.round((Date.parse(L.today()) - Date.parse(j.due)) / 864e5) : 0, done = j.state === "done";
+    if (done) { if (last(j)) out.push("done " + last(j)); }
+    else if (j.due) out.push(!n ? "due today" : n === -1 ? "due tomorrow" : "due " + j.due + (n > 0 ? " (" + n + (n === 1 ? " day" : " days") + " late)" : ""));
+    AGAIN.forEach(function (a) { if (j.again && a[0] === j.again) out.push("again " + a[1]); });
+    if (!done && last(j)) out.push("last done " + last(j));
+    return out.join(" \u00b7 ");
+  }
+  function group(state, who) {
+    var at = {}, all = list().filter(function (j, i) { at[j.id] = i; return j.state === state && (!who || j.who === who); });
+    return all.sort(function (a, b) {
+      var x = state === "done" ? last(b) : a.due || "a", y = state === "done" ? last(a) : b.due || "a"; // "a" is after every day
+      return x < y ? -1 : x > y ? 1 : at[a.id] - at[b.id];
+    });
+  }
+  // started ones count as to do
+  function tally() {
+    var n = { todo: 0, late: 0, today: 0, names: [] };
+    list().forEach(function (j) {
+      if (j.who && n.names.indexOf(j.who) < 0) n.names.push(j.who);
+      if (j.state === "done") return;
+      n.todo++; if (late(j)) n.late++; if (j.due && j.due === L.today()) n.today++;
+    });
+    n.names.sort(function (a, b) { return a.localeCompare(b); });
+    return n;
+  }
+
+  if (!S) return;
+  L.plannerJobs = { list: list, add: add, change: change, set: set, remove: remove, back: back, next: next,
+    late: late, line: line, group: group, tally: tally, AGAIN: AGAIN, STATES: STATES };
+  if (L.backupGroups && L.backupGroups.words) L.backupGroups.words("planner.jobs=Planner jobs");
+})();
+// ===========================================================================
+// MODULE: PLANNER_JOBS - END
