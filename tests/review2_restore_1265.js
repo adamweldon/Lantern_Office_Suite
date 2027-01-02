@@ -7,7 +7,7 @@
 // Usage: node tests/review2_restore_1265.js [inner source] (default src/lantern.inner.html)
 "use strict";
 var J = require("jsdom"), fs = require("fs"), path = require("path");
-var WANT = ["CORE", "STORAGE", "LOCALE", "SHELL", "LEDGER", "INVOICE", "PLANNER", "CARDS", "RESTORE_GROUPS", "RESTORE_CORE", "BACKUP_WORDS", "BACKUP"];
+var WANT = ["CORE", "STORAGE", "LOCALE", "SHELL", "LEDGER", "INVOICE", "PLANNER_DATES", "PLANNER", "PLANNER_DAY", "CARDS", "RESTORE_GROUPS", "RESTORE_CORE", "BACKUP_WORDS", "BACKUP"];
 function page(file) {
   var t = fs.readFileSync(file, "utf8");
   return WANT.map(function (n) {

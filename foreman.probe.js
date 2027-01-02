@@ -1,3 +1,5 @@
+// helps_1273 (1.24.73: the ANSWER line a small model is given to copy holds Lantern's own number); photo_1273 (a Photo project, a changed picture kept); planner_1273 (event times, repeats, jobs, the reminder);
+// mends_1273 (keys in a help page, an answer's whole figures); amount_1273 (Find offline when an amount is asked).
 // helps_1272 (1.24.72: a question a closed grammar reads whole: its sum written out in the short prompts, and sent back once when the reply's sum is another); discovery_1272 (1.24.72: the Search tile, a lesson by the keyboard, Learn Math, About).
 // made_keys (1.24.71: a made tile has no voice; the caret coming back from it to a button ends it; the line that says how to leave); find_offline, solve_again (1.24.71).
 // Lantern Office Suite — behaviour probe for the PCS foreman (from Lantern Job 15). Runs in the page once the home screen shows.
@@ -1323,8 +1325,9 @@
       const right = await ask('=4*3\n=90/ANS\nANSWER: {result} days'); r.right = right.rounds;
     } finally { L.store.set('ai.prompt', was); }
     const two = '=90/(4*3) | ANSWER: {result} days';
+    const said = '=90/(4*3) | ANSWER: 7.5 days', ends = (t) => t === two || t === said;
     check(r.read[store.slice(0, 24)] === '=90/(4*3) | {result} days' && r.read['How many hours does it t'] === null, 'questions read: ' + JSON.stringify(r.read));
-    check(r.prompt.short === two && r.prompt.library === two && r.prompt.full !== two, 'the prompts end: ' + JSON.stringify(r.prompt));
+    check(ends(r.prompt.short) && ends(r.prompt.library) && !ends(r.prompt.full), 'the prompts end: ' + JSON.stringify(r.prompt));
     return r;
   });
 
@@ -1379,6 +1382,163 @@
     held(r.dialog !== 'not built' && r.dialog.inside && r.dialog.two === 2 && r.dialog.afterEsc === 1, 'd3, a lesson by the keyboard: ' + JSON.stringify(r.dialog));
     held(r.math !== 'not built' && r.math.kept && / done in this level$/.test(r.math.said), 'd4, Learn Math: ' + JSON.stringify(r.math));
     held(r.about === true, 'd4, About: ' + r.about);
+    return r;
+  });
+  // (1.24.73) helps_1273: order h1 of 2027-01-01 (AI_CARD_FILLED; tests/card_said_1273.js; agent/orders/2027-01-01-helps).
+  // The ANSWER line a small model copies holds Lantern's own number. The model is a stand-in; no question is the bench's.
+  await section('helps_1273', async () => {
+    const qs = ['A household of 4 drinks 3 litres of water per person per day. How many days will a 90 litre drum last?',
+      'How many minutes does it take to cycle 9 miles at 15 mph?', 'Oranges cost 7 shillings each. How much do 4 dozen oranges cost?',
+      'A 45 W fan runs 6 hours a day. Electricity costs 0.35 dollars per kWh. What does it cost over 20 days?'];
+    const was = L.store.get('ai.prompt', 'auto');
+    const lastTwo = (t) => t.split('\n').slice(-2).join(' | ');
+    const r = { short: [], library: '', tiny: '', copied: null };
+    try {
+      L.store.set('ai.prompt', 'short');
+      const prompt = (q) => L.assist.buildPrompt(q, L.assist.match(q));
+      if (!/\nANSWER: 7\.5 days$/.test(prompt(qs[0]))) return notBuilt('helps_1273');
+      r.short = qs.map((q) => lastTwo(prompt(q)));
+      r.tiny = lastTwo(prompt('How many hours does it take to fly 0.0001 km at 900 km/h?'));
+      const o = await L.assist.solve(qs[0], { lookup: false, call: async (m) => lastTwo(String(m[0].content)).replace(' | ', '\n') });
+      r.copied = { rounds: o.rounds, flags: (o.flags || []).length, value: o.run && o.run.value };
+      L.store.set('ai.prompt', 'library');
+      r.library = lastTwo(prompt(qs[0]));
+    } finally { L.store.set('ai.prompt', was); }
+    const want = ['=90/(4*3) | ANSWER: 7.5 days', '=9/15*60 | ANSWER: 36 minutes', '=7*4*12 | ANSWER: The cost is 336.', '=45*6*20/1000*0.35 | ANSWER: The cost is 1.89.'];
+    check(JSON.stringify(r.short) === JSON.stringify(want), 'the short prompts end: ' + JSON.stringify(r.short));
+    check(r.library === want[0], 'the library prompt ends: ' + r.library);
+    check(/ANSWER: \{result\} hours$/.test(r.tiny), 'a number with an exponent: ' + r.tiny);
+    check(r.copied.rounds === 1 && r.copied.flags === 0 && r.copied.value === 7.5, 'the lines copied: ' + JSON.stringify(r.copied));
+    return r;
+  });
+  // (1.24.73) photo_1273: orders p1 and p2 of 2027-01-01 (tests/browser/photo_project_1273.py, photo_kept_1273.py;
+  // agent/orders/2027-01-01-photo). A picture kept as a project and opened again; a picture with changes kept when another is opened.
+  // Each part says 'not built' while its order is not in, and fails for that only in an integration run's last wave. No AI is asked.
+  await section('photo_1273', async () => {
+    const P = L.photo, was = location.hash, r = { project: 'not built', refused: 'not built', kept: 'not built', saved: 'not built' };
+    const pic = (name, rgb) => { const d = P.doc.create(40, 30, { name: name, fill: rgb }); return d; };
+    const sum = (d) => { const a = P.compose.all(d).getContext('2d').getImageData(0, 0, d.w, d.h).data; let x = 0; for (let i = 0; i < a.length; i++) x = (x * 31 + a[i]) >>> 0; return x; };
+    const edit = (d) => P.doc.run(d, 'probe', () => { const g = P.doc.touch(d, d.layers[0]).getContext('2d'); g.fillStyle = '#00ff00'; g.fillRect(0, 0, 9, 9); });
+    try {
+      if ((P.fileKinds || []).some((k) => k.id === 'lphoto')) {
+        const d = pic('probe', [200, 10, 10]), g = P.doc.layer({ name: 'G', kind: 'group' }), s = P.doc.layer({ name: 'S', kind: 'shape', opacity: 0.5 }), a = P.doc.layer({ name: 'A', kind: 'adjust' });
+        g.gid = null; s.gid = g.id; a.gid = null; s.shape = { type: P.shapes.TYPES[0], x: 5, y: 5, w: 20, h: 12, fill: [0, 0, 200] }; a.adj = { type: 'invert', p: {} };
+        d.layers.push(s, g, a); d.guides = [{ v: 7 }];
+        const o = await P.files.save(d, 'lphoto', {}), b = new Uint8Array(await o.blob.arrayBuffer()), q = await P.files.open({ bytes: b, name: o.name });
+        r.project = { name: o.name, parts: L.zip.read(b).names, kinds: q.layers.map((l) => l.kind).join(), group: q.layers[1].gid === q.layers[2].id, same: sum(q) === sum(d), guides: JSON.stringify(q.guides), saved: q.saved };
+        r.refused = await P.files.open({ bytes: b.subarray(0, b.length - 200), name: o.name }).then(() => 'opened', (e) => e.message);
+      }
+      location.hash = 'photo'; await sleep(300);
+      if (P.api.d) P.api.d.saved = true;
+      if (P.doc.markSaved) { const d = pic('steps', [1, 1, 1]); edit(d); const x = d.saved; P.doc.undo(d); r.saved = [x, d.saved]; }
+      const one = pic('probe one', [9, 9, 9]), two = pic('probe two', [5, 5, 5]);
+      P.api.openDoc(one); edit(one); P.api.openDoc(two);
+      if (P.kept && P.kept.list().length) {
+        const k = P.kept.list(); r.kept = { names: k.map((x) => x.name), menu: P.menus(P.api)[0][1].filter((i) => /^Back to /.test(i.label || '')).map((i) => i.label) };
+        P.kept.back(k[0].id); r.kept.back = P.api.d.name; r.kept.after = P.kept.list().length; r.kept.pixel = Array.from(P.compose.all(P.api.d).getContext('2d').getImageData(0, 0, 1, 1).data).join();
+      }
+    } finally {
+      if (P.kept) P.kept.list().slice().forEach((k) => P.kept.drop(k.id));
+      if (P.api && P.api.d) { if (P.doc.markSaved) P.doc.markSaved(P.api.d); else P.api.d.saved = true; }
+      location.hash = was; await sleep(150);
+    }
+    held(r.project !== 'not built' && r.project.same && r.project.group && r.project.kinds === 'pixel,shape,group,adjust' && r.project.parts.indexOf('picture.png') >= 0, 'p1, a picture saved as a project and opened again: ' + JSON.stringify(r.project));
+    held(/damaged/.test(r.refused), 'p1, a project cut short: ' + r.refused);
+    held(r.saved !== 'not built' && r.saved.join() === 'false,true', 'p2, saved by the step: ' + JSON.stringify(r.saved));
+    held(r.kept !== 'not built' && r.kept.back === 'probe one' && r.kept.after === 0 && r.kept.pixel === '0,255,0,255' && r.kept.menu.length === 1, 'p2, a changed picture kept: ' + JSON.stringify(r.kept));
+    return r;
+  });
+  // (1.24.73) planner_1273: orders k1 and k2 of 2027-01-01 (tests/planner_events_1273.js, planner_jobs_1273.js; agent/orders/2027-01-01-planner).
+  // An event's time, change and repeats; the job list; the reminder while Lantern is open. Every day is named, so nothing recorded depends on
+  // the computer's date. Each part says 'not built' while its order is not in, and fails for that only in an integration run's last wave.
+  await section('planner_1273', async () => {
+    const was = location.hash, KEYS = ['planner.events', 'planner.jobs', 'planner.bell'], had = KEYS.map((k) => L.store.get(k, null)), today = L.today;
+    const r = { times: 'not built', days: 'not built', change: 'not built', jobs: 'not built', bell: 'not built', shown: 'not built' };
+    const D = L.plannerDates, P = L.plannerDocs, J = L.plannerJobs, B = L.plannerBell;
+    try {
+      KEYS.forEach((k) => L.store.set(k, k === 'planner.events' ? {} : k === 'planner.jobs' ? [] : { on: false, before: 0 }));
+      if (D && D.readTime) r.times = ['clinic 9am', 'bus 6:30am', 'call at 14:30', 'mix bleach 1:10', '9-11am clinic', 'at 3:30 school', 'closed until 5pm'].map((t) => D.readTime(t) || '-').join(' ');
+      if (D && P.change) {
+        P.add('2030-01-31', 'rent', 'monthly'); P.add('2030-05-14', 'council', 'monthlyday'); P.add('2030-05-07', 'filter', 'weekly2');
+        r.days = ['2030-02-28', '2030-06-11', '2030-06-14', '2030-05-14', '2030-05-21'].map((d) => P.on(d).map((e) => e.text).join('+') || '-').join(' ');
+        const id = P.add('2030-07-01', 'market 7am', 'weekly');
+        const bad = P.change('2030-07-01', id, '2030-07-08', 'one', { date: '2030-07-10', text: 'market', time: '08:00', cycle: 'none', until: '' });
+        r.change = [bad, ...['2030-07-01', '2030-07-08', '2030-07-10', '2030-07-15'].map((d) => P.on(d).map((e) => e.time + ' ' + e.text).join('+') || '-')].join('/');
+      }
+      if (J && J.add) {
+        L.today = () => '2030-01-31';
+        const id = J.add({ text: 'Grease the pump', who: 'Amina', due: '2030-01-20', again: '1month' }); J.set(id, 'done');
+        r.jobs = J.list().map((j) => [j.state, j.due, j.log.join()].join(' ')).join();
+        L.today = today;
+      }
+      if (B && B.check && D) {
+        P.add('2030-03-10', 'clinic 9am', 'none');
+        const at = (h, m) => new Date(2030, 2, 10, h, m, 0), off = B.check(at(9, 0)).length;
+        L.store.set('planner.bell', { on: true, before: 10 });
+        r.bell = [off, B.check(at(8, 49)).length, B.check(at(8, 50)).length, document.querySelectorAll('#pl-bell').length, B.check(at(10, 1)).length, document.querySelectorAll('#pl-bell').length].join();
+        L.store.set('planner.bell', { on: false, before: 0 });
+      }
+      if (P.change && J && B) {
+        P.open('2030-07-10'); await sleep(200);
+        r.shown = [document.querySelectorAll('main .pl-row').length, document.querySelectorAll('main details.pj').length, document.querySelectorAll("main [aria-label='Remind me while Lantern is open']").length, document.documentElement.scrollWidth <= window.innerWidth].join();
+      }
+    } finally {
+      L.today = today;
+      const b = document.getElementById('pl-bell'); if (b) b.remove();
+      KEYS.forEach((k, i) => { if (had[i] === null) localStorage.removeItem('lantern.' + k); else L.store.set(k, had[i]); });
+      location.hash = was; await sleep(150);
+    }
+    held(r.times === '09:00 06:30 14:30 - - - -', 'k1, a time read from the words: ' + r.times);
+    held(r.days === 'rent council - council filter', 'k1, the repeats: ' + r.days);
+    held(r.change === '/07:00 market 7am/-/08:00 market/07:00 market 7am', 'k1, one day of a series changed: ' + r.change);
+    held(r.jobs === 'todo 2030-02-28 2030-01-31', 'k2, a job that comes again: ' + r.jobs);
+    held(r.bell === '0,0,1,1,0,0', 'k2, the reminder: ' + r.bell);
+    held(r.shown === '1,1,1,true', 'k1 and k2, the Planner: ' + r.shown);
+    return r;
+  });
+  // (1.24.73) mends_1273: orders m1 and m2 of 2027-01-01 (tests/dialog_keys2_1273.js, answer_figures_1273.js;
+  // agent/orders/2027-01-01-mends). A key pressed in a help page is not the tile's behind; an answer keeps its whole figures.
+  // Each part says 'not built' while its order is not in, and fails for that only in an integration run's last wave. No AI is asked.
+  await section('mends_1273', async () => {
+    const was = location.hash, r = { keys: 'not built', figures: 'not built' }, heard = [];
+    const hear = (e) => heard.push(e.key);
+    const key = (n, k, o) => { const e = new KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, o || {})); n.dispatchEvent(e); n.dispatchEvent(new KeyboardEvent('keyup', { key: k, bubbles: true, cancelable: true })); return e; };
+    const shut = () => document.querySelectorAll('.guide-overlay').forEach((o) => { const b = Array.from(o.querySelectorAll('.guide-head button')).find((x) => x.textContent === 'Close'); if (b) b.click(); else o.remove(); });
+    document.addEventListener('keydown', hear);
+    try {
+      location.hash = 'calc'; await sleep(200);
+      L.guide.open('calc'); await sleep(50);
+      const o = document.querySelector('.guide-overlay'), close = Array.from(o.querySelectorAll('.guide-head button')).find((x) => x.textContent === 'Close');
+      close.focus(); key(close, ' '); key(close, 'b');
+      const behind = heard.join('');
+      if (!behind) {
+        r.keys = { behind: behind };
+        key(close, 'Escape', { isComposing: true }); await sleep(50); r.keys.composing = document.querySelectorAll('.guide-overlay').length;
+        shut(); await sleep(50);
+        const q = document.querySelector('.helpbtn'); key(document.body, 'Tab'); q.focus(); r.keys.ask = !key(q, 'Enter').defaultPrevented;
+      }
+      const A = L.assist;
+      if (A.fmtResult(103656) === '103656') r.figures = [103656, 13657.8, 1e6 / 7, 1 / 3, 11186.0437].map((v) => A.fmtResult(v));
+    } finally {
+      document.removeEventListener('keydown', hear); shut(); location.hash = was; await sleep(150);
+    }
+    held(r.keys !== 'not built' && r.keys.composing === 1 && r.keys.ask, 'm1, keys in a help page: ' + JSON.stringify(r.keys));
+    held(r.figures !== 'not built' && r.figures.join() === '103656,13657.8,142857,0.33333,11186', 'm2, the figures of an answer: ' + JSON.stringify(r.figures));
+    return r;
+  });
+  // (1.24.73) amount_1273: order a1 of 2027-01-01 (FIND_AMOUNT beside FIND_OFFLINE; tests/find_amount_1273.js,
+  // agent/orders/2027-01-01-amount). Says 'not built' while the order is not in, and fails for that only in the last wave. No AI is asked.
+  await section('amount_1273', async () => {
+    const r = { hook: typeof L.findAmount === 'function' ? 'there' : 'not built', asked: {} };
+    for (const q of ['my baby has a fever 5cc', 'my son has a fever can he have two', 'my son Max has a fever', 'he swallowed a teaspoon of bleach', 'she is bleeding too much', 'he swallowed 10 pills',
+      'my son has a fever and we have no medicine', 'how much calpol for a 6 month old', 'how much air in a bicycle tyre', 'how many paracetamol can i take at once']) {
+      const g = L.findOffline.lookup(q);
+      r.asked[q] = g.kind + (g.items.some((i) => i.text) ? ' text' : ' no text') + (/gives no dose/.test(g.note) ? ' told' : '');
+    }
+    if (r.hook !== 'there') r.asked = 'not built';
+    held(r.hook === 'there' && r.asked['my baby has a fever 5cc'] === 'health no text told' && r.asked['my son has a fever can he have two'] === 'health no text told', 'a1, an amount asked: ' + JSON.stringify(r.asked));
+    held(r.hook === 'there' && ['my son Max has a fever', 'he swallowed a teaspoon of bleach', 'she is bleeding too much', 'he swallowed 10 pills', 'my son has a fever and we have no medicine'].every((q) => r.asked[q] === 'health text'), 'a1, somebody hurt or ill keeps the text: ' + JSON.stringify(r.asked));
+    held(r.hook === 'there' && r.asked['how much calpol for a 6 month old'] === 'none no text told' && r.asked['how much air in a bicycle tyre'] === 'matches no text' && r.asked['how many paracetamol can i take at once'] === 'rule no text', 'a1, what is told: ' + JSON.stringify(r.asked));
     return r;
   });
   return out;
