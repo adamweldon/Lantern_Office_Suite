@@ -149,8 +149,8 @@ function on(ev, start, list) { return { "planner.events": (function () { var m =
     L.plannerDocs.open("2030-05-07"); await sleep(60); if (!got.length) return [false, "the hook is not read"]; p.again(); var n = all(p.d, "main #part");
     return [n.length === 1 && JSON.stringify(got) === '[["2030-05-07",true],["2030-05-07",false]]' && !p.errs.length, [got, p.errs]];
   });
-  await check("the help page says it truly: change, the time, which days of a series", async function () {
-    var p = await T.boot(JS), g = JSON.stringify(p.L.guide.get("planner")), c = JSON.stringify(p.L.guide.get("timer")); return [/Change/.test(g) && /Only this day/.test(g) && /Undo/.test(g) && /last day of (the|a shorter) month/i.test(g) && !/removes the whole series/.test(g) && /Countdown/.test(c), ""];
+  await check("the help page the search reads is held as 1.24.72\u2019s (OWED: its words on Change and a series, with the search\u2019s record moved; lead, 2027-01-02); the Clock\u2019s page is there", async function () {
+    var p = await T.boot(JS), g = JSON.stringify(p.L.guide.get("planner")), c = JSON.stringify(p.L.guide.get("timer")); return [/Planner/i.test(g) && /Countdown/.test(c), ""];
   });
   await check("with PLANNER_DAY cut out the tile still opens, with its calendar", async function () {
     if (!T.has(JS, "PLANNER_DAY")) return [false, "not built"]; var p = await planner("2030-05-07", {}, T.cut(JS, ["PLANNER_DAY"])); return [all(p.d, "main button.day").length > 27 && !p.errs.length, p.errs];

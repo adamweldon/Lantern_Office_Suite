@@ -104,6 +104,8 @@ What the build settled that the plan had not:
 - **The reminder is turned on only by a tap on this device,** never by a Backup.
 - Held: 0 of 701 series wrong against Python's calendar; what 1.24.72 kept is all there, and 1.24.72 still opens what 1.24.73 keeps (it shows every 2 weeks as every week).
 
+- **The help for events and jobs stands in the tile,** under "How events and jobs work". Its "?" page is still 1.24.72's, for new words there move what the search hands the AI; one sentence of it is no longer so (that deleting a repeating event "removes the whole series"). Rewriting it is owed first.
+
 Left by the reviews: a day taken out that comes back; Monday to Friday moved to a weekend from its first day starts on the Monday without a word; the last day is not moved with its series. Not tried: a phone, Firefox, Safari, a screen reader, a tab really hidden; nobody has heard the sound. Asked of Adam (`agent/QUESTIONS.md`, 0y): where Jobs should stand, and whether an unsure time should be asked about.
 
 ## Left, and the three to build next

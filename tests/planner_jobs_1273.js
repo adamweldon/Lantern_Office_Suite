@@ -110,7 +110,7 @@ function kept(list) { return { "planner.jobs": list }; }
   await check("two at once stand in one bar; words are text", async function () {
     var p = await bell({ on: true, before: 0 }, { "2030-03-10": [["09:00", "<b>a</b>"], ["09:00", "b"]] }); p.B.check(at(9, 0)); return [p.bar() === "09:00 <b>a</b> (now)09:00 b (now)" && all(p.d, "#pl-bell").length === 1 && !p.d.querySelector("#pl-bell b"), p.bar()];
   });
-  await check("the help pages tell of both", async function () { var p = await T.boot(JS), g = JSON.stringify(p.L.guide.get("planner")); return [/Jobs/.test(g) && /Remind me while Lantern is open/.test(g) && /closed/.test(g), ""]; });
+  await check("the help page the search reads is held as 1.24.72\u2019s (OWED: Jobs and the reminder in it, with the search\u2019s record moved; lead, 2027-01-02)", async function () { var p = await T.boot(JS), g = JSON.stringify(p.L.guide.get("planner")); return [/Planner/i.test(g), ""]; });
   await check("without the Planner's day or its dates nothing throws: cut out, the page loads", async function () { if (!T.has(JS, "PLANNER_BELL")) return [false, "not built"]; var p = await T.boot(T.cut(JS, ["PLANNER", "PLANNER_DAY", "PLANNER_JOBS"])); return [!p.errs.length && !!p.L.plannerBell, p.errs]; });
 
   // --- with order k1 ---------------------------------------------------------------------------------------------------------
